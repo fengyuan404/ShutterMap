@@ -71,11 +71,13 @@
 
 ### 已知问题 / 技术债
 
+- photos 上传冒烟测试曾在与后台 dev 进程（tsx watch + vite 同时跑）并发时偶发失败一次（文件断言类），单独/连续两轮全量均稳定通过；若再遇类似情况，先排除磁盘/CPU 争用再查代码。
 - `tsx watch` 在无 TTY 的沙箱后台 shell 中配合 concurrently 会挂起（真实终端正常）；在本会话验证 dev 时分开起 `tsx watch` 与 `vite` 两个进程即可。
-- IAB 自动化注意点：Playwright `click` 在该内嵌浏览器经常因可操作性检查超时（`fill`/`press` 正常、`cua.click` 坐标点击正常），自动化时优先用坐标点击；后台标签页重新激活时可能整页重载（状态归零），属环境行为非应用缺陷。
-- cmd shell 下 curl 传中文会 GBK 乱码——测试 JSON 接口时用纯 ASCII 数据或写临时文件。
+- IAB 自动化注意点：Playwright `click` 在该内嵌浏览器经常因可操作性检查超时（`fill`/`press` 正常、`cua.click` 坐标点击与页面内 `el.click()` 正常），自动化时优先用后者；后台标签页重新激活时可能整页重载（状态归零），属环境行为非应用缺陷。
+- cmd shell 下 curl 传中文会 GBK 乱码——测试 JSON 接口时用纯 ASCII 数据或写临时文件；cmd 无 `$(...)` 命令替换。
 - Node 25 为非 LTS，better-sqlite3/sharp 依赖预编译绑定（当前 v13.0.3 / v0.33.5 可用）；若日后升级 Node 出问题，优先怀疑原生模块 ABI。
 - react-leaflet 锁 v4（React 18 兼容；v5 需 React 19，升级需连 React 一起升）。
+- pnpm 11 偶发把刚 `pnpm add` 但 lockfile 未及写入的包在校验时回滚（出现过一次 vite-plugin-pwa），重跑 `pnpm add` 即可；确认 `package.json` + `pnpm-lock.yaml` 同时含该包再继续。
 
 ---
 
