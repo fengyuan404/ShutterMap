@@ -72,6 +72,12 @@ export const PhotoUpdateInput = z.object({
 });
 export type PhotoUpdateInput = z.infer<typeof PhotoUpdateInput>;
 
+/**
+ * 契约补充（开发期决策，DEVELOPMENT.md §6.1 未列出）：
+ * GET /api/spots/:id/photos → PhotoDTO[]（按创建时间倒序）。
+ * §6.1 只有上传端点；没有列表端点则刷新后无法展示机位样张，故补充之。
+ */
+
 // ---------------------------------------------------------------------------
 // 地点搜索 / 健康 / 导入导出
 // ---------------------------------------------------------------------------

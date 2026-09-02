@@ -29,14 +29,14 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-02（M1 完成，浏览器实测通过）
+> 最后更新：2026-09-02（M2 完成）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
 | M0 脚手架 | Vite + Hono + SQLite 跑通、契约文件、typecheck/test 闸门、dev 代理、data/ 初始化 | ✅ 已完成 |
 | M1 地图核心 | 双底图、地点搜索、三步建点、朝向箭头 marker、拖拽调整、CRUD 表单 | ✅ 已完成 |
-| M2 样张与 EXIF | 多图上传、EXIF 参数读取、sharp 三档压缩、封面管理 | ⏳ 当前进行中 |
-| M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | ⬜ 未开始 |
+| M2 样张与 EXIF | 多图上传、EXIF 参数读取、sharp 三档压缩、封面管理 | ✅ 已完成 |
+| M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | ⏳ 当前进行中 |
 | M4 移动端与交付 | 响应式、底部抽屉、PWA、Geolocation、部署 | ⬜ 未开始 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
@@ -54,6 +54,10 @@
   - 服务端：`services/geocoder.ts`（Photon 为主、Nominatim 备；LRU 500 条 TTL 24h；统一 UA + 1.1s 限速；fetch 可注入）+ `/api/geocode`、`/api/geocode/reverse` 路由 + 6 条单测（映射/缓存/回退/失败文案/限速）。
   - 客户端：`MapView`（OSM 标准——瓦片 CSS 压暗 / Esri 卫星切换，attribution 保留；放置模式 crosshair；选中飞行 FlyTo；首数据 FitBounds）、`SpotMarker`（金色圆盘 divIcon + 朝向箭头 rotate + 选中取景环，可拖拽 → PATCH 坐标）、`PlaceSearch`（400ms 防抖、候选下拉、Enter 选首个、失败给地图点选兜底提示）、`SpotForm`（名称可空/罗盘拨盘拖拽 + 八方位快捷/焦段区间 + 定焦开关/标签 chips + datalist 建议/备注）、`CompassControl`（SVG 拨盘 atan2 取角 + pointer capture）、`SpotDetail`（字段 + 编辑/两步确认删除）、`Modal`（Esc 关闭）、`useSpots`/`useSpotMutations`（TanStack Query 失效刷新）。
   - 视觉（frontend-design skill 方向）：暗石色工作台 + 黄金时刻琥珀唯一强调色；签名元素"取景器 L 形角线"（面板/主按钮/选中环）；仪器数字等宽字体；`prefers-reduced-motion` 降级。
+- **M2 样张与 EXIF**（typecheck ✅ · 测试 39/39 ✅ · 浏览器实测：上传→网格→大图浮层 ✅）：
+  - 服务端：`services/images.ts`（sharp 三档：originals 原样（`SHUTTERMAP_KEEP_ORIGINALS=false` 可关）/ web ≤2048 q80 / thumbs ≤480 q75，`.rotate()` 吃 EXIF 方向，`{yyyyMM}/{id}` 落盘，解码失败抛 `UnsupportedImageError`→400）；`services/exif.ts`（exifr 只取拍摄参数，**不读 GPS**，失败优雅降级为空）；`routes/photos.ts`（上传 multipart `files[]` 类型白名单 + ≤50MB→413 + 单批 ≤30 张 + 失败回滚已落盘文件；首张自动成封面；PATCH caption/isCover 同步 `spots.cover_photo_id`；DELETE 连带清三档文件）。
+  - **契约补充**：`GET /api/spots/:id/photos → PhotoDTO[]`（DEVELOPMENT.md §6.1 只列了上传端点；无列表端点刷新后无法展示样张，已登记进 shared/api.ts 注释）。
+  - 客户端：详情面板样张网格（封面徽标）+ 上传按钮（进度态）、`PhotoViewer` 大图浮层（web 档 + 说明编辑 + 设为封面/删除两步确认 + EXIF 数据窗）、`usePhotos` hooks、编辑表单"用样张焦段填入 Xmm"预填按钮。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -68,15 +72,18 @@
 
 ## 4. 下一阶段开发内容（当前任务队列）
 
-### 当前任务：完成 M2 样张与 EXIF
+### 当前任务：完成 M3 检索筛选
 
-- [ ] 服务端：`services/images.ts`（sharp 三档：originals 原样保留（env `SHUTTERMAP_KEEP_ORIGINALS` 默认开）/ web ≤2048 WebP q80 / thumbs ≤480 WebP q75，`rotate()` 吃 EXIF 方向）；按 `data/media/{档位}/{yyyyMM}/{id}.{ext}` 落盘。
-- [ ] 服务端：`services/exif.ts`（exifr 只取拍摄时间/相机/镜头/焦段/光圈/快门/ISO；**绝不读 GPS**）。
-- [ ] 路由：`POST /api/spots/:id/photos`（multipart `files[]`，类型白名单 jpg/jpeg/png/webp/heic/heif，单文件 ≤50MB→413）与 `/api/photos/:id`（PATCH caption/isCover、DELETE 连带删三档文件；设封面同步 `spots.cover_photo_id`）；`GET /api/spots/:id/photos` 列表（**契约补充**：§6.1 只有上传端点，无列表端点则刷新后无法展示，已在 shared/api.ts 补充并加测试）。
-- [ ] 契约冒烟测试：上传（用 sharp 现场生成小 JPEG）、400 非法类型、PATCH 设封面、DELETE 文件清理。
-- [ ] 客户端：SpotDetail 样张网格（thumbs）、上传按钮（多选、进度态）、点开大图（web 版）浮层：说明编辑/设为封面/删除、EXIF 行（相机/镜头/焦段/光圈快门 ISO/拍摄时间）。
-- [ ] 机位焦段预填：编辑表单时若机位无焦段而最新样张有 EXIF 焦段 → 提示填入。
-- [ ] `pnpm typecheck && pnpm test` 全绿；更新本文件并提交。
+- [ ] `FilterBar` 组件（右上入口展开面板）：关键词、朝向八方位多选 chips、焦段目标+容差（10/20/30%）、快捷档（广角/标准/长焦/超长焦）、标签多选（来自全库标签）。
+- [ ] 筛选状态在 App（FilterQuery），用 `shared/filter.ts` 的 `spotMatchesQuery` 前端过滤；地图只显示命中机位并高亮。
+- [ ] 结果列表：`SpotCard` 卡片（封面缩略/名称/朝向/焦段/标签），命中数量展示；点击卡片 → flyTo + 选中详情。
+- [ ] 桌面：筛选面板挂左侧搜索下方；手机：底部抽屉（与 M4 联动实现）。
+- [ ] 服务端筛选参数已有（M0），不必新增接口；如需补 bbox 空间筛选 UI 再评估。
+- [ ] `pnpm typecheck && pnpm test` 全绿；浏览器实测筛选联动；更新本文件并提交。
+
+### 遗留清理（M4 收尾时处理）
+
+- [ ] 删除冒烟测试遗留数据：机位 `l_ofpKNl`（西山日落机位，含 2 张测试样张）——用 API 或直接清空 `data/`。
 
 ---
 

@@ -10,6 +10,8 @@ interface SpotFormProps {
   spot?: SpotDTO;
   /** 已有标签，做输入建议 */
   suggestions: string[];
+  /** 最新样张的 EXIF 焦段（编辑且机位未填焦段时可一键填入） */
+  focalSuggestion?: number | null;
   saving: boolean;
   error: string | null;
   onCancel: () => void;
@@ -17,7 +19,7 @@ interface SpotFormProps {
 }
 
 /** 机位表单：名称可空（展示为"未命名机位"），保证 10 秒录入（§2.1） */
-export default function SpotForm({ target, spot, suggestions, saving, error, onCancel, onSubmit }: SpotFormProps) {
+export default function SpotForm({ target, spot, suggestions, focalSuggestion, saving, error, onCancel, onSubmit }: SpotFormProps) {
   const [name, setName] = useState(spot?.name ?? '');
   const [directionDeg, setDirectionDeg] = useState<number | null>(spot?.directionDeg ?? null);
   const [focalMin, setFocalMin] = useState(spot?.focalMin != null ? String(spot.focalMin) : '');
@@ -89,6 +91,19 @@ export default function SpotForm({ target, spot, suggestions, saving, error, onC
 
         <div>
           <span className="mb-1 block text-xs text-fog">焦段（mm，可留空）</span>
+          {spot && spot.focalMin == null && focalSuggestion != null && focalMin === '' && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsFixed(true);
+                setFocalMin(String(focalSuggestion));
+                setFocalMax(String(focalSuggestion));
+              }}
+              className="mb-1.5 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold"
+            >
+              用样张焦段填入 {focalSuggestion}mm
+            </button>
+          )}
           <div className="flex items-center gap-2">
             <input
               type="number"

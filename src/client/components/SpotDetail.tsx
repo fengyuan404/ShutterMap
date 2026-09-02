@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SECTOR_CENTERS, inSector } from '../../shared/filter';
 import { DIRECTION_SECTORS } from '../../shared/types';
 import type { DirectionSector } from '../../shared/types';
-import type { SpotDTO } from '../../shared/api';
+import type { PhotoDTO, SpotDTO } from '../../shared/api';
 
 const SECTOR_ZH: Record<DirectionSector, string> = {
   N: '北',
@@ -27,14 +27,28 @@ export const focalText = (min: number | null, max: number | null): string => {
 
 interface SpotDetailProps {
   spot: SpotDTO;
+  photos?: PhotoDTO[];
+  uploading: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
+  onUpload: (files: File[]) => void;
+  onViewPhoto: (photo: PhotoDTO) => void;
 }
 
-/** 机位详情面板（样张网格在 M2 接入） */
-export default function SpotDetail({ spot, onEdit, onDelete, onClose }: SpotDetailProps) {
+/** 机位详情面板：字段 + 样张网格（上传/封面在样张浮层内管理） */
+export default function SpotDetail({
+  spot,
+  photos,
+  uploading,
+  onEdit,
+  onDelete,
+  onClose,
+  onUpload,
+  onViewPhoto,
+}: SpotDetailProps) {
   const [confirming, setConfirming] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
 
   return (
@@ -104,8 +118,59 @@ export default function SpotDetail({ spot, onEdit, onDelete, onClose }: SpotDeta
           </p>
         )}
 
-        <div className="mt-4 rounded-md border border-dashed border-line px-3 py-4 text-center text-xs text-fog">
-          样张与 EXIF 将在 M2 支持
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs text-fog">样张（{photos?.length ?? 0}）</span>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileRef.current?.click()}
+              className="rounded-md border border-line px-2.5 py-1 text-xs text-chalk transition-colors hover:border-gold/60 hover:text-gold disabled:opacity-50"
+            >
+              {uploading ? '上传中…' : '+ 上传样张'}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                if (files.length > 0) onUpload(files);
+                e.target.value = '';
+              }}
+            />
+          </div>
+          {photos && photos.length > 0 ? (
+            <div className="grid grid-cols-3 gap-1.5">
+              {photos.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onViewPhoto(p)}
+                  className="group relative aspect-square overflow-hidden rounded-md border border-line bg-black/30"
+                  title={p.caption || undefined}
+                >
+                  <img
+                    src={p.fileThumb}
+                    alt={p.caption || '样张'}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                  />
+                  {p.isCover && (
+                    <span className="absolute left-1 top-1 rounded bg-gold px-1 py-0.5 font-mono text-[9px] text-ink">
+                      封面
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-xs text-fog">
+              {uploading ? '正在处理并上传…' : '还没有样张，点击上方按钮添加（服务端自动压缩三档并读取拍摄参数）'}
+            </p>
+          )}
         </div>
       </div>
 

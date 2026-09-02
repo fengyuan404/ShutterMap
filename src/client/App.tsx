@@ -4,7 +4,9 @@ import type { BaseLayer, FlyTarget } from './components/MapView';
 import PlaceSearch from './components/PlaceSearch';
 import SpotForm from './components/SpotForm';
 import SpotDetail from './components/SpotDetail';
+import PhotoViewer from './components/PhotoViewer';
 import { useSpotMutations, useSpots } from './hooks/useSpots';
+import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 
 /** 表单目标：新建（坐标）或编辑（机位） */
@@ -23,6 +25,7 @@ export default function App() {
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
+  const [viewingPhotoId, setViewingPhotoId] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
   const spots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
@@ -31,6 +34,15 @@ export default function App() {
     () => [...new Set(spots.flatMap((s) => s.tags))].sort(),
     [spots],
   );
+
+  const photosQuery = useSpotPhotos(selected?.id ?? null);
+  const photoMuts = usePhotoMutations(selected?.id ?? null);
+  const photos = photosQuery.data;
+  const viewingPhoto = photos?.find((p) => p.id === viewingPhotoId) ?? null;
+  const focalSuggestion = photos?.find((p) => p.exif.focal != null)?.exif.focal ?? null;
+
+  // 切换选中机位时收起样张浮层
+  useEffect(() => setViewingPhotoId(null), [selectedId]);
 
   useEffect(() => {
     if (!flash) return;
@@ -121,11 +133,35 @@ export default function App() {
         <aside className="absolute inset-x-3 top-[4.5rem] bottom-3 z-[1000] md:inset-x-auto md:left-auto md:right-4 md:top-20 md:bottom-4 md:w-[380px]">
           <SpotDetail
             spot={selected}
+            photos={photos}
+            uploading={photoMuts.upload.isPending}
             onClose={() => setSelectedId(null)}
             onEdit={() => setFormTarget({ lat: selected.lat, lng: selected.lng, spot: selected })}
             onDelete={() => deleteSpot(selected.id)}
+            onUpload={(files) => photoMuts.upload.mutate(files, { onError: flashError })}
+            onViewPhoto={(p) => setViewingPhotoId(p.id)}
           />
         </aside>
+      )}
+
+      {/* 样张大图浮层 */}
+      {selected && viewingPhoto && (
+        <PhotoViewer
+          photo={viewingPhoto}
+          onClose={() => setViewingPhotoId(null)}
+          onUpdate={(patch) =>
+            photoMuts.update.mutate(
+              { id: viewingPhoto.id, patch },
+              { onError: flashError },
+            )
+          }
+          onDelete={() =>
+            photoMuts.remove.mutate(viewingPhoto.id, {
+              onSuccess: () => setViewingPhotoId(null),
+              onError: flashError,
+            })
+          }
+        />
       )}
 
       {/* 底部主行动：添加机位 / 放置模式横幅 */}
@@ -172,6 +208,7 @@ export default function App() {
           target={{ lat: formTarget.lat, lng: formTarget.lng }}
           spot={formTarget.spot}
           suggestions={allTags}
+          focalSuggestion={focalSuggestion}
           saving={create.isPending || update.isPending}
           error={create.error instanceof Error ? create.error.message : update.error instanceof Error ? update.error.message : null}
           onCancel={() => setFormTarget(null)}
