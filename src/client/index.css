@@ -96,3 +96,79 @@ body {
   scrollbar-width: thin;
   scrollbar-color: #44403c transparent;
 }
+
+/* ---- Leaflet 暗色适配 ---- */
+.leaflet-container {
+  background: var(--color-ink);
+  font-family: inherit;
+}
+.leaflet-container.placing,
+.leaflet-container.placing .leaflet-grab {
+  cursor: crosshair !important;
+}
+/* 标准底图压暗，让浮层与琥珀色压得住画面；卫星层不动 */
+.tile-dim {
+  filter: brightness(0.82) contrast(1.05) saturate(0.85);
+}
+.leaflet-control-attribution {
+  background: rgba(12, 10, 9, 0.75);
+  color: #78716c;
+  font-size: 10px;
+  padding: 0 6px;
+}
+.leaflet-control-attribution a {
+  color: #a8a29e;
+}
+.leaflet-bar a {
+  background: #1c1917;
+  color: #e7e5e4;
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+.leaflet-bar a:hover {
+  background: #292524;
+  color: var(--color-gold);
+}
+
+/* ---- 机位标记（金色圆盘 + 朝向箭头 + 选中取景环） ---- */
+.spot-marker {
+  background: none;
+  border: none;
+}
+.spot-marker__disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--color-gold);
+  border: 2px solid rgba(12, 10, 9, 0.85);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.spot-marker__disc svg {
+  width: 15px;
+  height: 15px;
+}
+.spot-marker__ring {
+  position: absolute;
+  inset: -7px;
+  border: 1.5px solid var(--color-gold);
+  border-radius: 9999px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.spot-marker.is-selected .spot-marker__disc {
+  transform: scale(1.12);
+  box-shadow:
+    0 0 0 3px rgba(245, 179, 43, 0.35),
+    0 1px 6px rgba(0, 0, 0, 0.5);
+}
+.spot-marker.is-selected .spot-marker__ring {
+  opacity: 1;
+}
+.spot-marker:hover .spot-marker__disc {
+  transform: scale(1.08);
+}

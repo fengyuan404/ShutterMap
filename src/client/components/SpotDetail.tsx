@@ -1,0 +1,149 @@
+import { useState } from 'react';
+import { SECTOR_CENTERS, inSector } from '../../shared/filter';
+import { DIRECTION_SECTORS } from '../../shared/types';
+import type { DirectionSector } from '../../shared/types';
+import type { SpotDTO } from '../../shared/api';
+
+const SECTOR_ZH: Record<DirectionSector, string> = {
+  N: '北',
+  NE: '东北',
+  E: '东',
+  SE: '东南',
+  S: '南',
+  SW: '西南',
+  W: '西',
+  NW: '西北',
+};
+
+export const sectorOf = (dir: number): DirectionSector | null =>
+  DIRECTION_SECTORS.find((s) => inSector(dir, SECTOR_CENTERS[s])) ?? null;
+
+export const focalText = (min: number | null, max: number | null): string => {
+  if (min == null && max == null) return '未记录';
+  if (min != null && max != null && min !== max) return `${min}–${max} mm`;
+  const v = min ?? (max as number);
+  return `${v} mm 定焦`;
+};
+
+interface SpotDetailProps {
+  spot: SpotDTO;
+  onEdit: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+}
+
+/** 机位详情面板（样张网格在 M2 接入） */
+export default function SpotDetail({ spot, onEdit, onDelete, onClose }: SpotDetailProps) {
+  const [confirming, setConfirming] = useState(false);
+  const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
+
+  return (
+    <div className="viewfinder flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel/90 shadow-2xl shadow-black/50 backdrop-blur">
+      <span className="vf-b" />
+      <header className="flex items-start justify-between gap-2 border-b border-line px-4 pb-3 pt-4">
+        <div className="min-w-0">
+          <p className="font-mono text-[10px] tracking-[0.25em] text-gold">SPOT · {spot.id}</p>
+          <h2 className="mt-1 truncate text-lg font-medium text-chalk">
+            {spot.name || '未命名机位'}
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭"
+          className="rounded p-1.5 text-fog transition-colors hover:bg-white/5 hover:text-chalk"
+        >
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </header>
+
+      <div className="flex-1 overflow-y-auto px-4 py-4 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3">
+          <dt className="text-xs text-fog">朝向</dt>
+          <dd className="flex items-center gap-2 text-chalk">
+            {spot.directionDeg != null ? (
+              <>
+                <svg viewBox="0 0 24 24" className="h-4 w-4" style={{ transform: `rotate(${spot.directionDeg}deg)` }}>
+                  <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
+                </svg>
+                <span className="font-mono">{spot.directionDeg}°</span>
+                {sector && <span className="text-fog">{SECTOR_ZH[sector]}</span>}
+              </>
+            ) : (
+              <span className="text-fog">未记录</span>
+            )}
+          </dd>
+
+          <dt className="text-xs text-fog">焦段</dt>
+          <dd className="font-mono text-chalk">{focalText(spot.focalMin, spot.focalMax)}</dd>
+
+          <dt className="text-xs text-fog">坐标</dt>
+          <dd className="font-mono text-xs text-fog">
+            {spot.lat.toFixed(6)}, {spot.lng.toFixed(6)}
+          </dd>
+
+          <dt className="text-xs text-fog">更新</dt>
+          <dd className="text-xs text-fog">{new Date(spot.updatedAt).toLocaleString()}</dd>
+        </dl>
+
+        {spot.tags.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {spot.tags.map((t) => (
+              <span key={t} className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-xs text-gold">
+                {t}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {spot.notes && (
+          <p className="mt-4 whitespace-pre-wrap rounded-md border border-line bg-white/[0.03] p-3 text-[13px] leading-6 text-chalk">
+            {spot.notes}
+          </p>
+        )}
+
+        <div className="mt-4 rounded-md border border-dashed border-line px-3 py-4 text-center text-xs text-fog">
+          样张与 EXIF 将在 M2 支持
+        </div>
+      </div>
+
+      <footer className="flex items-center gap-2 border-t border-line px-4 py-3">
+        <button
+          type="button"
+          onClick={onEdit}
+          className="flex-1 rounded-md border border-line px-3 py-2 text-sm text-chalk transition-colors hover:border-gold/60 hover:text-gold"
+        >
+          编辑
+        </button>
+        {confirming ? (
+          <div className="flex flex-1 gap-2">
+            <button
+              type="button"
+              onClick={onDelete}
+              className="flex-1 rounded-md bg-gold px-3 py-2 text-sm font-medium text-ink"
+            >
+              确认删除
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="rounded-md border border-line px-3 py-2 text-sm text-fog hover:text-chalk"
+            >
+              取消
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="flex-1 rounded-md px-3 py-2 text-sm text-fog transition-colors hover:text-gold"
+          >
+            删除
+          </button>
+        )}
+      </footer>
+    </div>
+  );
+}

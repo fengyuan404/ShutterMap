@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openDatabase } from './db';
 import { createApiApp } from './app';
+import { createGeocoder } from './services/geocoder';
 import type { SpotDTO } from '../shared/api';
 import type { HealthResponse } from '../shared/api';
 
@@ -15,7 +16,14 @@ let db: ReturnType<typeof openDatabase>;
 beforeAll(() => {
   dataDir = mkdtempSync(path.join(tmpdir(), 'shuttermap-test-'));
   db = openDatabase(dataDir);
-  app = createApiApp({ db, mediaDir: path.join(dataDir, 'media'), version: 'test' });
+  app = createApiApp({
+    db,
+    mediaDir: path.join(dataDir, 'media'),
+    version: 'test',
+    geocoder: createGeocoder(() => {
+      throw new Error('测试中不应发起真实地名请求');
+    }),
+  });
 });
 
 afterAll(() => {

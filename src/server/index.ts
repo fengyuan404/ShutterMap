@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createApiApp } from './app';
 import { openDatabase, resolvePaths } from './db';
+import { createGeocoder } from './services/geocoder';
 
 const require = createRequire(import.meta.url);
 const { version } = require('../../package.json') as { version: string };
@@ -14,7 +15,10 @@ const paths = resolvePaths();
 const db = openDatabase();
 
 const app = new Hono();
-app.route('/', createApiApp({ db, mediaDir: paths.mediaDir, version }));
+app.route(
+  '/',
+  createApiApp({ db, mediaDir: paths.mediaDir, version, geocoder: createGeocoder() }),
+);
 
 // /media/{originals,web,thumbs}/... → data/media/...（§7.4）
 const MIME: Record<string, string> = {

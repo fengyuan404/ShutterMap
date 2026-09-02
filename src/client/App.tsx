@@ -1,52 +1,190 @@
-import { useQuery } from '@tanstack/react-query';
-import { api } from './lib/api';
+import { useEffect, useMemo, useState } from 'react';
+import MapView from './components/MapView';
+import type { BaseLayer, FlyTarget } from './components/MapView';
+import PlaceSearch from './components/PlaceSearch';
+import SpotForm from './components/SpotForm';
+import SpotDetail from './components/SpotDetail';
+import { useSpotMutations, useSpots } from './hooks/useSpots';
+import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 
-/** M0 自检页：验证 dev 代理与后端链路；M1 起地图接管全屏 */
+/** 表单目标：新建（坐标）或编辑（机位） */
+interface FormTarget {
+  lat: number;
+  lng: number;
+  spot?: SpotDTO;
+}
+
 export default function App() {
-  const health = useQuery({ queryKey: ['health'], queryFn: api.health, staleTime: 10_000 });
+  const spotsQuery = useSpots();
+  const { create, update, remove } = useSpotMutations();
+
+  const [layer, setLayer] = useState<BaseLayer>('standard');
+  const [placing, setPlacing] = useState(false);
+  const [formTarget, setFormTarget] = useState<FormTarget | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  const spots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
+  const selected = spots.find((s) => s.id === selectedId) ?? null;
+  const allTags = useMemo(
+    () => [...new Set(spots.flatMap((s) => s.tags))].sort(),
+    [spots],
+  );
+
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 4000);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const flashError = (err: unknown) =>
+    setFlash(err instanceof Error ? err.message : '操作失败，请重试');
+
+  const flyTo = (lat: number, lng: number, zoom?: number) =>
+    setFlyTarget({ lat, lng, zoom, k: Date.now() });
+
+  const saveSpot = async (input: SpotCreateInput) => {
+    try {
+      if (formTarget?.spot) {
+        await update.mutateAsync({ id: formTarget.spot.id, patch: input });
+        setSelectedId(formTarget.spot.id);
+      } else {
+        const spot = await create.mutateAsync(input);
+        setSelectedId(spot.id);
+        flyTo(spot.lat, spot.lng, 15);
+      }
+      setFormTarget(null);
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const deleteSpot = async (id: string) => {
+    try {
+      await remove.mutateAsync(id);
+      setSelectedId(null);
+    } catch (err) {
+      flashError(err);
+    }
+  };
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-6 bg-ink">
-      <svg viewBox="0 0 64 64" className="h-16 w-16" aria-hidden>
-        <path
-          d="M32 4C19.8 4 10 13.8 10 26c0 13.4 17.3 30.2 20.4 33a2.4 2.4 0 0 0 3.2 0C36.7 56.2 54 39.4 54 26 54 13.8 44.2 4 32 4Z"
-          fill="var(--color-gold)"
-        />
-        <circle cx="32" cy="25" r="13" fill="#0c0a09" />
-        <circle cx="32" cy="25" r="9.5" fill="none" stroke="var(--color-gold)" strokeWidth="2" />
-        <circle cx="32" cy="25" r="3.2" fill="var(--color-gold)" />
-      </svg>
+    <div className="relative h-full w-full overflow-hidden">
+      <MapView
+        spots={spots}
+        selectedId={selectedId}
+        placing={placing}
+        layer={layer}
+        flyTarget={flyTarget}
+        onSelect={(s) => setSelectedId(s.id)}
+        onPick={(lat, lng) => {
+          setPlacing(false);
+          setFormTarget({ lat, lng });
+        }}
+        onBackgroundClick={() => setSelectedId(null)}
+        onMove={(id, lat, lng) => {
+          update.mutate({ id, patch: { lat, lng } }, { onError: flashError });
+        }}
+      />
 
-      <div className="text-center">
-        <p className="font-mono text-xs tracking-[0.25em] text-fog">SHUTTERMAP · 机位工作台</p>
-        <h1 className="mt-2 text-4xl font-light tracking-wide text-chalk">
-          把每一个机位
-          <span className="text-gold">钉在地图上</span>
-        </h1>
-      </div>
+      {/* 顶部浮层：搜索 + 底图切换 */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-[1000] flex items-start justify-between gap-3 p-3 md:p-4">
+        <div className="flex w-full max-w-[340px] flex-col gap-2">
+          <PlaceSearch
+            onPick={(r: GeocodeResult) => flyTo(r.lat, r.lng, 15)}
+          />
+        </div>
+        <div className="pointer-events-auto flex shrink-0 rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur">
+          {(
+            [
+              ['standard', '标准'],
+              ['satellite', '卫星'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setLayer(value)}
+              className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
+                layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
 
-      <div className="viewfinder rounded-md border border-line bg-panel/70 px-6 py-4 text-sm backdrop-blur">
-        <span className="vf-b" />
-        {health.isPending && <p className="text-fog">正在连接后端…</p>}
-        {health.isError && (
-          <div className="max-w-xs">
-            <p className="text-gold">后端未连接</p>
-            <p className="mt-1 text-fog">
-              在项目根目录运行 <code className="font-mono text-chalk">pnpm dev</code>，然后刷新本页。
-            </p>
+      {/* 详情面板（选中机位） */}
+      {selected && (
+        <aside className="absolute inset-x-3 top-[4.5rem] bottom-3 z-[1000] md:inset-x-auto md:left-auto md:right-4 md:top-20 md:bottom-4 md:w-[380px]">
+          <SpotDetail
+            spot={selected}
+            onClose={() => setSelectedId(null)}
+            onEdit={() => setFormTarget({ lat: selected.lat, lng: selected.lng, spot: selected })}
+            onDelete={() => deleteSpot(selected.id)}
+          />
+        </aside>
+      )}
+
+      {/* 底部主行动：添加机位 / 放置模式横幅 */}
+      <div className="absolute bottom-5 left-1/2 z-[1000] -translate-x-1/2">
+        {placing ? (
+          <div className="viewfinder flex items-center gap-3 rounded-full border border-line bg-panel/90 py-2 pl-5 pr-2 shadow-xl shadow-black/40 backdrop-blur">
+            <span className="vf-b" />
+            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-gold" />
+            <span className="text-sm text-chalk">在地图上点击，钉下机位位置</span>
+            <button
+              type="button"
+              onClick={() => setPlacing(false)}
+              className="rounded-full border border-line px-3 py-1 text-xs text-fog transition-colors hover:border-gold/50 hover:text-gold"
+            >
+              取消
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-2">
+            {spots.length === 0 && !spotsQuery.isPending && (
+              <p className="rounded-full border border-line bg-panel/85 px-4 py-1.5 text-xs text-fog backdrop-blur">
+                点击下方按钮，在地图上钉下第一个机位
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => setPlacing(true)}
+              className="viewfinder flex items-center gap-2 rounded-full bg-gold px-5 py-2.5 text-sm font-medium text-ink shadow-xl shadow-black/40 transition-transform hover:scale-[1.03]"
+            >
+              <span className="vf-b" />
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M12 21s-7-6.4-7-11a7 7 0 1 1 14 0c0 4.6-7 11-7 11z" />
+                <circle cx="12" cy="10" r="2.5" />
+              </svg>
+              添加机位
+            </button>
           </div>
         )}
-        {health.data && (
-          <p className="text-chalk">
-            <span className="mr-2 inline-block h-2 w-2 rounded-full bg-gold" />
-            API 正常 · v{health.data.version} · 已有 {health.data.spotCount} 个机位
-          </p>
-        )}
       </div>
 
-      <p className="max-w-xs text-center text-xs leading-5 text-fog">
-        位置、朝向、焦段、样张与备注——按条件随时检索你的拍摄点。
-      </p>
+      {/* 表单（新建 / 编辑） */}
+      {formTarget && (
+        <SpotForm
+          target={{ lat: formTarget.lat, lng: formTarget.lng }}
+          spot={formTarget.spot}
+          suggestions={allTags}
+          saving={create.isPending || update.isPending}
+          error={create.error instanceof Error ? create.error.message : update.error instanceof Error ? update.error.message : null}
+          onCancel={() => setFormTarget(null)}
+          onSubmit={(input) => void saveSpot(input)}
+        />
+      )}
+
+      {/* 操作反馈 */}
+      {flash && (
+        <div className="absolute bottom-5 left-5 z-[1100] max-w-xs rounded-lg border border-gold/40 bg-panel/95 px-4 py-3 text-xs leading-5 text-chalk shadow-xl shadow-black/40">
+          {flash}
+        </div>
+      )}
     </div>
   );
 }

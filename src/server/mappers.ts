@@ -1,12 +1,14 @@
 import type { Database } from 'better-sqlite3';
 import type { PhotoDTO, SpotDTO } from '../shared/api';
 import type { PhotoExif } from '../shared/types';
+import type { Geocoder } from './services/geocoder';
 
 export interface AppDeps {
   db: Database;
   /** 绝对路径，如 <data>/media */
   mediaDir: string;
   version: string;
+  geocoder: Geocoder;
 }
 
 export interface SpotRow {
