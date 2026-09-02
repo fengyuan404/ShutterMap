@@ -5,9 +5,13 @@ import PlaceSearch from './components/PlaceSearch';
 import SpotForm from './components/SpotForm';
 import SpotDetail from './components/SpotDetail';
 import PhotoViewer from './components/PhotoViewer';
+import FilterBar from './components/FilterBar';
+import SpotCard from './components/SpotCard';
+import { spotMatchesQuery } from '../shared/filter';
 import { useSpotMutations, useSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
+import type { FilterQuery } from '../shared/types';
 
 /** 表单目标：新建（坐标）或编辑（机位） */
 interface FormTarget {
@@ -27,13 +31,32 @@ export default function App() {
   const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
   const [viewingPhotoId, setViewingPhotoId] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FilterQuery>({});
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const spots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
-  const selected = spots.find((s) => s.id === selectedId) ?? null;
   const allTags = useMemo(
     () => [...new Set(spots.flatMap((s) => s.tags))].sort(),
     [spots],
   );
+  const hasFilter =
+    !!filter.q ||
+    !!filter.directionSectors?.length ||
+    filter.focal != null ||
+    !!filter.focalBand ||
+    !!filter.tags?.length;
+  const filterCount =
+    (filter.q ? 1 : 0) +
+    (filter.directionSectors?.length ? 1 : 0) +
+    (filter.focal != null ? 1 : 0) +
+    (filter.focalBand ? 1 : 0) +
+    (filter.tags?.length ? 1 : 0);
+  // §2.1：筛选在前端执行（个人量级），shared/filter 两端复用
+  const filtered = useMemo(
+    () => (hasFilter ? spots.filter((s) => spotMatchesQuery(s, filter)) : spots),
+    [spots, filter, hasFilter],
+  );
+  const selected = filtered.find((s) => s.id === selectedId) ?? null;
 
   const photosQuery = useSpotPhotos(selected?.id ?? null);
   const photoMuts = usePhotoMutations(selected?.id ?? null);
@@ -84,7 +107,7 @@ export default function App() {
   return (
     <div className="relative h-full w-full overflow-hidden">
       <MapView
-        spots={spots}
+        spots={filtered}
         selectedId={selectedId}
         placing={placing}
         layer={layer}
@@ -100,31 +123,88 @@ export default function App() {
         }}
       />
 
-      {/* 顶部浮层：搜索 + 底图切换 */}
+      {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-[1000] flex items-start justify-between gap-3 p-3 md:p-4">
-        <div className="flex w-full max-w-[340px] flex-col gap-2">
-          <PlaceSearch
-            onPick={(r: GeocodeResult) => flyTo(r.lat, r.lng, 15)}
-          />
+        <div className="flex max-h-[calc(100vh-8rem)] w-full max-w-[340px] flex-col gap-2">
+          <PlaceSearch onPick={(r: GeocodeResult) => flyTo(r.lat, r.lng, 15)} />
+
+          <div className="pointer-events-auto min-h-0 flex-1 overflow-y-auto pr-0.5 max-md:hidden">
+            {filterOpen && (
+              <FilterBar value={filter} allTags={allTags} onChange={setFilter} />
+            )}
+            {(filterOpen || hasFilter) && (
+              <div className="mt-2">
+                <p className="mb-1.5 px-1 text-[11px] text-fog">
+                  {hasFilter
+                    ? `命中 ${filtered.length} / 共 ${spots.length} 个机位`
+                    : `全部 ${spots.length} 个机位`}
+                  {hasFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setFilter({})}
+                      className="ml-2 text-gold hover:underline"
+                    >
+                      清除筛选
+                    </button>
+                  )}
+                </p>
+                <ul className="flex flex-col gap-1.5">
+                  {filtered.map((s) => (
+                    <SpotCard
+                      key={s.id}
+                      spot={s}
+                      selected={s.id === selectedId}
+                      onClick={() => {
+                        setSelectedId(s.id);
+                        flyTo(s.lat, s.lng, 15);
+                      }}
+                    />
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="pointer-events-auto flex shrink-0 rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur">
-          {(
-            [
-              ['standard', '标准'],
-              ['satellite', '卫星'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setLayer(value)}
-              className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
-                layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+
+        <div className="pointer-events-auto flex shrink-0 items-start gap-2">
+          <button
+            type="button"
+            onClick={() => setFilterOpen(!filterOpen)}
+            className={`relative flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs backdrop-blur transition-colors ${
+              hasFilter
+                ? 'border-gold/60 bg-gold/15 text-gold'
+                : 'border-line bg-panel/85 text-fog hover:text-chalk'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M4 6h16M7 12h10M10 18h4" />
+            </svg>
+            筛选
+            {filterCount > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-gold px-1 font-mono text-[10px] text-ink">
+                {filterCount}
+              </span>
+            )}
+          </button>
+          <div className="flex rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur">
+            {(
+              [
+                ['standard', '标准'],
+                ['satellite', '卫星'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setLayer(value)}
+                className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
+                  layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 

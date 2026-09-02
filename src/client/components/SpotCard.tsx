@@ -1,0 +1,71 @@
+import type { SpotDTO } from '../../shared/api';
+import { focalText } from './SpotDetail';
+import { sectorOf } from './SpotDetail';
+
+const SECTOR_ZH = { N: '北', NE: '东北', E: '东', SE: '东南', S: '南', SW: '西南', W: '西', NW: '西北' } as const;
+
+interface SpotCardProps {
+  spot: SpotDTO;
+  selected: boolean;
+  onClick: () => void;
+}
+
+/** 筛选结果卡片：封面缩略 + 名称 + 朝向/焦段数据窗 + 标签 */
+export default function SpotCard({ spot, selected, onClick }: SpotCardProps) {
+  const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left transition-colors ${
+          selected
+            ? 'border-gold/60 bg-gold/10'
+            : 'border-line bg-panel/80 hover:border-fog/30 hover:bg-white/[0.04]'
+        }`}
+      >
+        {spot.coverThumbUrl ? (
+          <img
+            src={spot.coverThumbUrl}
+            alt=""
+            loading="lazy"
+            className="h-12 w-12 shrink-0 rounded-md border border-line object-cover"
+          />
+        ) : (
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-md border border-line bg-white/[0.03]">
+            <svg viewBox="0 0 24 24" className="h-4 w-4 text-fog/60" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 21s-7-6.4-7-11a7 7 0 1 1 14 0c0 4.6-7 11-7 11z" />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm text-chalk">{spot.name || '未命名机位'}</span>
+          <span className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-fog">
+            {spot.directionDeg != null ? (
+              <>
+                <svg viewBox="0 0 24 24" className="h-3 w-3 shrink-0" style={{ transform: `rotate(${spot.directionDeg}deg)` }}>
+                  <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
+                </svg>
+                {spot.directionDeg}°{sector && SECTOR_ZH[sector]}
+              </>
+            ) : (
+              '朝向未记录'
+            )}
+            · {focalText(spot.focalMin, spot.focalMax)}
+          </span>
+          {spot.tags.length > 0 && (
+            <span className="mt-1 block truncate text-[11px] text-fog">
+              {spot.tags.slice(0, 4).join(' · ')}
+            </span>
+          )}
+        </span>
+        {spot.photoCount > 0 && (
+          <span className="shrink-0 rounded border border-line px-1.5 py-0.5 font-mono text-[10px] text-fog">
+            {spot.photoCount}图
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
