@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-02（M3 完成）
+> 最后更新：2026-09-02（**MVP 全部完成：M0–M4 ✅**）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -37,7 +37,7 @@
 | M1 地图核心 | 双底图、地点搜索、三步建点、朝向箭头 marker、拖拽调整、CRUD 表单 | ✅ 已完成 |
 | M2 样张与 EXIF | 多图上传、EXIF 参数读取、sharp 三档压缩、封面管理 | ✅ 已完成 |
 | M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | ✅ 已完成 |
-| M4 移动端与交付 | 响应式、底部抽屉、PWA、Geolocation、部署 | ⏳ 当前进行中 |
+| M4 移动端与交付 | 响应式、底部抽屉、PWA、Geolocation、部署 | ✅ 已完成 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
 ### 已完成明细
@@ -62,6 +62,11 @@
   - `FilterBar`（关键词、朝向八方位多选、焦段目标 ±10/20/30%、快捷档、标签 AND 多选，激活态金色高亮）+ `SpotCard`（封面缩略/朝向箭头/焦段数据窗/标签/图片数）。
   - App 持有 `FilterQuery`，前端用 `shared/filter.ts` 的 `spotMatchesQuery` 过滤（§4 个人量级）；地图只渲染命中机位；筛选按钮带条件数徽标；命中 N/共 M 计数与"清除筛选"。
   - 桌面布局：左列（搜索→筛选面板→结果列表，`max-md:hidden`）；移动端暂藏，M4 用底部抽屉承接。
+- **M4 移动端与交付**（typecheck ✅ · 测试 39/39 ✅ · build 含 PWA ✅ · 手机视口实测 ✅）：
+  - 响应式：手机端筛选/列表收进底部抽屉（常显全部机位 + 筛选链接），详情面板变底部底板（`max-h-[inherit]` 高度约束），地图全屏布局不动（§10）；详情展开时隐藏添加/列表按钮避免重叠。
+  - Geolocation 一键建点：地图左下控件栈（定位/放大/缩小），定位成功 → flyTo + 直接进表单预填坐标；拒绝/失败给兜底文案。
+  - PWA：vite-plugin-pwa 1.3（app shell precache 13 项；瓦片 CacheFirst 300 条/14 天；`/media/` CacheFirst 300 条/30 天 + 超配额清理；GET /api StaleWhileRevalidate）；manifest + `scripts/gen-icons.mjs`（sharp 生成 192/512/maskable 图标）。
+  - 交付物：`README.md`、`docs/DEPLOYMENT.md`（Windows 任务计划/nssm、Tailscale 含 `tailscale serve` HTTPS、Docker 多阶段构建含 ARM 编译说明、备份与安全清单）、`Dockerfile`、`docker-compose.yml`。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -76,14 +81,23 @@
 
 ## 4. 下一阶段开发内容（当前任务队列）
 
-### 当前任务：完成 M4 移动端与交付
+> **MVP（M0–M4）已全部交付。** 后续按 DEVELOPMENT.md §2.2 按需排期，或使用反馈驱动微调。
 
-- [ ] 移动端布局（<md）：筛选+结果列表改为底部抽屉（把手/展开收起），详情面板与样张浮层适配小屏；地图全屏布局不动（§10 不做页内滚动地图）。
-- [ ] Geolocation 一键建点：地图右下定位按钮 → `getCurrentPosition` → flyTo + 直接进入表单预填坐标；失败给兜底提示（走地图点选）。
-- [ ] PWA：vite-plugin-pwa（app shell precache；OSM/Esri 瓦片与 `/media/` 图片 CacheFirst，容量上限 LRU；GET /api StaleWhileRevalidate）；manifest + 图标（用 sharp 从 SVG 生成 192/512/maskable PNG，脚本 `scripts/gen-icons.mjs`）。
-- [ ] 交付物：`README.md`（简介+命令）、`docs/DEPLOYMENT.md`（Windows 任务计划/nssm 自启、Tailscale 外网访问、Docker Compose 含 ARM 构建注意点）+ `Dockerfile` + `docker-compose.yml`。
-- [ ] 收尾清理：删除冒烟测试遗留机位 `l_ofpKNl` 及其 2 张样张（走 API 或清空 `data/`）。
-- [ ] `pnpm typecheck && pnpm test && pnpm build` 全绿；移动端视口 + PWA 构建实测；更新本文件并提交。
+### V2 候选队列（§2.2，按需启动）
+
+- [ ] 太阳方位/黄金时刻：suncalc，选定日期展示日出日落方位线、黄金/蓝调时刻，按"最佳光线时间"排序。
+- [ ] FOV 锥形可视化：从机位沿朝向画扇形（2·atan(36/2f)），Leaflet SVG 覆盖物。
+- [ ] 备份/迁移：`/api/export?format=geojson` + `/api/import`（契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由未实现）；`data/` 定期 zip 脚本。
+- [ ] 分享单机位：只读分享链接/二维码。
+- [ ] 结构化"最佳时机"字段（季节/时段/潮汐）与筛选。
+- [ ] HEIC 服务端转码评估（浏览器 canvas 或 libheif，§7.4）。
+
+### 使用反馈驱动的待打磨项（已知但不阻塞）
+
+- [ ] EXIF 解析目前无带 EXIF 的夹具单测（sharp 难写 ExifIFD），靠真实照片验证；发现解析问题优先补 `services/exif.ts` 的 case。
+- [ ] 地图视野无"回到我的机位"总览按钮（FitBounds 只在首次数据到达时触发）。
+- [ ] SpotCard/详情无"距离我多远"（可配合 Geolocation 计算）。
+- [ ] 上传无逐张进度条（当前整批 loading 态），大图批量上传体验可再细化。
 
 ---
 

@@ -52,7 +52,7 @@ export default function SpotDetail({
   const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
 
   return (
-    <div className="viewfinder flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel/90 shadow-2xl shadow-black/50 backdrop-blur">
+    <div className="viewfinder flex h-full max-h-[inherit] flex-col overflow-hidden rounded-xl border border-line bg-panel/90 shadow-2xl shadow-black/50 backdrop-blur">
       <span className="vf-b" />
       <header className="flex items-start justify-between gap-2 border-b border-line px-4 pb-3 pt-4">
         <div className="min-w-0">

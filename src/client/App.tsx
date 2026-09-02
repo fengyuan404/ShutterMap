@@ -33,6 +33,8 @@ export default function App() {
   const [flash, setFlash] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterQuery>({});
   const [filterOpen, setFilterOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
 
   const spots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
   const allTags = useMemo(
@@ -79,6 +81,32 @@ export default function App() {
   const flyTo = (lat: number, lng: number, zoom?: number) =>
     setFlyTarget({ lat, lng, zoom, k: Date.now() });
 
+  /** 场景 C：野外一键"标记我所在位置"——定位即进入建点表单 */
+  const locateMe = () => {
+    if (!('geolocation' in navigator)) {
+      setFlash('当前浏览器不支持定位，可直接在地图上点选位置');
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const { latitude, longitude } = pos.coords;
+        flyTo(latitude, longitude, 16);
+        setFormTarget({ lat: latitude, lng: longitude });
+      },
+      (err) => {
+        setLocating(false);
+        setFlash(
+          err.code === err.PERMISSION_DENIED
+            ? '定位权限被拒绝，可在浏览器设置中开启，或直接在地图上点选位置'
+            : '定位失败，请到开阔处重试，或直接在地图上点选位置',
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+    );
+  };
+
   const saveSpot = async (input: SpotCreateInput) => {
     try {
       if (formTarget?.spot) {
@@ -104,6 +132,54 @@ export default function App() {
     }
   };
 
+  /** 筛选面板 + 结果列表（桌面在左列内联，手机在底部抽屉内复用）；抽屉里始终显示列表 */
+  const filterAndList = (alwaysList: boolean) => (
+    <>
+      {filterOpen && <FilterBar value={filter} allTags={allTags} onChange={setFilter} />}
+      {(alwaysList || filterOpen || hasFilter) && (
+        <div className="mt-2">
+          <p className="mb-1.5 px-1 text-[11px] text-fog">
+            {hasFilter
+              ? `命中 ${filtered.length} / 共 ${spots.length} 个机位`
+              : `全部 ${spots.length} 个机位`}
+            {hasFilter && (
+              <button
+                type="button"
+                onClick={() => setFilter({})}
+                className="ml-2 text-gold hover:underline"
+              >
+                清除筛选
+              </button>
+            )}
+            {!filterOpen && (
+              <button
+                type="button"
+                onClick={() => setFilterOpen(true)}
+                className="ml-2 text-gold hover:underline"
+              >
+                筛选
+              </button>
+            )}
+          </p>
+          <ul className="flex flex-col gap-1.5">
+            {filtered.map((s) => (
+              <SpotCard
+                key={s.id}
+                spot={s}
+                selected={s.id === selectedId}
+                onClick={() => {
+                  setSelectedId(s.id);
+                  flyTo(s.lat, s.lng, 15);
+                  setDrawerOpen(false);
+                }}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="relative h-full w-full overflow-hidden">
       <MapView
@@ -112,6 +188,7 @@ export default function App() {
         placing={placing}
         layer={layer}
         flyTarget={flyTarget}
+        locating={locating}
         onSelect={(s) => setSelectedId(s.id)}
         onPick={(lat, lng) => {
           setPlacing(false);
@@ -121,6 +198,7 @@ export default function App() {
         onMove={(id, lat, lng) => {
           update.mutate({ id, patch: { lat, lng } }, { onError: flashError });
         }}
+        onLocate={locateMe}
       />
 
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
@@ -129,40 +207,7 @@ export default function App() {
           <PlaceSearch onPick={(r: GeocodeResult) => flyTo(r.lat, r.lng, 15)} />
 
           <div className="pointer-events-auto min-h-0 flex-1 overflow-y-auto pr-0.5 max-md:hidden">
-            {filterOpen && (
-              <FilterBar value={filter} allTags={allTags} onChange={setFilter} />
-            )}
-            {(filterOpen || hasFilter) && (
-              <div className="mt-2">
-                <p className="mb-1.5 px-1 text-[11px] text-fog">
-                  {hasFilter
-                    ? `命中 ${filtered.length} / 共 ${spots.length} 个机位`
-                    : `全部 ${spots.length} 个机位`}
-                  {hasFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setFilter({})}
-                      className="ml-2 text-gold hover:underline"
-                    >
-                      清除筛选
-                    </button>
-                  )}
-                </p>
-                <ul className="flex flex-col gap-1.5">
-                  {filtered.map((s) => (
-                    <SpotCard
-                      key={s.id}
-                      spot={s}
-                      selected={s.id === selectedId}
-                      onClick={() => {
-                        setSelectedId(s.id);
-                        flyTo(s.lat, s.lng, 15);
-                      }}
-                    />
-                  ))}
-                </ul>
-              </div>
-            )}
+            {filterAndList(false)}
           </div>
         </div>
 
@@ -208,9 +253,9 @@ export default function App() {
         </div>
       </header>
 
-      {/* 详情面板（选中机位） */}
+      {/* 详情面板（选中机位）：桌面右侧固定，手机为底部抽屉 */}
       {selected && (
-        <aside className="absolute inset-x-3 top-[4.5rem] bottom-3 z-[1000] md:inset-x-auto md:left-auto md:right-4 md:top-20 md:bottom-4 md:w-[380px]">
+        <aside className="absolute inset-x-3 bottom-3 z-[1000] flex max-h-[62vh] flex-col md:inset-x-auto md:left-auto md:right-4 md:top-20 md:bottom-4 md:max-h-none md:w-[380px]">
           <SpotDetail
             spot={selected}
             photos={photos}
@@ -244,8 +289,12 @@ export default function App() {
         />
       )}
 
-      {/* 底部主行动：添加机位 / 放置模式横幅 */}
-      <div className="absolute bottom-5 left-1/2 z-[1000] -translate-x-1/2">
+      {/* 底部主行动：添加机位 / 放置模式横幅（手机端详情展开时让位） */}
+      <div
+        className={`absolute bottom-5 left-1/2 z-[1000] -translate-x-1/2 ${
+          selected ? 'max-md:hidden' : ''
+        }`}
+      >
         {placing ? (
           <div className="viewfinder flex items-center gap-3 rounded-full border border-line bg-panel/90 py-2 pl-5 pr-2 shadow-xl shadow-black/40 backdrop-blur">
             <span className="vf-b" />
@@ -281,6 +330,44 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {/* 移动端：列表/筛选入口 + 底部抽屉 */}
+      {!drawerOpen && (
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className={`absolute bottom-5 left-3 z-[1000] flex items-center gap-1.5 rounded-full border border-line bg-panel/90 px-3.5 py-2.5 text-xs text-chalk shadow-lg shadow-black/30 backdrop-blur md:hidden ${
+            selected ? 'max-md:hidden' : ''
+          }`}
+        >
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+          列表{spots.length > 0 ? ` · ${filtered.length}` : ''}
+        </button>
+      )}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-[1050] md:hidden">
+          <div className="absolute inset-0 bg-black/50" onMouseDown={() => setDrawerOpen(false)} />
+          <div className="absolute inset-x-0 bottom-0 max-h-[72vh] overflow-y-auto rounded-t-2xl border-t border-line bg-panel/95 p-3 pb-6 backdrop-blur">
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/20" />
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-mono text-[10px] tracking-[0.25em] text-gold">SPOT LIST</span>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="rounded p-1 text-fog hover:text-chalk"
+                aria-label="收起"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+            {filterAndList(true)}
+          </div>
+        </div>
+      )}
 
       {/* 表单（新建 / 编辑） */}
       {formTarget && (

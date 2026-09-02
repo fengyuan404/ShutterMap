@@ -18,11 +18,17 @@ export function photoRoutes(deps: AppDeps) {
   const { db } = deps;
   const app = new Hono();
 
-  const removeFiles = (row: { file_original: string | null; file_web: string; file_thumb: string }) => {
+  const removeFiles = async (row: {
+    file_original: string | null;
+    file_web: string;
+    file_thumb: string;
+  }): Promise<void> => {
     const tryUnlink = (rel: string) => unlink(path.join(deps.mediaDir, rel)).catch(() => {});
-    if (row.file_original) tryUnlink(path.join('originals', row.file_original));
-    tryUnlink(path.join('web', row.file_web));
-    tryUnlink(path.join('thumbs', row.file_thumb));
+    await Promise.all([
+      tryUnlink(path.join('web', row.file_web)),
+      tryUnlink(path.join('thumbs', row.file_thumb)),
+      ...(row.file_original ? [tryUnlink(path.join('originals', row.file_original))] : []),
+    ]);
   };
 
   // GET /api/spots/:id/photos —— 契约补充端点（§6.1 仅列上传；无列表端点则刷新后无法展示）
@@ -105,7 +111,7 @@ export function photoRoutes(deps: AppDeps) {
       for (const id of writtenIds) {
         const row = db.prepare('SELECT * FROM photos WHERE id = ?').get(id) as PhotoRow | undefined;
         if (row) {
-          removeFiles(row);
+          await removeFiles(row);
           db.prepare('DELETE FROM photos WHERE id = ?').run(id);
         }
       }
@@ -147,11 +153,11 @@ export function photoRoutes(deps: AppDeps) {
   });
 
   // DELETE /api/photos/:id —— 删记录 + 三档文件；若是封面则清空机位封面
-  app.delete('/photos/:id', (c) => {
+  app.delete('/photos/:id', async (c) => {
     const id = c.req.param('id');
     const row = db.prepare('SELECT * FROM photos WHERE id = ?').get(id) as PhotoRow | undefined;
     if (!row) return c.json({ error: '样张不存在' }, 404);
-    removeFiles(row);
+    await removeFiles(row); // 等待文件清理完成，避免测试/备份读到半删状态
     db.prepare('DELETE FROM photos WHERE id = ?').run(id);
     db.prepare('UPDATE spots SET cover_photo_id = NULL WHERE cover_photo_id = ?').run(id);
     return c.body(null, 204);

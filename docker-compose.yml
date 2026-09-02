@@ -1,0 +1,11 @@
+services:
+  shuttermap:
+    build: .
+    container_name: shuttermap
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./data:/app/data
+    environment:
+      # SHUTTERMAP_KEEP_ORIGINALS: "false"  # 关闭原图保留（默认保留）
+    restart: unless-stopped

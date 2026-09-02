@@ -19,10 +19,12 @@ interface MapViewProps {
   placing: boolean;
   layer: BaseLayer;
   flyTarget: FlyTarget | null;
+  locating: boolean;
   onSelect: (spot: SpotDTO) => void;
   onPick: (lat: number, lng: number) => void;
   onBackgroundClick: () => void;
   onMove: (id: string, lat: number, lng: number) => void;
+  onLocate: () => void;
 }
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
@@ -88,16 +90,52 @@ function FitSpotsOnce({ spots }: { spots: SpotDTO[] }) {
   return null;
 }
 
+/** 地图内浮动控件：定位 + 缩放（左下竖排） */
+function MapControls({ onLocate, locating }: { onLocate: () => void; locating: boolean }) {
+  const map = useMap();
+  const cls =
+    'grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel/90 text-chalk shadow-lg shadow-black/30 backdrop-blur transition-colors hover:text-gold';
+  return (
+    <div className="absolute bottom-24 left-3 z-[800] flex flex-col gap-1.5 md:bottom-28 md:left-4">
+      <button
+        type="button"
+        onClick={onLocate}
+        aria-label="标记我所在位置"
+        title="标记我所在位置"
+        className={cls}
+      >
+        {locating ? (
+          <span className="h-3.5 w-3.5 animate-spin rounded-full border border-line border-t-gold" />
+        ) : (
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" />
+            <circle cx="12" cy="12" r="8" />
+          </svg>
+        )}
+      </button>
+      <button type="button" onClick={() => map.zoomIn()} aria-label="放大" className={`${cls} font-mono`}>
+        +
+      </button>
+      <button type="button" onClick={() => map.zoomOut()} aria-label="缩小" className={`${cls} font-mono`}>
+        −
+      </button>
+    </div>
+  );
+}
+
 export default function MapView({
   spots,
   selectedId,
   placing,
   layer,
   flyTarget,
+  locating,
   onSelect,
   onPick,
   onBackgroundClick,
   onMove,
+  onLocate,
 }: MapViewProps) {
   return (
     <MapContainer
@@ -126,6 +164,7 @@ export default function MapView({
       <MapClickLayer placing={placing} onPick={onPick} onBackgroundClick={onBackgroundClick} />
       <FlyTo target={flyTarget} />
       <FitSpotsOnce spots={spots} />
+      <MapControls onLocate={onLocate} locating={locating} />
 
       {spots.map((s) => (
         <Marker
