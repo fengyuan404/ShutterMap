@@ -1,0 +1,422 @@
+# ShutterMap 开发文档
+
+> 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
+
+- 仓库/包名：`shutter-map`
+- 版本：v0.2（规划稿，本次修订：移除 EXIF GPS 导入、新增地点搜索、固化前后端接口契约）
+- 文档状态：设计定稿，待开发
+
+---
+
+## 1. 项目概述
+
+### 1.1 一句话定位
+
+一个**自部署**的摄影机位管理系统：以地图为核心，管理和检索个人机位库（城市风光 + 户外风光），支持录入样张、朝向、焦段、标签与备注，桌面与手机浏览器均可访问。
+
+### 1.2 目标用户与使用场景
+
+- 用户：单人使用（作者本人），无需多账号体系。
+- 场景 A（电脑端整理）：拍摄归来，在电脑上整理机位，上传样张、补全朝向/焦段/备注。
+- 场景 B（手机端检索）：周末出门前，筛一下"朝西、70mm 左右、日落机位"，决定去哪儿拍；或在野外现场查看某机位的备注与样张。
+- 场景 C（现场采集）：站在一个好的拍摄点，用手机一键"标记我所在位置"为机位。
+- 场景 D（快速选点）：想在某地标附近建机位，搜索"莲花石"让地图飞过去，再点选具体位置。
+
+### 1.3 非目标（明确不做）
+
+- 不做社交/多用户/评论体系。
+- 不做照片后期管理（Lightroom 类），只存"样张级"照片。
+- **不做照片 GPS 定位导入**（样张大多无定位信息，机位位置一律通过地图点选 / 地点搜索 / 手机定位确定）。
+- 第一版不做原生 App，以响应式 Web + PWA 覆盖移动端。
+
+---
+
+## 2. 功能范围
+
+### 2.1 MVP（M1–M4，第一期交付）
+
+**地图核心**
+- 底图图层切换：OpenStreetMap 标准图 / Esri World Imagery 卫星影像（均免费、无需 API Key）。
+- **地点搜索**：地图上的搜索框，输入地名/POI（支持中文），下拉候选，选中后地图飞行定位（见 §7.8）；定位后可直接在目标处点选建机位。
+- **建机位主流程（三步）**：点击"添加机位"进入放置模式 → 在地图上点选位置（或搜索定位后点选，或手机端用"标记我所在位置"）→ 弹出表单填写保存，添加成功。表单仅名称必填度最低（可为空，默认"未命名机位"），保证 10 秒内完成一个机位的录入；其余字段（朝向/焦段/标签/备注）随时可补。
+- 机位标记：标记点带朝向箭头（按朝向角度旋转）；点击查看详情；可拖拽微调位置。
+
+**机位数据（Spot）**
+- 字段：名称、经纬度、朝向（0–359°，罗盘控件 + 八方位快捷）、焦段范围（min–max，定焦则填同一值）、标签（自由多标签）、备注（支持多行）、封面样张。
+- 机位的增删改查。
+
+**样张（Photo）**
+- 多图上传；上传时自动读取 **EXIF 拍摄参数**（拍摄时间、相机/镜头、焦段、光圈快门 ISO）展示并可用于预填机位焦段——**但不读取照片 GPS**（见 §1.3）。
+- 服务端自动压缩三档：`originals`（原图，可选保留）/ `web`（≤2048px WebP）/ `thumb`（≤480px WebP）。
+- 设置封面样张；样张说明文字。
+
+**检索/筛选**
+- 朝向筛选：八方位多选（北/东北/东/…，每个为 45° 扇区）。
+- 焦段筛选：输入目标焦段 + 容差（如"70mm ±20%"），与机位焦段区间做重叠匹配；另附快捷档位：广角（≤35）/ 标准（24–70）/ 长焦（≥70）/ 超长焦（≥200）。
+- 标签多选、关键词搜索（名称/备注）。
+- 筛选结果与地图联动：地图上只显示命中机位并高亮；侧边以卡片列表呈现，点击卡片定位到机位。
+
+**移动端与部署**
+- 响应式布局（手机端列表收纳为底部抽屉）。
+- PWA：可"添加到主屏幕"，应用图标/启动画面，静态资源与瓦片运行时缓存。
+- "标记我所在位置"：手机浏览器 Geolocation 一键落点建机位。
+- 部署：单进程 Node 服务（托管 SPA + API + 图片），Windows 下开机自启或 Docker（NAS）；外网访问走 Tailscale。
+
+### 2.2 迭代规划（V2，按需排期）
+
+| 功能 | 说明 | 依赖库 |
+| --- | --- | --- |
+| 太阳方位/黄金时刻 | 选定日期展示日出日落方位线、黄金时刻/蓝调时刻，机位按"最佳光线时间"排序提示 | suncalc |
+| 视场角（FOV）锥形可视化 | 从机位沿朝向画出视野扇形，张角由焦段推算（全画幅水平视场 ≈ 2·atan(36/2f)，24mm≈74°、70mm≈29°、200mm≈10°），直观看出"这个机位能框到什么" | Leaflet SVG 覆盖物 |
+| 备份/迁移 | GeoJSON 导出导入（含备注等扩展字段）；`data/` 目录整目录拷贝即全量备份 | — |
+| 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友） | — |
+| 结构化"最佳时机"字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
+
+### 2.3 明确预留的设计
+
+- 底图图层做抽象（tile provider 配置化），日后可一键加入天地图/高德图层（届时注意 GCJ-02 偏移，见 §7.1）。
+- 地理编码服务做抽象（geocoder provider 配置化），搜索质量不满意时可换天地图等国内服务（见 §7.8）。
+
+---
+
+## 3. 技术栈
+
+**原则：全栈 TypeScript、依赖极少、单进程部署、数据完全自持。**
+
+| 层 | 选型 | 理由 |
+| --- | --- | --- |
+| 语言 | TypeScript（严格模式） | 前后端共享类型与筛选逻辑 |
+| 前端框架 | React 18 + Vite | 生态成熟、HMR 快、构建产物即静态文件 |
+| 地图 | Leaflet + react-leaflet | 轻量稳定、移动端手势好、瓦片图层切换简单；无需矢量瓦片服务 |
+| 样式/UI | Tailwind CSS | 快速出响应式布局；组件不多，不引重型 UI 库 |
+| 数据请求 | TanStack Query | 缓存/失效管理，筛选联动简洁 |
+| PWA | vite-plugin-pwa（Workbox） | app shell 预缓存 + 瓦片/图片运行时缓存 |
+| 后端 | Node.js ≥ 20 + Hono | 极轻、TS 原生、内置 multipart/静态托管能力与内存内测试请求 |
+| 数据库 | SQLite（better-sqlite3） | 单文件零运维，`data/` 目录拷贝即备份；单人场景并发无压力 |
+| 图片处理 | sharp | 生成 WebP 三档缩放，Windows/NAS 安装无烦恼 |
+| EXIF 解析 | exifr | 仅读取拍摄参数（焦段/镜头/光圈快门 ISO/拍摄时间），不做 GPS 导入 |
+| 参数校验 | zod | **接口契约的一部分**（见 §6.2），与 TS 类型联动 |
+| 地理编码 | Nominatim / Photon（后端代理） | 免 Key 免费地名搜索，配合瓦片源零配置（见 §7.8） |
+| 测试 | Vitest | 重点覆盖筛选匹配逻辑与**接口契约冒烟测试**（见 §6.4） |
+| 进程守护 | Windows 任务计划/nssm；NAS 用 Docker Compose | 单进程，挂了自动拉起 |
+
+> 如果日后想换更现代的地图渲染（3D 倾斜、bearing 旋转），可平滑迁移到 MapLibre GL；MVP 用 Leaflet 足够。
+
+---
+
+## 4. 系统架构
+
+```
+┌────────────────────────────── 单进程 Node 服务 (Hono) ─────────────────────────────┐
+│                                                                                    │
+│  静态托管 dist/ (React SPA + PWA)      /media/{originals,web,thumbs}/  静态图片      │
+│                                                                                    │
+│  /api/spots  /api/photos  /api/geocode  /api/export  /api/health                   │
+│        │                                                                           │
+│  services: exif.ts (exifr) ── images.ts (sharp 三档压缩) ── geocode.ts (代理+缓存)   │
+│        │                                                                           │
+│  db.ts (better-sqlite3) ──► data/shuttermap.db          ◄── 单文件数据库            │
+└────────────────────────────────────────────────────────────────────────────────────┘
+            ▲                                        ▲
+            │ http://pc:5173 (局域网)                 │ Tailscale（外网，手机直连）
+     桌面浏览器                                 手机浏览器 / PWA
+
+外部服务（浏览器直连瓦片；地名搜索由服务端代理转发）：
+  OSM 标准瓦片 / Esri World Imagery 卫星瓦片（免费，无需 Key）
+  Photon / Nominatim 地名搜索（免费，无需 Key，服务端代理并缓存）
+```
+
+数据流要点：
+- 筛选在**前端**执行（机位量级为个人几百个，一次全量拉取 + 内存过滤最简单且即时联动）；服务端保留相同筛选参数能力（`shared/filter.ts` 两端复用），为 V2 数据量增长留后路。
+- 图片由浏览器直连本服务 `/media/` 读取；瓦片由浏览器直连 OSM/Esri CDN；**地名搜索经服务端代理**（遵守上游使用政策 + 缓存，见 §7.8）。
+
+---
+
+## 5. 数据模型
+
+```sql
+-- 机位
+CREATE TABLE spots (
+  id            TEXT PRIMARY KEY,              -- nanoid
+  name          TEXT NOT NULL,                 -- 允许空串，展示为"未命名机位"
+  lat           REAL NOT NULL,                 -- WGS-84
+  lng           REAL NOT NULL,                 -- WGS-84
+  direction_deg INTEGER,                       -- 朝向 0-359，正北=0 顺时针；NULL=未记录
+  focal_min     INTEGER,                       -- mm；定焦则 min=max
+  focal_max     INTEGER,
+  tags          TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
+  notes         TEXT NOT NULL DEFAULT '',
+  cover_photo_id TEXT,
+  created_at    TEXT NOT NULL,                 -- ISO 8601
+  updated_at    TEXT NOT NULL
+);
+
+-- 样张
+CREATE TABLE photos (
+  id            TEXT PRIMARY KEY,
+  spot_id       TEXT NOT NULL REFERENCES spots(id) ON DELETE CASCADE,
+  caption       TEXT NOT NULL DEFAULT '',
+  file_original TEXT,                          -- 可选保留
+  file_web      TEXT NOT NULL,
+  file_thumb    TEXT NOT NULL,
+  width         INTEGER,
+  height        INTEGER,
+  taken_at      TEXT,                          -- EXIF 拍摄时间
+  exif          TEXT NOT NULL DEFAULT '{}',    -- {camera, lens, focal, aperture, shutter, iso}
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX idx_photos_spot ON photos(spot_id);
+```
+
+TS 共享类型（`src/shared/types.ts`）：
+
+```ts
+interface Spot {
+  id: string; name: string; lat: number; lng: number;
+  directionDeg: number | null;
+  focalMin: number | null; focalMax: number | null;
+  tags: string[]; notes: string;
+  coverPhotoId: string | null;
+  createdAt: string; updatedAt: string;
+}
+
+interface FilterQuery {
+  directionSectors?: Array<'N'|'NE'|'E'|'SE'|'S'|'SW'|'W'|'NW'>;
+  focal?: number;          // 目标焦段 mm
+  focalTolerance?: number; // 默认 0.2
+  focalBand?: 'wide'|'standard'|'tele'|'supertele'; // 快捷档
+  tags?: string[];         // AND 语义
+  q?: string;              // 名称/备注关键词
+}
+```
+
+---
+
+## 6. API 设计与前后端契约
+
+> 本章是前后端联调的**唯一依据**。所有请求/响应类型集中在 `src/shared/api.ts`，server 与 client 都从这里 import——接口变更必须先改这里，`pnpm typecheck` 会让任何一端不跟随的改动直接编译失败。
+
+### 6.1 端点总览
+
+| Method | Path | 请求 | 响应 |
+| --- | --- | --- | --- |
+| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q`（均可省略） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
+| POST | `/api/spots` | body: `SpotCreateInput` | `SpotDTO`（201） |
+| PATCH | `/api/spots/:id` | body: `SpotUpdateInput`（部分字段） | `SpotDTO` |
+| DELETE | `/api/spots/:id` | — | 204（级联删照片记录与文件） |
+| POST | `/api/spots/:id/photos` | multipart: `files[]`（多文件）+ 可选 `captions[]` | `PhotoDTO[]`（服务端完成 EXIF 解析 + 压缩） |
+| PATCH | `/api/photos/:id` | body: `{ caption?: string; isCover?: boolean }` | `PhotoDTO` |
+| DELETE | `/api/photos/:id` | — | 204（删除记录与三档文件） |
+| GET | `/api/geocode?q=&limit=` | query: 地名关键词 | `GeocodeResult[]` |
+| GET | `/api/geocode/reverse?lat=&lng=` | query: 坐标 | `{ name: string }`（建点表单预填名称建议） |
+| GET | `/media/{originals,web,thumbs}/...` | — | 静态图片 |
+| GET | `/api/export?format=geojson` | — | GeoJSON（照片以 URL 引用） |
+| POST | `/api/import` | body: GeoJSON | `{ imported: number }` |
+| GET | `/api/health` | — | `{ ok: true; version: string; spotCount: number }` |
+
+### 6.2 请求/响应类型（`src/shared/api.ts` 摘录）
+
+```ts
+import { z } from 'zod';
+
+// —— zod schema 即运行时校验，z.infer 即编译期类型，一份定义两用 ——
+
+export const SpotCreateInput = z.object({
+  name: z.string().max(120).default(''),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  directionDeg: z.number().int().min(0).max(359).nullable().optional(),
+  focalMin: z.number().int().min(1).max(2000).nullable().optional(),
+  focalMax: z.number().int().min(1).max(2000).nullable().optional(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+  notes: z.string().max(5000).optional(),
+});
+export type SpotCreateInput = z.infer<typeof SpotCreateInput>;
+
+export type SpotUpdateInput = Partial<SpotCreateInput> & { coverPhotoId?: string | null };
+
+export interface PhotoExif {
+  camera?: string; lens?: string; focal?: number;
+  aperture?: number; shutter?: string; iso?: number;
+}
+
+export interface PhotoDTO {
+  id: string; spotId: string; caption: string;
+  fileWeb: string; fileThumb: string; fileOriginal: string | null;  // 完整 URL
+  width: number | null; height: number | null;
+  takenAt: string | null; exif: PhotoExif;
+  isCover: boolean; createdAt: string;
+}
+
+export interface SpotDTO extends Omit<SpotCreateInput, never> {
+  id: string; name: string;
+  tags: string[]; notes: string;
+  coverPhotoId: string | null;
+  coverThumbUrl: string | null;
+  photoCount: number;
+  createdAt: string; updatedAt: string;
+}
+
+export interface GeocodeResult { name: string; lat: number; lng: number; }
+```
+
+示例——`POST /api/spots`：
+
+```jsonc
+// 请求体
+{ "name": "国贸桥东南角天桥", "lat": 39.9087, "lng": 116.4612,
+  "directionDeg": 265, "focalMin": 70, "focalMax": 200,
+  "tags": ["城市", "日落", "机位·天桥"], "notes": "蓝调时刻车流最佳，需早到占位" }
+
+// 201 响应
+{ "id": "V1StGXR8", "name": "国贸桥东南角天桥", "lat": 39.9087, "lng": 116.4612,
+  "directionDeg": 265, "focalMin": 70, "focalMax": 200,
+  "tags": ["城市", "日落", "机位·天桥"], "notes": "蓝调时刻车流最佳，需早到占位",
+  "coverPhotoId": null, "coverThumbUrl": null, "photoCount": 0,
+  "createdAt": "2026-09-02T12:00:00.000Z", "updatedAt": "2026-09-02T12:00:00.000Z" }
+```
+
+示例——`GET /api/geocode?q=莲花石&limit=5`：
+
+```jsonc
+[ { "name": "莲花石 · 河北 承德", "lat": 40.7312, "lng": 117.9421 },
+  { "name": "莲花石公园 · 广东 阳江", "lat": 21.8531, "lng": 111.9718 } ]
+```
+
+### 6.3 通用约定
+
+- 成功响应直接返回数据本体（个人项目，不做 envelope 包装）；HTTP 状态码即结果：200/201/204。
+- 错误响应统一格式：非 2xx 返回 `{ "error": string }`；400 入参校验失败（附 zod 首条错误信息）、404 资源不存在、413 文件过大、429 触发限流、500 服务端异常。
+- 所有坐标均为 WGS-84；所有时间为 ISO 8601 UTC 字符串，前端本地化展示。
+- 图片字段返回**完整相对 URL**（如 `/media/thumbs/202609/abc.webp`），前端不自行拼路径。
+
+### 6.4 前后端如何保证联通（对齐机制）
+
+1. **单一事实来源**：请求/响应类型与 zod schema 全部定义在 `src/shared/api.ts`。server 路由用它校验入参、返回值显式标注为契约类型；client 的 fetch 封装 `api.get/post/patch/delete<T>` 泛型绑定同一类型。谁改了契约而另一端没跟上，`pnpm typecheck` 立即编译报错——**类型不匹配活不过 CI**。
+2. **契约冒烟测试**：Hono 支持内存内发请求（`app.request()`，无需起服务器）。Vitest 为每个端点写至少一条正例（断言响应结构与 §6.2 类型一致）+ 一条 400 反例（断言错误格式 `{ error }`）。改接口必须同步改测试。
+3. **禁止旁路类型**：前端不手写接口假数据/假类型；开发期后端未就绪时用同一 zod schema 造 fixture。图片/静态资源 URL 统一由后端下发，前端不拼。
+4. **联调环境**：dev 模式 Vite 代理 `/api` 与 `/media` 到 Hono（`:3001`），前后端可独立热更，但契约文件同仓同改，杜绝"各自想象"。
+
+---
+
+## 7. 关键技术设计
+
+### 7.1 坐标体系（重要）
+
+- 全链路统一 **WGS-84**：OSM/Esri 底图、地名搜索结果、手机 Geolocation 均为 WGS-84，**无任何偏移转换**。
+- 若日后接入天地图（WGS-84，同样无偏移）零成本；接入高德/百度则必须做 GCJ-02/BD-09 ↔ WGS-84 转换（底图显示转换、存储仍是 WGS-84），已通过图层抽象预留。
+
+### 7.2 朝向的存储与筛选
+
+- 存储 0–359°整数，marker 用 SVG 箭头 + CSS `rotate()` 呈现。
+- 八方位扇区：N = [337.5°, 22.5°)，NE = [22.5°, 67.5°)……筛选时做**环形区间**判断：
+
+```ts
+// shared/filter.ts
+const angleDiff = (a: number, b: number) => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5;
+```
+
+### 7.3 焦段"左右"的模糊匹配
+
+- 机位存区间 `[focalMin, focalMax]`（定焦 min=max）；查询"70mm 左右"展开为区间 `[70×(1−tol), 70×(1+tol)]`，**两区间有交集即命中**（机位 24–70 会命中 70mm 查询，符合直觉）。
+- 快捷档：广角 ≤35 / 标准 24–70 / 长焦 ≥70 / 超长焦 ≥200，同样按区间交集实现。
+
+### 7.4 图片处理管线
+
+```
+上传(multipart) → exifr 解析拍摄参数(无 GPS) → sharp 处理：
+  ├─ originals/  原样保存（默认保留，可在设置中关闭）
+  ├─ web/        长边 ≤2048px, WebP q80   （详情页大图）
+  └─ thumbs/     长边 ≤480px,  WebP q75   （列表/地图弹窗）
+```
+
+- 照片文件按 `data/media/{档位}/{yyyyMM}/{id}.webp` 组织，数据库只存相对路径。
+- EXIF 仅读取拍摄参数用于展示与预填机位焦段；**不读取、不存储照片 GPS**。
+- iPhone HEIC：exifr 可读其 EXIF；sharp 官方构建不含 HEVC 解码时转码会失败——MVP 前端上传前做格式提示（建议 JPG/WebP），V2 再评估服务端转码或浏览器侧 canvas 转码。
+
+### 7.5 PWA 与缓存
+
+- `vite-plugin-pwa`：app shell（HTML/JS/CSS）precache；OSM/Esri 瓦片与 `/media/` 图片用 Workbox `CacheFirst` 运行时缓存（设容量上限，如 300 条/50MB，LRU 淘汰）——常用区域的地图和看过的样张在野外弱网下也能打开。
+- 数据接口用 `StaleWhileRevalidate`；离线新建机位（V3）可做 IndexedDB 队列，暂不做。
+
+### 7.6 备份与迁移
+
+- 全量备份 = 拷贝 `data/` 目录（SQLite 单文件 + 图片目录），可加 cron/任务计划定期 zip。
+- GeoJSON 导出用于跨工具迁移/查看（照片以绝对 URL 引用，不内联）。
+
+### 7.7 安全
+
+- 服务默认监听 `0.0.0.0` 供局域网访问；绝不裸暴露公网——外网访问统一走 Tailscale（WireGuard 加密，免端口映射）。
+- 上传校验：类型白名单（jpg/jpeg/png/webp/heic/heif）、单文件 ≤ 50MB、总量不设限但提供统计。
+
+### 7.8 地点搜索（地理编码代理）
+
+- 服务端提供 `/api/geocode` 与 `/api/geocode/reverse`（见 §6.1），内部转发到 **Photon**（`photon.komoot.io`，对输入联想/容错更友好）为主、**Nominatim**（`nominatim.openstreetmap.org`，`accept-language=zh-CN`）为备；两者均免费、无需 Key、返回 WGS-84。
+- **必须走服务端代理**而非浏览器直连，原因：① 遵守上游使用政策（统一 User-Agent、限速 ≥1 次/秒）；② 可加缓存——内存 LRU，key=查询词，TTL 24h，个人使用命中率很高；③ 上游可替换时前端零改动。
+- 中文支持：国内主要地名/POI（城市、区县、景区、地标）覆盖可用；个别小地名可能搜不到——兜底路径是地图直接点选，不阻塞建点。
+- 搜索质量不满意时，按 provider 抽象切换到天地图地理编码（需免费 Key，WGS-84）即可，前后端接口不变。
+
+---
+
+## 8. 目录结构
+
+```
+shutter-map/
+├─ docs/
+│  └─ DEVELOPMENT.md          # 本文档
+├─ src/
+│  ├─ client/                 # React SPA
+│  │  ├─ components/          # MapView / SpotMarker / SpotForm / PlaceSearch / FilterBar / SpotCard / PhotoUploader ...
+│  │  ├─ hooks/               # useSpots / useFilter / useGeocode / useGeolocation
+│  │  ├─ lib/api.ts           # api.get/post/... 泛型封装，绑定 shared/api.ts 契约
+│  │  ├─ pages/
+│  │  └─ main.tsx
+│  ├─ server/
+│  │  ├─ index.ts             # Hono 入口：/api + 静态 dist + /media
+│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts
+│  │  ├─ services/            # exif.ts / images.ts / geocoder.ts (Photon→Nominatim)
+│  │  └─ db.ts                # better-sqlite3 初始化 + migration
+│  ├─ shared/
+│  │  ├─ api.ts               # ★ 接口契约：zod schema + 请求/响应类型（两端唯一依赖）
+│  │  ├─ types.ts             # Spot / Photo / FilterQuery 领域类型
+│  │  └─ filter.ts            # 朝向环形 / 焦段重叠 / 标签匹配（两端复用，Vitest 覆盖）
+│  └─ ...
+├─ data/                      # 运行时数据（.gitignore）：shuttermap.db + media/
+├─ index.html
+├─ vite.config.ts
+├─ package.json
+└─ tsconfig.json
+```
+
+---
+
+## 9. 里程碑
+
+| 阶段 | 内容 | 预估 |
+| --- | --- | --- |
+| M0 脚手架 | Vite + Hono + SQLite 跑通，`shared/api.ts` 契约文件与 typecheck/test 闸门就位，dev 代理与产物托管验证，`data/` 初始化 | 0.5 天 |
+| M1 地图核心 | 双底图切换、**地点搜索定位**（搜索框 + `/api/geocode` 代理 + 反向地名预填）、放置式建点三步流程、机位 marker（朝向箭头）、拖拽调整、CRUD 表单（罗盘朝向控件、焦段区间输入、标签） | 1.5–2 天 |
+| M2 样张与 EXIF | 多图上传、拍摄参数读取与焦段预填、sharp 三档压缩、封面管理 | 1–2 天 |
+| M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | 1 天 |
+| M4 移动端与交付 | 响应式 + 底部抽屉、PWA、Geolocation 一键建点、开机自启/Docker、Tailscale 接入文档 | 1 天 |
+| M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（见 §2.2） | 按需 |
+
+每个里程碑的验收里都包含：`pnpm typecheck` 通过 + 接口冒烟测试通过（§6.4），保证前后端始终联通。
+
+---
+
+## 10. 风险与注意点
+
+| 风险 | 应对 |
+| --- | --- |
+| 地名搜索对冷门小地名覆盖不足 | 地图直接点选是永远可用的兜底路径；必要时按 §7.8 切换国内地理编码服务 |
+| 部分样张无 EXIF（微信传输/截图会抹掉参数） | 参数展示为"未知"不阻塞；机位焦段以手填为准 |
+| HEIC 转码依赖 | MVP 限定常见格式 + 提示转换；V2 评估服务端支持 |
+| OSM/Esri 瓦片与 Photon/Nominatim 使用政策 | 个人量级完全没问题；必须保留 attribution；搜索走服务端代理并缓存限速（§7.8） |
+| better-sqlite3 原生模块在 NAS(ARM) 编译 | Docker 镜像内构建解决；Windows x64 有预编译包 |
+| 手机端地图手势与页面滚动冲突 | Leaflet 触摸参数调优 + 全屏地图布局（不做页内滚动地图） |
+| 数据丢失 | `data/` 目录备份脚本（§7.6），纳入日常备份 |
