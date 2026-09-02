@@ -1,0 +1,59 @@
+import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createApiApp } from './app';
+import { openDatabase, resolvePaths } from './db';
+
+const require = createRequire(import.meta.url);
+const { version } = require('../../package.json') as { version: string };
+
+const paths = resolvePaths();
+const db = openDatabase();
+
+const app = new Hono();
+app.route('/', createApiApp({ db, mediaDir: paths.mediaDir, version }));
+
+// /media/{originals,web,thumbs}/... → data/media/...（§7.4）
+const MIME: Record<string, string> = {
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.svg': 'image/svg+xml',
+};
+app.get('/media/*', async (c) => {
+  const rel = c.req.path.replace(/^\/media\//, '');
+  const file = path.resolve(paths.mediaDir, rel);
+  if (!file.startsWith(paths.mediaDir + path.sep)) {
+    return c.json({ error: 'Not Found' }, 404);
+  }
+  try {
+    const buf = await fs.promises.readFile(file);
+    return c.body(new Uint8Array(buf), 200, {
+      'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+      // 文件名含 nanoid，内容不变，可长期缓存
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+  } catch {
+    return c.json({ error: 'Not Found' }, 404);
+  }
+});
+
+// 静态托管 SPA 产物（生产模式；dev 由 Vite 5173 提供，此处 404 无碍）
+app.use('*', serveStatic({ root: './dist' }));
+app.get('*', (c) => {
+  const index = path.join(process.cwd(), 'dist', 'index.html');
+  if (fs.existsSync(index)) return c.html(fs.readFileSync(index, 'utf8'));
+  return c.json({ error: '前端产物未构建：先 pnpm build，或开发模式访问 http://localhost:5173' }, 404);
+});
+
+const port = Number(process.env.PORT ?? 3001);
+serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
+  console.log(`ShutterMap v${version} 已启动 → http://localhost:${info.port}`);
+  console.log(`数据目录：${paths.dataDir}（整目录拷贝即备份）`);
+});

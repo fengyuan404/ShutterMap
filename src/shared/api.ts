@@ -1,0 +1,145 @@
+/**
+ * ★ 接口契约（DEVELOPMENT.md §6）—— server 与 client 的唯一依赖。
+ * zod schema 即运行时校验，z.infer 即编译期类型；接口变更必须先改这里。
+ */
+import { z } from 'zod';
+import { DIRECTION_SECTORS } from './types';
+import type { DirectionSector, FilterQuery, PhotoExif } from './types';
+
+// ---------------------------------------------------------------------------
+// 机位 Spot
+// ---------------------------------------------------------------------------
+
+export const SpotCreateInput = z.object({
+  name: z.string().max(120).default(''),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  directionDeg: z.number().int().min(0).max(359).nullable().optional(),
+  focalMin: z.number().int().min(1).max(2000).nullable().optional(),
+  focalMax: z.number().int().min(1).max(2000).nullable().optional(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+  notes: z.string().max(5000).optional(),
+});
+export type SpotCreateInput = z.infer<typeof SpotCreateInput>;
+
+/** PATCH 用的部分字段 schema（运行时校验）；类型层面与 §6.2 一致 */
+export const SpotUpdateInput = SpotCreateInput.partial().extend({
+  coverPhotoId: z.string().nullable().optional(),
+});
+export type SpotUpdateInput = z.infer<typeof SpotUpdateInput>;
+
+export interface SpotDTO {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  directionDeg: number | null;
+  focalMin: number | null;
+  focalMax: number | null;
+  tags: string[];
+  notes: string;
+  coverPhotoId: string | null;
+  /** 封面缩略图完整 URL，无封面为 null */
+  coverThumbUrl: string | null;
+  photoCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// 样张 Photo
+// ---------------------------------------------------------------------------
+
+export interface PhotoDTO {
+  id: string;
+  spotId: string;
+  caption: string;
+  /** 完整 URL（§6.3：前端不自行拼路径） */
+  fileWeb: string;
+  fileThumb: string;
+  fileOriginal: string | null;
+  width: number | null;
+  height: number | null;
+  takenAt: string | null;
+  exif: PhotoExif;
+  isCover: boolean;
+  createdAt: string;
+}
+
+export const PhotoUpdateInput = z.object({
+  caption: z.string().max(300).optional(),
+  isCover: z.boolean().optional(),
+});
+export type PhotoUpdateInput = z.infer<typeof PhotoUpdateInput>;
+
+// ---------------------------------------------------------------------------
+// 地点搜索 / 健康 / 导入导出
+// ---------------------------------------------------------------------------
+
+export interface GeocodeResult {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface ReverseGeocodeResult {
+  name: string;
+}
+
+export interface HealthResponse {
+  ok: true;
+  version: string;
+  spotCount: number;
+}
+
+export interface ImportResult {
+  imported: number;
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/spots 查询参数（§6.1：bbox,dirSectors,focal,tol,tags,q）
+// 编码/解析两端共用，保证语义一致；服务端保留筛选能力（§4）
+// ---------------------------------------------------------------------------
+
+export interface SpotListParams extends FilterQuery {
+  /** [minLng, minLat, maxLng, maxLat] */
+  bbox?: [number, number, number, number];
+}
+
+const isSector = (v: string): v is DirectionSector =>
+  (DIRECTION_SECTORS as readonly string[]).includes(v);
+
+export function parseSpotsQuery(q: Record<string, string | undefined>): SpotListParams {
+  const p: SpotListParams = {};
+  const bbox = q.bbox?.split(',').map(Number);
+  if (bbox?.length === 4 && bbox.every(Number.isFinite)) {
+    p.bbox = [bbox[0], bbox[1], bbox[2], bbox[3]];
+  }
+  const dir = q.dirSectors?.split(',').filter(isSector);
+  if (dir?.length) p.directionSectors = dir;
+  if (q.focal && Number.isFinite(+q.focal)) p.focal = +q.focal;
+  if (q.tol && Number.isFinite(+q.tol)) p.focalTolerance = +q.tol;
+  const tags = q.tags?.split(',').filter(Boolean);
+  if (tags?.length) p.tags = tags;
+  if (q.q) p.q = q.q;
+  return p;
+}
+
+export function spotsQueryToString(p: SpotListParams): string {
+  const qs = new URLSearchParams();
+  if (p.bbox) qs.set('bbox', p.bbox.join(','));
+  if (p.directionSectors?.length) qs.set('dirSectors', p.directionSectors.join(','));
+  if (p.focal != null) qs.set('focal', String(p.focal));
+  if (p.focalTolerance != null) qs.set('tol', String(p.focalTolerance));
+  if (p.tags?.length) qs.set('tags', p.tags.join(','));
+  if (p.q) qs.set('q', p.q);
+  return qs.toString();
+}
+
+// ---------------------------------------------------------------------------
+// 通用
+// ---------------------------------------------------------------------------
+
+export interface ApiError {
+  error: string;
+}

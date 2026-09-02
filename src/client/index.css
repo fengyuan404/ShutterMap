@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/*
+ * ShutterMap 设计语言（详见 AGENTS.md / frontend-design 方向）：
+ * - 暗石色工作台底 + 黄金时刻琥珀唯一强调色
+ * - 仪器数字一律等宽字体（"数据窗"），标题轻字重
+ * - 签名元素：取景器 L 形角线（.viewfinder）
+ */
+@theme {
+  --color-ink: #0c0a09;
+  --color-panel: #1c1917;
+  --color-gold: #f5b32b;
+  --color-gold-dim: #b07d14;
+  --color-chalk: #e7e5e4;
+  --color-fog: #a8a29e;
+  --color-line: rgba(255, 255, 255, 0.09);
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Courier New", monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-ink);
+  color: var(--color-chalk);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+/* 签名元素：取景器 L 形角线（四角） */
+.viewfinder {
+  position: relative;
+}
+.viewfinder::before,
+.viewfinder::after,
+.viewfinder > .vf-b::before,
+.viewfinder > .vf-b::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: var(--color-gold);
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+  transition: all 0.2s ease;
+}
+.viewfinder::before {
+  top: -3px;
+  left: -3px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+.viewfinder::after {
+  top: -3px;
+  right: -3px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+}
+.viewfinder > .vf-b::before {
+  bottom: -3px;
+  left: -3px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+}
+.viewfinder > .vf-b::after {
+  bottom: -3px;
+  right: -3px;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* 暗色滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #44403c transparent;
+}

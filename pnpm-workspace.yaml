@@ -1,0 +1,5 @@
+# 单仓项目：pnpm 11 的设置文件（构建脚本白名单等）
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
+  sharp: true

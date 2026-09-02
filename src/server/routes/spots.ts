@@ -1,0 +1,190 @@
+import { Hono } from 'hono';
+import type { Context } from 'hono';
+import type { ZodError } from 'zod';
+import { nanoid } from 'nanoid';
+import path from 'node:path';
+import { unlink } from 'node:fs/promises';
+import { SpotCreateInput, SpotUpdateInput, parseSpotsQuery } from '../../shared/api';
+import type { AppDeps, SpotListRow, SpotRow } from '../mappers';
+import { toSpotDTO } from '../mappers';
+import { inBbox, spotMatchesQuery } from '../../shared/filter';
+
+/** zod 校验失败 → 400 { error: 首条错误信息 }（§6.3） */
+export function badRequest(c: Context, error: ZodError): Response {
+  const first = error.issues[0];
+  const where = first?.path?.length ? `${first.path.join('.')}: ` : '';
+  return c.json({ error: `入参校验失败——${where}${first?.message ?? '未知错误'}` }, 400);
+}
+
+export function spotRoutes(deps: AppDeps) {
+  const { db } = deps;
+  const app = new Hono();
+
+  const listStmt = db.prepare(`
+    SELECT s.*,
+           (SELECT COUNT(*) FROM photos p WHERE p.spot_id = s.id) AS photo_count,
+           cp.file_thumb AS cover_thumb
+    FROM spots s
+    LEFT JOIN photos cp ON cp.id = s.cover_photo_id
+    ORDER BY s.created_at DESC
+  `);
+  const getStmt = db.prepare(`
+    SELECT s.*,
+           (SELECT COUNT(*) FROM photos p WHERE p.spot_id = s.id) AS photo_count,
+           cp.file_thumb AS cover_thumb
+    FROM spots s
+    LEFT JOIN photos cp ON cp.id = s.cover_photo_id
+    WHERE s.id = ?
+  `);
+  const insertStmt = db.prepare(`
+    INSERT INTO spots (id, name, lat, lng, direction_deg, focal_min, focal_max, tags, notes, created_at, updated_at)
+    VALUES (@id, @name, @lat, @lng, @directionDeg, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
+  `);
+  const spotPhotosStmt = db.prepare(
+    'SELECT id, file_original, file_web, file_thumb FROM photos WHERE spot_id = ?',
+  );
+
+  // GET /api/spots —— 全量 + 服务端筛选（§4：个人量级内存过滤，为 V2 留后路）
+  app.get('/spots', (c) => {
+    const params = parseSpotsQuery(c.req.query());
+    let rows = listStmt.all() as SpotListRow[];
+    if (params.bbox) {
+      const bbox = params.bbox;
+      rows = rows.filter((r) => inBbox(r.lat, r.lng, bbox));
+    }
+    if (
+      params.q ||
+      params.directionSectors?.length ||
+      params.focal != null ||
+      params.focalBand ||
+      params.tags?.length
+    ) {
+      rows = rows.filter((r) =>
+        spotMatchesQuery(
+          {
+            name: r.name,
+            notes: r.notes,
+            tags: JSON.parse(r.tags) as string[],
+            directionDeg: r.direction_deg,
+            focalMin: r.focal_min,
+            focalMax: r.focal_max,
+          },
+          params,
+        ),
+      );
+    }
+    return c.json(rows.map(toSpotDTO));
+  });
+
+  // POST /api/spots
+  app.post('/spots', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = SpotCreateInput.safeParse(body);
+    if (!parsed.success) return badRequest(c, parsed.error);
+    const s = parsed.data;
+    const now = new Date().toISOString();
+    const spot: SpotRow = {
+      id: nanoid(8),
+      name: s.name,
+      lat: s.lat,
+      lng: s.lng,
+      direction_deg: s.directionDeg ?? null,
+      focal_min: s.focalMin ?? null,
+      focal_max: s.focalMax ?? null,
+      tags: JSON.stringify(s.tags ?? []),
+      notes: s.notes ?? '',
+      cover_photo_id: null,
+      created_at: now,
+      updated_at: now,
+    };
+    insertStmt.run({
+      id: spot.id,
+      name: spot.name,
+      lat: spot.lat,
+      lng: spot.lng,
+      directionDeg: spot.direction_deg,
+      focalMin: spot.focal_min,
+      focalMax: spot.focal_max,
+      tags: spot.tags,
+      notes: spot.notes,
+      createdAt: spot.created_at,
+      updatedAt: spot.updated_at,
+    });
+    return c.json(toSpotDTO(getStmt.get(spot.id) as SpotListRow), 201);
+  });
+
+  // PATCH /api/spots/:id
+  app.patch('/spots/:id', async (c) => {
+    const id = c.req.param('id');
+    const existing = db.prepare('SELECT * FROM spots WHERE id = ?').get(id) as
+      | SpotRow
+      | undefined;
+    if (!existing) return c.json({ error: '机位不存在' }, 404);
+
+    const body = await c.req.json().catch(() => null);
+    const parsed = SpotUpdateInput.safeParse(body);
+    if (!parsed.success) return badRequest(c, parsed.error);
+    const patch = parsed.data;
+
+    // 封面照片必须属于该机位
+    if (patch.coverPhotoId != null) {
+      const photo = db
+        .prepare('SELECT spot_id FROM photos WHERE id = ?')
+        .get(patch.coverPhotoId) as { spot_id: string } | undefined;
+      if (!photo || photo.spot_id !== id) {
+        return c.json({ error: '封面照片不存在或不属于该机位' }, 400);
+      }
+    }
+
+    const sets: string[] = [];
+    const args: Record<string, unknown> = { id, updatedAt: new Date().toISOString() };
+    const map: Array<[keyof typeof patch, string, (v: unknown) => unknown]> = [
+      ['name', 'name', (v) => v],
+      ['lat', 'lat', (v) => v],
+      ['lng', 'lng', (v) => v],
+      ['directionDeg', 'direction_deg', (v) => v],
+      ['focalMin', 'focal_min', (v) => v],
+      ['focalMax', 'focal_max', (v) => v],
+      ['tags', 'tags', (v) => JSON.stringify(v)],
+      ['notes', 'notes', (v) => v],
+      ['coverPhotoId', 'cover_photo_id', (v) => v],
+    ];
+    for (const [key, column, transform] of map) {
+      if (key in patch) {
+        sets.push(`${column} = @${key}`);
+        args[key] = transform(patch[key]);
+      }
+    }
+    if (sets.length > 0) {
+      db.prepare(`UPDATE spots SET ${sets.join(', ')}, updated_at = @updatedAt WHERE id = @id`).run(args);
+    }
+    return c.json(toSpotDTO(getStmt.get(id) as SpotListRow));
+  });
+
+  // DELETE /api/spots/:id —— 级联删照片记录，并尽力清理三档文件
+  app.delete('/spots/:id', (c) => {
+    const id = c.req.param('id');
+    const existing = db.prepare('SELECT id FROM spots WHERE id = ?').get(id);
+    if (!existing) return c.json({ error: '机位不存在' }, 404);
+
+    const photos = spotPhotosStmt.all(id) as Array<{
+      id: string;
+      file_original: string | null;
+      file_web: string;
+      file_thumb: string;
+    }>;
+    const removeFiles = (rel: string | null) => {
+      if (!rel) return;
+      unlink(path.join(deps.mediaDir, rel)).catch(() => {});
+    };
+    for (const p of photos) {
+      removeFiles(p.file_original);
+      removeFiles(`web/${p.file_web}`);
+      removeFiles(`thumbs/${p.file_thumb}`);
+    }
+    db.prepare('DELETE FROM spots WHERE id = ?').run(id);
+    return c.body(null, 204);
+  });
+
+  return app;
+}

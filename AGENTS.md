@@ -29,12 +29,12 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-02
+> 最后更新：2026-09-02（M0 完成）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
-| M0 脚手架 | Vite + Hono + SQLite 跑通、契约文件、typecheck/test 闸门、dev 代理、data/ 初始化 | ⏳ 本轮进行中 |
-| M1 地图核心 | 双底图、地点搜索、三步建点、朝向箭头 marker、拖拽调整、CRUD 表单 | ⬜ 未开始 |
+| M0 脚手架 | Vite + Hono + SQLite 跑通、契约文件、typecheck/test 闸门、dev 代理、data/ 初始化 | ✅ 已完成 |
+| M1 地图核心 | 双底图、地点搜索、三步建点、朝向箭头 marker、拖拽调整、CRUD 表单 | ⏳ 当前进行中 |
 | M2 样张与 EXIF | 多图上传、EXIF 参数读取、sharp 三档压缩、封面管理 | ⬜ 未开始 |
 | M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | ⬜ 未开始 |
 | M4 移动端与交付 | 响应式、底部抽屉、PWA、Geolocation、部署 | ⬜ 未开始 |
@@ -43,36 +43,35 @@
 ### 已完成明细
 
 - 仓库初始化：`.gitignore`（排除 `node_modules/`、`dist/`、`data/`）、设计文档移入 `docs/DEVELOPMENT.md`（提交 7330b6a）。
-- 本文件（AGENTS.md）建立。
+- 本文件（AGENTS.md）建立，固化协作铁律。
+- **M0 脚手架**（全部验收通过：`pnpm typecheck` ✅ · `pnpm test` 23/23 ✅ · 生产托管冒烟 ✅）：
+  - 配置：`package.json`（type: module，pnpm 11 + `pnpm-workspace.yaml` 放行原生模块构建脚本）、`tsconfig.json`（严格模式，client/server/shared 一并检查）、`vite.config.ts`（react + tailwindcss v4 插件；`/api`、`/media` 代理到 `127.0.0.1:3001`）。
+  - 契约层 `src/shared/`：`api.ts`（zod schema + 全部 DTO 与查询参数编解码）、`types.ts`、`filter.ts`（朝向环形判断/焦段区间交集/八方位/快捷档）+ 单测。
+  - 服务端 `src/server/`：`db.ts`（better-sqlite3 建表 + media 三档目录自建）、`app.ts`（装配 + JSON 404）、`index.ts`（3001 端口、`/media/` 手写静态服务带穿越防护与长缓存、`dist/` 托管 + SPA fallback）、spots CRUD 路由（含服务端筛选参数支持）、health。
+  - 客户端 `src/client/`：React + TanStack Query 最小 SPA（设计语言已落地：暗石色 + 琥珀金 + 取景器角线 + 等宽数据窗），健康自检页验证代理链路。
+  - 测试：`filter.test.ts`（筛选逻辑边界）+ `spots.test.ts`（契约冒烟：每端点正例 + 400/404 反例，临时目录隔离）。
+- 视觉方向（frontend-design skill 定稿）：签名元素为"取景器 L 形角线"（选中/聚焦态），仪器数字一律等宽字体（数据窗隐喻），唯一强调色为黄金时刻琥珀 `#F5B32B`；不引外部字体（自部署/PWA 离线优先）。
 
 ### 已知问题 / 技术债
 
-- 暂无。
+- `tsx watch` 在无 TTY 的沙箱后台 shell 中配合 concurrently 会挂起（真实终端正常）；在本会话验证 dev 时分开起 `tsx watch` 与 `vite` 两个进程即可。
+- cmd shell 下 curl 传中文会 GBK 乱码——测试 JSON 接口时用纯 ASCII 数据或写临时文件。
+- Node 25 为非 LTS，better-sqlite3/sharp 依赖预编译绑定（当前可用 v13.0.3 / v0.33.5）；若日后升级 Node 出问题，优先怀疑原生模块 ABI。
 
 ---
 
 ## 4. 下一阶段开发内容（当前任务队列）
 
-### 当前任务：完成 M0 脚手架
+### 当前任务：完成 M1 地图核心
 
-- [ ] 根 `package.json`（type: module）与脚本：`dev`（concurrently 同时起 server:3001 + client:5173）、`typecheck`、`test`、`build`、`start`。
-- [ ] TypeScript 严格模式配置（单 tsconfig：client + server + shared 一并 typecheck）。
-- [ ] `src/shared/api.ts`：**完整契约文件**——全部端点的 zod schema 与请求/响应类型（DEVELOPMENT.md §6.2），两端唯一依赖。
-- [ ] `src/shared/types.ts`（Spot/Photo/FilterQuery 领域类型）与 `src/shared/filter.ts`（朝向环形判断、焦段区间交集、八方位/快捷档）+ Vitest 单测。
-- [ ] `src/server/`：Hono 入口 + `db.ts`（better-sqlite3 建表，`data/` 目录自建）+ spots CRUD 路由 + `/api/health`；生产模式下托管 `dist/` 与 `/media/`。
-- [ ] `src/client/`：最小 React + Tailwind SPA，用 TanStack Query 拉 `/api/health` 验证 dev 代理链路。
-- [ ] Vite 配置：`/api` 与 `/media` 代理到 `http://localhost:3001`。
-- [ ] 接口契约冒烟测试（Vitest，`app.request()` 内存请求）：spots 每个端点 ≥1 正例 + 1 个 400 反例。
-- [ ] `pnpm typecheck`、`pnpm test` 全绿；更新本文件进度并提交。
-
-### 后续队列：M1 地图核心（完成 M0 后立即开始）
-
-- [ ] 引入 Leaflet + react-leaflet；MapView 组件，双底图切换（OSM 标准 / Esri 卫星）。
-- [ ] `/api/geocode` 服务端代理（Photon 为主、Nominatim 备，内存 LRU 缓存 24h）+ 逆地理 `/api/geocode/reverse`；地图搜索框（PlaceSearch 组件）候选下拉、选中飞行定位。
-- [ ] 三步建点流程：放置模式 → 地图点选/搜索定位 → SpotForm 表单保存。
-- [ ] SpotMarker：朝向箭头 SVG + rotate；点击弹详情；拖拽微调（PATCH 位置）。
-- [ ] CRUD 表单：罗盘朝向控件（0–359 + 八方位快捷）、焦段区间输入、自由标签、多行备注；名称可空 → "未命名机位"。
-- [ ] 更新本文件与冒烟测试。
+- [ ] 服务端：`services/geocoder.ts`（Photon 为主、Nominatim 备；内存 LRU 缓存 TTL 24h；统一 UA + ≥1s 限速；fetch 可注入以便测试）+ `/api/geocode` 与 `/api/geocode/reverse` 路由 + 冒烟测试（mock fetch）。
+- [ ] 引入 leaflet + react-leaflet v4（React 18 兼容），`MapView`：OSM 标准 / Esri 卫星双底图切换（保留 attribution），标准图层做暗色调压暗处理。
+- [ ] `PlaceSearch`：防抖搜索、候选下拉、选中 `flyTo`；失败文案给出"地图点选"兜底路径。
+- [ ] 三步建点流程：底部"添加机位" → 放置模式（横幅 + 地图点击取点）→ `SpotForm` 弹层保存。
+- [ ] `SpotMarker`：朝向箭头 divIcon + rotate（未记录朝向为中性圆点），点击选中（取景器角线高亮），拖拽结束 PATCH 位置。
+- [ ] `SpotForm`：名称（可空→未命名机位）、罗盘朝向控件（0–359 拨盘 + 八方位快捷 + 数值输入）、焦段区间（定焦快捷）、自由标签（建议来自已有标签）、多行备注。
+- [ ] 机位详情面板（M2 前先做信息态）：字段展示 + 编辑/删除入口。
+- [ ] 冒烟测试同步；`pnpm typecheck && pnpm test` 全绿；更新本文件并提交。
 
 ---
 

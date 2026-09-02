@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import {
+  angleDiff,
+  focalQueryRange,
+  inSector,
+  rangesOverlap,
+  spotFocalRange,
+  spotMatchesQuery,
+} from './filter';
+import type { FilterableSpot } from './filter';
+
+const spot = (over: Partial<FilterableSpot> = {}): FilterableSpot => ({
+  name: '',
+  notes: '',
+  tags: [],
+  directionDeg: null,
+  focalMin: null,
+  focalMax: null,
+  ...over,
+});
+
+describe('角度与扇区（§7.2）', () => {
+  it('angleDiff 取最小夹角', () => {
+    expect(angleDiff(350, 10)).toBe(20);
+    expect(angleDiff(0, 359)).toBe(1);
+    expect(angleDiff(180, 0)).toBe(180);
+  });
+
+  it('N 扇区环形跨越 0°', () => {
+    expect(inSector(0, 0)).toBe(true);
+    expect(inSector(22, 0)).toBe(true);
+    expect(inSector(338, 0)).toBe(true);
+    expect(inSector(25, 0)).toBe(false);
+  });
+
+  it('各扇区边界', () => {
+    expect(inSector(45, 45)).toBe(true); // NE 中心
+    expect(inSector(67, 45)).toBe(true);
+    expect(inSector(68, 45)).toBe(false);
+    expect(inSector(270, 270)).toBe(true); // W
+  });
+});
+
+describe('焦段区间匹配（§7.3）', () => {
+  it('查询区间展开', () => {
+    expect(focalQueryRange(100, 0.2)).toEqual([80, 120]);
+  });
+
+  it('机位区间与查询区间有交集即命中', () => {
+    // 24-70 覆盖 70±20%（56-84）→ 命中
+    expect(rangesOverlap([24, 70], 56, 84)).toBe(true);
+    // 300-500 不命中
+    expect(rangesOverlap([300, 500], 56, 84)).toBe(false);
+  });
+
+  it('缺 max 视为定焦，缺 min 视为 max，全缺为未记录', () => {
+    expect(spotFocalRange(200, null)).toEqual([200, 200]);
+    expect(spotFocalRange(null, 24)).toEqual([24, 24]);
+    expect(spotFocalRange(null, null)).toBeNull();
+  });
+
+  it('spotMatchesQuery：焦段容差', () => {
+    expect(spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), { focal: 70 })).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 300, focalMax: 500 }), { focal: 70 })).toBe(false);
+  });
+
+  it('spotMatchesQuery：未记录焦段不命中焦段筛选', () => {
+    expect(spotMatchesQuery(spot(), { focal: 70 })).toBe(false);
+  });
+
+  it('spotMatchesQuery：快捷档位', () => {
+    expect(spotMatchesQuery(spot({ focalMin: 14, focalMax: 24 }), { focalBand: 'wide' })).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 50, focalMax: 50 }), { focalBand: 'wide' })).toBe(false);
+    expect(spotMatchesQuery(spot({ focalMin: 400, focalMax: 600 }), { focalBand: 'supertele' })).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 100, focalMax: 100 }), { focalBand: 'tele' })).toBe(true);
+  });
+});
+
+describe('标签 / 关键词 / 组合', () => {
+  it('标签 AND 语义', () => {
+    const s = spot({ tags: ['城市', '日落'] });
+    expect(spotMatchesQuery(s, { tags: ['城市'] })).toBe(true);
+    expect(spotMatchesQuery(s, { tags: ['城市', '日落'] })).toBe(true);
+    expect(spotMatchesQuery(s, { tags: ['城市', '星空'] })).toBe(false);
+  });
+
+  it('关键词匹配名称与备注（不区分大小写）', () => {
+    const s = spot({ name: '国贸桥 天桥', notes: '蓝调时刻车流最佳' });
+    expect(spotMatchesQuery(s, { q: '国贸' })).toBe(true);
+    expect(spotMatchesQuery(s, { q: '蓝调' })).toBe(true);
+    expect(spotMatchesQuery(s, { q: 'CBD' })).toBe(false);
+  });
+
+  it('多条件 AND，且未记录朝向不命中朝向筛选', () => {
+    const s = spot({ name: '机位A', directionDeg: 270, focalMin: 70, focalMax: 200, tags: ['日落'] });
+    expect(spotMatchesQuery(s, { q: '机位', directionSectors: ['W'], focalBand: 'tele', tags: ['日落'] })).toBe(true);
+    expect(spotMatchesQuery(s, { directionSectors: ['W'], tags: ['日出'] })).toBe(false);
+    expect(spotMatchesQuery(spot({ directionDeg: null }), { directionSectors: ['N'] })).toBe(false);
+  });
+});

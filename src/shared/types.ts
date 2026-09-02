@@ -1,0 +1,61 @@
+/** 领域类型：Spot / Photo / FilterQuery（DEVELOPMENT.md §5） */
+
+export const DIRECTION_SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+export type DirectionSector = (typeof DIRECTION_SECTORS)[number];
+
+export interface Spot {
+  id: string;
+  /** 允许空串，展示为"未命名机位" */
+  name: string;
+  lat: number;
+  lng: number;
+  /** 朝向 0-359，正北=0 顺时针；null=未记录 */
+  directionDeg: number | null;
+  /** mm；定焦则 min=max */
+  focalMin: number | null;
+  focalMax: number | null;
+  tags: string[];
+  notes: string;
+  coverPhotoId: string | null;
+  /** ISO 8601 UTC */
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PhotoExif {
+  camera?: string;
+  lens?: string;
+  focal?: number;
+  aperture?: number;
+  shutter?: string;
+  iso?: number;
+}
+
+export interface Photo {
+  id: string;
+  spotId: string;
+  caption: string;
+  /** 相对 media 根目录的路径，如 web/202609/ab12cd34.webp */
+  fileOriginal: string | null;
+  fileWeb: string;
+  fileThumb: string;
+  width: number | null;
+  height: number | null;
+  /** EXIF 拍摄时间 */
+  takenAt: string | null;
+  exif: PhotoExif;
+  createdAt: string;
+}
+
+export interface FilterQuery {
+  directionSectors?: DirectionSector[];
+  /** 目标焦段 mm */
+  focal?: number;
+  /** 默认 0.2 */
+  focalTolerance?: number;
+  focalBand?: 'wide' | 'standard' | 'tele' | 'supertele';
+  /** AND 语义 */
+  tags?: string[];
+  /** 名称/备注关键词 */
+  q?: string;
+}

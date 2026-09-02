@@ -1,0 +1,106 @@
+/**
+ * 筛选匹配纯逻辑（DEVELOPMENT.md §7.2 / §7.3）—— 前端过滤与后端保留能力共用，Vitest 覆盖。
+ */
+import { DIRECTION_SECTORS } from './types';
+import type { DirectionSector, FilterQuery, Spot } from './types';
+
+export const SECTOR_CENTERS: Record<DirectionSector, number> = {
+  N: 0,
+  NE: 45,
+  E: 90,
+  SE: 135,
+  S: 180,
+  SW: 225,
+  W: 270,
+  NW: 315,
+};
+
+/** 两角度的最小夹角（0-180） */
+export const angleDiff = (a: number, b: number): number => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+
+/** dir 是否落在以 center 为中心的 45° 扇区内（±22.5°，环形） */
+export const inSector = (dir: number, center: number): boolean => angleDiff(dir, center) <= 22.5;
+
+const FOCAL_BANDS: Record<NonNullable<FilterQuery['focalBand']>, [number | null, number | null]> = {
+  wide: [null, 35],
+  standard: [24, 70],
+  tele: [70, null],
+  supertele: [200, null],
+};
+
+/** 查询"焦段左右" → [focal×(1−tol), focal×(1+tol)] */
+export const focalQueryRange = (focal: number, tolerance = 0.2): [number, number] => [
+  focal * (1 - tolerance),
+  focal * (1 + tolerance),
+];
+
+/**
+ * 机位焦段区间；缺 max 视为定焦（=min），缺 min 视为（=max），两者皆缺返回 null（未记录焦段）。
+ */
+export const spotFocalRange = (
+  focalMin: number | null,
+  focalMax: number | null,
+): [number, number] | null => {
+  if (focalMin == null && focalMax == null) return null;
+  const lo = focalMin ?? (focalMax as number);
+  const hi = focalMax ?? (focalMin as number);
+  return [Math.min(lo, hi), Math.max(lo, hi)];
+};
+
+/** 区间交集判断；null 表示无界（广角/超长焦档） */
+export const rangesOverlap = (
+  a: [number, number] | null,
+  bLo: number | null,
+  bHi: number | null,
+): boolean => {
+  if (!a) return false;
+  return a[0] <= (bHi ?? Infinity) && (bLo ?? 0) <= a[1];
+};
+
+export type FilterableSpot = Pick<
+  Spot,
+  'name' | 'notes' | 'tags' | 'directionDeg' | 'focalMin' | 'focalMax'
+>;
+
+/** 机位是否命中筛选条件；未设置的条件全部忽略，命中的条件之间 AND */
+export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): boolean {
+  if (query.q) {
+    const kw = query.q.trim().toLowerCase();
+    if (kw && !spot.name.toLowerCase().includes(kw) && !spot.notes.toLowerCase().includes(kw)) {
+      return false;
+    }
+  }
+  if (query.directionSectors?.length) {
+    if (spot.directionDeg == null) return false;
+    const hit = query.directionSectors.some((s) => inSector(spot.directionDeg as number, SECTOR_CENTERS[s]));
+    if (!hit) return false;
+  }
+  if (query.focal != null) {
+    const [lo, hi] = focalQueryRange(query.focal, query.focalTolerance ?? 0.2);
+    if (!rangesOverlap(spotFocalRange(spot.focalMin, spot.focalMax), lo, hi)) return false;
+  }
+  if (query.focalBand) {
+    const [lo, hi] = FOCAL_BANDS[query.focalBand];
+    if (!rangesOverlap(spotFocalRange(spot.focalMin, spot.focalMax), lo, hi)) return false;
+  }
+  if (query.tags?.length) {
+    const own = new Set(spot.tags);
+    if (!query.tags.every((t) => own.has(t))) return false;
+  }
+  return true;
+}
+
+/** 机位是否落在 bbox [minLng, minLat, maxLng, maxLat] 内 */
+export function inBbox(
+  lat: number,
+  lng: number,
+  bbox: [number, number, number, number],
+): boolean {
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
+}
+
+export const ALL_SECTORS = DIRECTION_SECTORS;

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#f97316"/>
+    </linearGradient>
+  </defs>
+  <!-- 机位定位针：地图大头针 + 相机镜头光圈 -->
+  <path d="M32 4C19.8 4 10 13.8 10 26c0 13.4 17.3 30.2 20.4 33a2.4 2.4 0 0 0 3.2 0C36.7 56.2 54 39.4 54 26 54 13.8 44.2 4 32 4Z" fill="url(#g)"/>
+  <circle cx="32" cy="25" r="13" fill="#0c0a09"/>
+  <circle cx="32" cy="25" r="9.5" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  <circle cx="32" cy="25" r="3.2" fill="#fbbf24"/>
+  <g stroke="#0c0a09" stroke-width="2" stroke-linecap="round">
+    <line x1="32" y1="12" x2="32" y2="18"/>
+    <line x1="45" y1="25" x2="39" y2="25"/>
+    <line x1="32" y1="38" x2="32" y2="32"/>
+    <line x1="19" y1="25" x2="25" y2="25"/>
+  </g>
+</svg>
