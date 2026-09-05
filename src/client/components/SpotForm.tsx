@@ -3,11 +3,24 @@ import Modal from './Modal';
 import CompassControl from './CompassControl';
 import type { SpotCreateInput, SpotDTO } from '../../shared/api';
 
+/** 表单未保存内容的快照：进入"更改位置"移动模式前暂存，返回时恢复 */
+export interface SpotFormDraft {
+  name: string;
+  directionDeg: number | null;
+  focalMin: string;
+  focalMax: string;
+  isFixed: boolean;
+  tags: string[];
+  notes: string;
+}
+
 interface SpotFormProps {
   /** 建点坐标或编辑目标当前坐标 */
   target: { lat: number; lng: number };
   /** 编辑时传入 */
   spot?: SpotDTO;
+  /** 更改位置往返时恢复的表单草稿 */
+  draft?: SpotFormDraft | null;
   /** 已有标签，做输入建议 */
   suggestions: string[];
   /** 最新样张的 EXIF 焦段（编辑且机位未填焦段时可一键填入） */
@@ -16,20 +29,39 @@ interface SpotFormProps {
   error: string | null;
   onCancel: () => void;
   onSubmit: (input: SpotCreateInput) => void;
+  /** 编辑模式提供：点击进入地图移动模式，携带当前表单草稿 */
+  onRelocate?: (draft: SpotFormDraft) => void;
 }
 
 /** 机位表单：名称可空（展示为"未命名机位"），保证 10 秒录入（§2.1） */
-export default function SpotForm({ target, spot, suggestions, focalSuggestion, saving, error, onCancel, onSubmit }: SpotFormProps) {
-  const [name, setName] = useState(spot?.name ?? '');
-  const [directionDeg, setDirectionDeg] = useState<number | null>(spot?.directionDeg ?? null);
-  const [focalMin, setFocalMin] = useState(spot?.focalMin != null ? String(spot.focalMin) : '');
-  const [focalMax, setFocalMax] = useState(spot?.focalMax != null ? String(spot.focalMax) : '');
-  const [isFixed, setIsFixed] = useState(
-    spot?.focalMin != null && spot?.focalMax === spot.focalMin,
+export default function SpotForm({
+  target,
+  spot,
+  draft,
+  suggestions,
+  focalSuggestion,
+  saving,
+  error,
+  onCancel,
+  onSubmit,
+  onRelocate,
+}: SpotFormProps) {
+  const [name, setName] = useState(draft?.name ?? spot?.name ?? '');
+  const [directionDeg, setDirectionDeg] = useState<number | null>(
+    draft?.directionDeg ?? spot?.directionDeg ?? null,
   );
-  const [tags, setTags] = useState<string[]>(spot?.tags ?? []);
+  const [focalMin, setFocalMin] = useState(
+    draft?.focalMin ?? (spot?.focalMin != null ? String(spot.focalMin) : ''),
+  );
+  const [focalMax, setFocalMax] = useState(
+    draft?.focalMax ?? (spot?.focalMax != null ? String(spot.focalMax) : ''),
+  );
+  const [isFixed, setIsFixed] = useState(
+    draft?.isFixed ?? (spot?.focalMin != null && spot?.focalMax === spot.focalMin),
+  );
+  const [tags, setTags] = useState<string[]>(draft?.tags ?? spot?.tags ?? []);
   const [tagInput, setTagInput] = useState('');
-  const [notes, setNotes] = useState(spot?.notes ?? '');
+  const [notes, setNotes] = useState(draft?.notes ?? spot?.notes ?? '');
 
   const suggestList = useMemo(
     () => suggestions.filter((t) => !tags.includes(t)).slice(0, 8),
@@ -200,9 +232,22 @@ export default function SpotForm({ target, spot, suggestions, focalSuggestion, s
           />
         </label>
 
-        <p className="font-mono text-[10px] text-fog">
-          {target.lat.toFixed(6)}, {target.lng.toFixed(6)} · WGS-84
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-mono text-[10px] text-fog">
+            {target.lat.toFixed(6)}, {target.lng.toFixed(6)} · WGS-84
+          </p>
+          {spot && onRelocate && (
+            <button
+              type="button"
+              onClick={() =>
+                onRelocate({ name, directionDeg, focalMin, focalMax, isFixed, tags, notes })
+              }
+              className="shrink-0 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold transition-colors hover:border-gold"
+            >
+              更改位置
+            </button>
+          )}
+        </div>
 
         {error && (
           <p className="rounded-md border border-gold/40 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold">

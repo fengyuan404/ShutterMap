@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import MapView from './components/MapView';
 import type { BaseLayer, FlyTarget } from './components/MapView';
 import PlaceSearch from './components/PlaceSearch';
-import SpotForm from './components/SpotForm';
+import SpotForm, { type SpotFormDraft } from './components/SpotForm';
 import SpotDetail from './components/SpotDetail';
 import PhotoViewer from './components/PhotoViewer';
 import FilterBar from './components/FilterBar';
@@ -21,6 +21,13 @@ interface FormTarget {
   spot?: SpotDTO;
 }
 
+/** 移动模式：正被调整位置的机位与草稿坐标（确定才落库，取消即丢弃） */
+interface MovingState {
+  spot: SpotDTO;
+  lat: number;
+  lng: number;
+}
+
 export default function App() {
   const spotsQuery = useSpots();
   const { create, update, remove, restore, purge } = useSpotMutations();
@@ -28,6 +35,8 @@ export default function App() {
   const [layer, setLayer] = useState<BaseLayer>('standard');
   const [placing, setPlacing] = useState(false);
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null);
+  const [moving, setMoving] = useState<MovingState | null>(null);
+  const [formDraft, setFormDraft] = useState<SpotFormDraft | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
   const [viewingPhotoId, setViewingPhotoId] = useState<string | null>(null);
@@ -100,6 +109,11 @@ export default function App() {
         setLocating(false);
         const { latitude, longitude } = pos.coords;
         flyTo(latitude, longitude, 16);
+        if (moving) {
+          // 移动模式下定位 = 把机位草稿坐标移到当前位置
+          setMoving((m) => (m ? { ...m, lat: latitude, lng: longitude } : m));
+          return;
+        }
         setFormTarget({ lat: latitude, lng: longitude });
       },
       (err) => {
@@ -125,9 +139,43 @@ export default function App() {
         flyTo(spot.lat, spot.lng, 15);
       }
       setFormTarget(null);
+      setFormDraft(null);
     } catch (err) {
       flashError(err);
     }
+  };
+
+  /** 编辑表单「更改位置」：暂存表单草稿并关闭表单，进入地图移动模式 */
+  const startRelocate = (draft: SpotFormDraft) => {
+    if (!formTarget?.spot) return;
+    setFormDraft(draft);
+    setFormTarget(null);
+    setMoving({ spot: formTarget.spot, lat: formTarget.spot.lat, lng: formTarget.spot.lng });
+  };
+
+  /** 移动模式确认：坐标落库后回到编辑表单（草稿恢复，坐标为新值） */
+  const confirmMove = async () => {
+    if (!moving) return;
+    try {
+      const updated = await update.mutateAsync({
+        id: moving.spot.id,
+        patch: { lat: moving.lat, lng: moving.lng },
+      });
+      setSelectedId(updated.id);
+      setMoving(null);
+      setFormTarget({ lat: updated.lat, lng: updated.lng, spot: updated });
+      setFlash('机位位置已更新');
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  /** 移动模式取消：丢弃草稿坐标（marker 回弹原位），回到编辑表单 */
+  const cancelMove = () => {
+    if (!moving) return;
+    setFormTarget({ lat: moving.spot.lat, lng: moving.spot.lng, spot: moving.spot });
+    setMoving(null);
+    setFlash('已取消移动，位置未变更');
   };
 
   const deleteSpot = async (id: string) => {
@@ -171,6 +219,8 @@ export default function App() {
     setTrashMode(!trashMode);
     setSelectedId(null);
     setViewingPhotoId(null);
+    setMoving(null);
+    setFormDraft(null);
     clearTrashSelection();
   };
 
@@ -306,18 +356,25 @@ export default function App() {
         spots={filtered}
         selectedId={selectedId}
         placing={placing}
+        movingId={moving?.spot.id ?? null}
+        movingPos={moving ? { lat: moving.lat, lng: moving.lng } : null}
         layer={layer}
         flyTarget={flyTarget}
         locating={locating}
         trashMode={trashMode}
         onSelect={(s) => setSelectedId(s.id)}
         onPick={(lat, lng) => {
+          if (moving) {
+            setMoving((m) => (m ? { ...m, lat, lng } : m));
+            return;
+          }
           setPlacing(false);
           setFormTarget({ lat, lng });
         }}
         onBackgroundClick={() => setSelectedId(null)}
         onMove={(id, lat, lng) => {
-          update.mutate({ id, patch: { lat, lng } }, { onError: flashError });
+          // 仅移动模式下该机位可拖：只更新草稿坐标，确定时才落库
+          setMoving((m) => (m && m.spot.id === id ? { ...m, lat, lng } : m));
         }}
         onLocate={locateMe}
       />
@@ -401,8 +458,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* 详情面板（选中机位）：桌面右侧固定，手机为底部抽屉 */}
-      {selected && (
+      {/* 详情面板（选中机位）：桌面右侧固定，手机为底部抽屉；移动模式下让位给全屏地图 */}
+      {selected && !moving && (
         <aside className="absolute inset-x-3 bottom-3 z-[1000] flex max-h-[62vh] flex-col md:inset-x-auto md:left-auto md:right-4 md:top-20 md:bottom-4 md:max-h-none md:w-[380px]">
           <SpotDetail
             spot={selected}
@@ -410,7 +467,10 @@ export default function App() {
             uploading={photoMuts.upload.isPending}
             trashMode={trashMode}
             onClose={() => setSelectedId(null)}
-            onEdit={() => setFormTarget({ lat: selected.lat, lng: selected.lng, spot: selected })}
+            onEdit={() => {
+              setFormDraft(null);
+              setFormTarget({ lat: selected.lat, lng: selected.lng, spot: selected });
+            }}
             onDelete={() => deleteSpot(selected.id)}
             onRestore={() => void restoreSpots([selected.id])}
             onPurge={() => void purgeSpots([selected.id])}
@@ -440,13 +500,39 @@ export default function App() {
         />
       )}
 
-      {/* 底部主行动：添加机位 / 放置模式横幅（手机端详情展开或回收站模式时让位） */}
+      {/* 底部主行动：移动模式横幅 / 添加机位 / 放置模式横幅（手机端详情展开或回收站模式时让位） */}
       <div
         className={`absolute bottom-5 left-1/2 z-[1000] -translate-x-1/2 ${
-          selected || trashMode ? 'max-md:hidden' : ''
+          (selected || trashMode) && !moving ? 'max-md:hidden' : ''
         }`}
       >
-        {!trashMode && (
+        {moving ? (
+          <div className="viewfinder flex max-w-[92vw] items-center gap-2 rounded-full border border-line bg-panel/90 py-2 pl-4 pr-2 shadow-xl shadow-black/40 backdrop-blur sm:gap-3 sm:pl-5">
+            <span className="vf-b" />
+            <span className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-gold" />
+            <span className="truncate text-sm text-chalk">
+              拖动标记或点击地图，调整「{moving.spot.name || '未命名机位'}」位置
+            </span>
+            <span className="hidden shrink-0 font-mono text-[10px] text-fog md:inline">
+              {moving.lat.toFixed(6)}, {moving.lng.toFixed(6)}
+            </span>
+            <button
+              type="button"
+              onClick={cancelMove}
+              className="shrink-0 rounded-full border border-line px-3 py-1 text-xs text-fog transition-colors hover:border-gold/50 hover:text-gold"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmMove()}
+              disabled={update.isPending}
+              className="shrink-0 rounded-full bg-gold px-3.5 py-1 text-xs font-medium text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {update.isPending ? '保存中…' : '确定'}
+            </button>
+          </div>
+        ) : !trashMode && (
           placing ? (
             <div className="viewfinder flex items-center gap-3 rounded-full border border-line bg-panel/90 py-2 pl-5 pr-2 shadow-xl shadow-black/40 backdrop-blur">
               <span className="vf-b" />
@@ -527,11 +613,16 @@ export default function App() {
         <SpotForm
           target={{ lat: formTarget.lat, lng: formTarget.lng }}
           spot={formTarget.spot}
+          draft={formDraft}
           suggestions={allTags}
           focalSuggestion={focalSuggestion}
           saving={create.isPending || update.isPending}
           error={create.error instanceof Error ? create.error.message : update.error instanceof Error ? update.error.message : null}
-          onCancel={() => setFormTarget(null)}
+          onCancel={() => {
+            setFormTarget(null);
+            setFormDraft(null);
+          }}
+          onRelocate={startRelocate}
           onSubmit={(input) => void saveSpot(input)}
         />
       )}

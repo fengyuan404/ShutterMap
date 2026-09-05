@@ -103,7 +103,9 @@ body {
   font-family: inherit;
 }
 .leaflet-container.placing,
-.leaflet-container.placing .leaflet-grab {
+.leaflet-container.placing .leaflet-grab,
+.leaflet-container.moving,
+.leaflet-container.moving .leaflet-grab {
   cursor: crosshair !important;
 }
 /* 标准底图压暗，让浮层与琥珀色压得住画面；卫星层不动 */

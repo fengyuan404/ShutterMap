@@ -17,6 +17,9 @@ interface MapViewProps {
   spots: SpotDTO[];
   selectedId: string | null;
   placing: boolean;
+  /** 移动模式：仅该机位可拖动；movingPos 为未落库的草稿坐标覆写 */
+  movingId: string | null;
+  movingPos: { lat: number; lng: number } | null;
   layer: BaseLayer;
   flyTarget: FlyTarget | null;
   locating: boolean;
@@ -46,19 +49,19 @@ function spotIcon(spot: SpotDTO, selected: boolean): L.DivIcon {
   });
 }
 
-/** 放置模式点击取点；非放置模式点击空白取消选中 */
+/** 取点模式（新建放置 / 更改位置）点击取点；否则点击空白取消选中 */
 function MapClickLayer({
-  placing,
+  picking,
   onPick,
   onBackgroundClick,
 }: {
-  placing: boolean;
+  picking: boolean;
   onPick: (lat: number, lng: number) => void;
   onBackgroundClick: () => void;
 }) {
   useMapEvents({
     click(e) {
-      if (placing) onPick(e.latlng.lat, e.latlng.lng);
+      if (picking) onPick(e.latlng.lat, e.latlng.lng);
       else onBackgroundClick();
     },
   });
@@ -141,6 +144,8 @@ export default function MapView({
   spots,
   selectedId,
   placing,
+  movingId,
+  movingPos,
   layer,
   flyTarget,
   locating,
@@ -151,13 +156,14 @@ export default function MapView({
   onMove,
   onLocate,
 }: MapViewProps) {
+  const moving = movingId != null;
   return (
     <MapContainer
       center={DEFAULT_CENTER}
       zoom={11}
       zoomControl={false}
       attributionControl
-      className={`h-full w-full${placing ? ' placing' : ''}`}
+      className={`h-full w-full${placing ? ' placing' : ''}${moving ? ' moving' : ''}`}
     >
       {layer === 'standard' ? (
         <TileLayer
@@ -175,26 +181,36 @@ export default function MapView({
         />
       )}
 
-      <MapClickLayer placing={placing} onPick={onPick} onBackgroundClick={onBackgroundClick} />
+      <MapClickLayer
+        picking={placing || moving}
+        onPick={onPick}
+        onBackgroundClick={onBackgroundClick}
+      />
       <FlyTo target={flyTarget} />
       <FitSpotsOnce spots={spots} />
       <MapControls onLocate={onLocate} locating={locating} showLocate={!trashMode} />
 
-      {spots.map((s) => (
-        <Marker
-          key={s.id}
-          position={[s.lat, s.lng]}
-          icon={spotIcon(s, s.id === selectedId)}
-          draggable={!placing}
-          eventHandlers={{
-            click: () => onSelect(s),
-            dragend: (e) => {
-              const p = (e.target as L.Marker).getLatLng();
-              onMove(s.id, p.lat, p.lng);
-            },
-          }}
-        />
-      ))}
+      {spots.map((s) => {
+        const pos =
+          movingId === s.id && movingPos
+            ? ([movingPos.lat, movingPos.lng] as [number, number])
+            : ([s.lat, s.lng] as [number, number]);
+        return (
+          <Marker
+            key={s.id}
+            position={pos}
+            icon={spotIcon(s, s.id === selectedId)}
+            draggable={s.id === movingId}
+            eventHandlers={{
+              click: () => onSelect(s),
+              dragend: (e) => {
+                const p = (e.target as L.Marker).getLatLng();
+                onMove(s.id, p.lat, p.lng);
+              },
+            }}
+          />
+        );
+      })}
     </MapContainer>
   );
 }
