@@ -8,10 +8,14 @@ interface SpotCardProps {
   spot: SpotDTO;
   selected: boolean;
   onClick: () => void;
+  /** 回收站模式：显示勾选框 */
+  checkable?: boolean;
+  checked?: boolean;
+  onCheck?: () => void;
 }
 
 /** 筛选结果卡片：封面缩略 + 名称 + 朝向/焦段数据窗 + 标签 */
-export default function SpotCard({ spot, selected, onClick }: SpotCardProps) {
+export default function SpotCard({ spot, selected, onClick, checkable, checked, onCheck }: SpotCardProps) {
   const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
   return (
     <li>
@@ -24,6 +28,23 @@ export default function SpotCard({ spot, selected, onClick }: SpotCardProps) {
             : 'border-line bg-panel/80 hover:border-fog/30 hover:bg-white/[0.04]'
         }`}
       >
+        {checkable && (
+          <span
+            role="checkbox"
+            aria-checked={checked}
+            onClick={(e) => {
+              e.stopPropagation();
+              onCheck?.();
+            }}
+            className={`grid h-4.5 w-4.5 shrink-0 place-items-center rounded border transition-colors ${
+              checked ? 'border-gold bg-gold text-ink' : 'border-fog/50 text-transparent'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+              <path d="M5 12l5 5 9-10" />
+            </svg>
+          </span>
+        )}
         {spot.coverThumbUrl ? (
           <img
             src={spot.coverThumbUrl}

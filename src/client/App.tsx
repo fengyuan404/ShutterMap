@@ -9,7 +9,7 @@ import FilterBar from './components/FilterBar';
 import SpotCard from './components/SpotCard';
 import BackupManager from './components/BackupManager';
 import { spotMatchesQuery } from '../shared/filter';
-import { useSpotMutations, useSpots } from './hooks/useSpots';
+import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery } from '../shared/types';
@@ -23,7 +23,7 @@ interface FormTarget {
 
 export default function App() {
   const spotsQuery = useSpots();
-  const { create, update, remove } = useSpotMutations();
+  const { create, update, remove, restore, purge } = useSpotMutations();
 
   const [layer, setLayer] = useState<BaseLayer>('standard');
   const [placing, setPlacing] = useState(false);
@@ -37,11 +37,16 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [trashMode, setTrashMode] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
+  const [confirmPurge, setConfirmPurge] = useState(false);
 
-  const spots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
+  const trashQuery = useTrashSpots(trashMode);
+  const activeSpots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
+  const spots = trashMode ? trashQuery.data ?? [] : activeSpots;
   const allTags = useMemo(
-    () => [...new Set(spots.flatMap((s) => s.tags))].sort(),
-    [spots],
+    () => [...new Set(activeSpots.flatMap((s) => s.tags))].sort(),
+    [activeSpots],
   );
   const hasFilter =
     !!filter.q ||
@@ -129,21 +134,68 @@ export default function App() {
     try {
       await remove.mutateAsync(id);
       setSelectedId(null);
+      setFlash('已移入回收站：可从右上角回收站找回');
     } catch (err) {
       flashError(err);
     }
+  };
+
+  const clearTrashSelection = () => {
+    setCheckedIds(new Set());
+    setConfirmPurge(false);
+  };
+
+  const restoreSpots = async (ids: string[]) => {
+    try {
+      await restore.mutateAsync(ids);
+      clearTrashSelection();
+      if (selectedId && ids.includes(selectedId)) setSelectedId(null);
+      setFlash(`已恢复 ${ids.length} 个机位`);
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const purgeSpots = async (ids: string[]) => {
+    try {
+      await purge.mutateAsync(ids);
+      clearTrashSelection();
+      if (selectedId && ids.includes(selectedId)) setSelectedId(null);
+      setFlash(`已彻底删除 ${ids.length} 个机位（含样张文件）`);
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  const toggleTrashMode = () => {
+    setTrashMode(!trashMode);
+    setSelectedId(null);
+    setViewingPhotoId(null);
+    clearTrashSelection();
+  };
+
+  const toggleChecked = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    setConfirmPurge(false);
   };
 
   /** 筛选面板 + 结果列表（桌面在左列内联，手机在底部抽屉内复用）；抽屉里始终显示列表 */
   const filterAndList = (alwaysList: boolean) => (
     <>
       {filterOpen && <FilterBar value={filter} allTags={allTags} onChange={setFilter} />}
-      {(alwaysList || filterOpen || hasFilter) && (
+      {(alwaysList || filterOpen || hasFilter || trashMode) && (
         <div className="mt-2">
           <p className="mb-1.5 px-1 text-[11px] text-fog">
-            {hasFilter
-              ? `命中 ${filtered.length} / 共 ${spots.length} 个机位`
-              : `全部 ${spots.length} 个机位`}
+            {trashMode
+              ? `回收站 · ${filtered.length} 个机位`
+              : hasFilter
+                ? `命中 ${filtered.length} / 共 ${spots.length} 个机位`
+                : `全部 ${spots.length} 个机位`}
             {hasFilter && (
               <button
                 type="button"
@@ -153,7 +205,7 @@ export default function App() {
                 清除筛选
               </button>
             )}
-            {!filterOpen && (
+            {!filterOpen && !trashMode && (
               <button
                 type="button"
                 onClick={() => setFilterOpen(true)}
@@ -163,6 +215,64 @@ export default function App() {
               </button>
             )}
           </p>
+
+          {trashMode && filtered.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 rounded-lg border border-red-400/30 bg-red-400/5 px-2.5 py-2 text-xs">
+              <button
+                type="button"
+                onClick={() =>
+                  setCheckedIds(
+                    checkedIds.size >= filtered.length
+                      ? new Set()
+                      : new Set(filtered.map((s) => s.id)),
+                  )
+                }
+                className="text-fog hover:text-chalk"
+              >
+                {checkedIds.size >= filtered.length && filtered.length > 0 ? '取消全选' : '全选'}
+              </button>
+              <span className="text-fog">已选 {checkedIds.size}</span>
+              <span className="flex-1" />
+              {checkedIds.size > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void restoreSpots([...checkedIds])}
+                    className="rounded border border-gold/50 px-2 py-1 text-gold hover:bg-gold/10"
+                  >
+                    恢复
+                  </button>
+                  {confirmPurge ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void purgeSpots([...checkedIds])}
+                        className="rounded border border-red-400/60 bg-red-400/10 px-2 py-1 text-red-300"
+                      >
+                        确认清空
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPurge(false)}
+                        className="text-fog hover:text-chalk"
+                      >
+                        取消
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmPurge(true)}
+                      className="rounded border border-line px-2 py-1 text-fog hover:border-red-400/60 hover:text-red-300"
+                    >
+                      彻底删除
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           <ul className="flex flex-col gap-1.5">
             {filtered.map((s) => (
               <SpotCard
@@ -174,9 +284,17 @@ export default function App() {
                   flyTo(s.lat, s.lng, 15);
                   setDrawerOpen(false);
                 }}
+                checkable={trashMode}
+                checked={checkedIds.has(s.id)}
+                onCheck={() => toggleChecked(s.id)}
               />
             ))}
           </ul>
+          {filtered.length === 0 && (
+            <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-xs text-fog">
+              {trashMode ? '回收站是空的' : '没有命中条件'}
+            </p>
+          )}
         </div>
       )}
     </>
@@ -191,6 +309,7 @@ export default function App() {
         layer={layer}
         flyTarget={flyTarget}
         locating={locating}
+        trashMode={trashMode}
         onSelect={(s) => setSelectedId(s.id)}
         onPick={(lat, lng) => {
           setPlacing(false);
@@ -214,6 +333,21 @@ export default function App() {
         </div>
 
         <div className="pointer-events-auto flex shrink-0 items-start gap-2">
+          <button
+            type="button"
+            onClick={toggleTrashMode}
+            aria-label="回收站"
+            title="回收站"
+            className={`grid h-[30px] w-[30px] place-items-center rounded-lg border backdrop-blur transition-colors ${
+              trashMode
+                ? 'border-red-400/60 bg-red-400/15 text-red-300'
+                : 'border-line bg-panel/85 text-fog hover:text-chalk'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+            </svg>
+          </button>
           <button
             type="button"
             onClick={() => setBackupOpen(true)}
@@ -274,9 +408,12 @@ export default function App() {
             spot={selected}
             photos={photos}
             uploading={photoMuts.upload.isPending}
+            trashMode={trashMode}
             onClose={() => setSelectedId(null)}
             onEdit={() => setFormTarget({ lat: selected.lat, lng: selected.lng, spot: selected })}
             onDelete={() => deleteSpot(selected.id)}
+            onRestore={() => void restoreSpots([selected.id])}
+            onPurge={() => void purgeSpots([selected.id])}
             onUpload={(files) => photoMuts.upload.mutate(files, { onError: flashError })}
             onViewPhoto={(p) => setViewingPhotoId(p.id)}
           />
@@ -303,45 +440,47 @@ export default function App() {
         />
       )}
 
-      {/* 底部主行动：添加机位 / 放置模式横幅（手机端详情展开时让位） */}
+      {/* 底部主行动：添加机位 / 放置模式横幅（手机端详情展开或回收站模式时让位） */}
       <div
         className={`absolute bottom-5 left-1/2 z-[1000] -translate-x-1/2 ${
-          selected ? 'max-md:hidden' : ''
+          selected || trashMode ? 'max-md:hidden' : ''
         }`}
       >
-        {placing ? (
-          <div className="viewfinder flex items-center gap-3 rounded-full border border-line bg-panel/90 py-2 pl-5 pr-2 shadow-xl shadow-black/40 backdrop-blur">
-            <span className="vf-b" />
-            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-gold" />
-            <span className="text-sm text-chalk">在地图上点击，钉下机位位置</span>
-            <button
-              type="button"
-              onClick={() => setPlacing(false)}
-              className="rounded-full border border-line px-3 py-1 text-xs text-fog transition-colors hover:border-gold/50 hover:text-gold"
-            >
-              取消
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-2">
-            {spots.length === 0 && !spotsQuery.isPending && (
-              <p className="rounded-full border border-line bg-panel/85 px-4 py-1.5 text-xs text-fog backdrop-blur">
-                点击下方按钮，在地图上钉下第一个机位
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={() => setPlacing(true)}
-              className="viewfinder flex items-center gap-2 rounded-full bg-gold px-5 py-2.5 text-sm font-medium text-ink shadow-xl shadow-black/40 transition-transform hover:scale-[1.03]"
-            >
+        {!trashMode && (
+          placing ? (
+            <div className="viewfinder flex items-center gap-3 rounded-full border border-line bg-panel/90 py-2 pl-5 pr-2 shadow-xl shadow-black/40 backdrop-blur">
               <span className="vf-b" />
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <path d="M12 21s-7-6.4-7-11a7 7 0 1 1 14 0c0 4.6-7 11-7 11z" />
-                <circle cx="12" cy="10" r="2.5" />
-              </svg>
-              添加机位
-            </button>
-          </div>
+              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-gold" />
+              <span className="text-sm text-chalk">在地图上点击，钉下机位位置</span>
+              <button
+                type="button"
+                onClick={() => setPlacing(false)}
+                className="rounded-full border border-line px-3 py-1 text-xs text-fog transition-colors hover:border-gold/50 hover:text-gold"
+              >
+                取消
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              {spots.length === 0 && !spotsQuery.isPending && (
+                <p className="rounded-full border border-line bg-panel/85 px-4 py-1.5 text-xs text-fog backdrop-blur">
+                  点击下方按钮，在地图上钉下第一个机位
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setPlacing(true)}
+                className="viewfinder flex items-center gap-2 rounded-full bg-gold px-5 py-2.5 text-sm font-medium text-ink shadow-xl shadow-black/40 transition-transform hover:scale-[1.03]"
+              >
+                <span className="vf-b" />
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M12 21s-7-6.4-7-11a7 7 0 1 1 14 0c0 4.6-7 11-7 11z" />
+                  <circle cx="12" cy="10" r="2.5" />
+                </svg>
+                添加机位
+              </button>
+            </div>
+          )
         )}
       </div>
 

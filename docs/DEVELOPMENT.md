@@ -147,6 +147,7 @@ CREATE TABLE spots (
   tags          TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
   notes         TEXT NOT NULL DEFAULT '',
   cover_photo_id TEXT,
+  deleted_at    TEXT,                          -- 软删除标记（回收站）；NULL=未删除
   created_at    TEXT NOT NULL,                 -- ISO 8601
   updated_at    TEXT NOT NULL
 );
@@ -177,6 +178,7 @@ interface Spot {
   focalMin: number | null; focalMax: number | null;
   tags: string[]; notes: string;
   coverPhotoId: string | null;
+  deletedAt: string | null;   // 回收站（软删除）
   createdAt: string; updatedAt: string;
 }
 
@@ -200,10 +202,12 @@ interface FilterQuery {
 
 | Method | Path | 请求 | 响应 |
 | --- | --- | --- | --- |
-| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q`（均可省略） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
+| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,deleted`（均可省略；`deleted=1` 返回回收站集合） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
 | POST | `/api/spots` | body: `SpotCreateInput` | `SpotDTO`（201） |
 | PATCH | `/api/spots/:id` | body: `SpotUpdateInput`（部分字段） | `SpotDTO` |
-| DELETE | `/api/spots/:id` | — | 204（级联删照片记录与文件） |
+| DELETE | `/api/spots/:id` | — | 204（**软删除**：打 deleted_at 进回收站，照片记录与文件保留） |
+| POST | `/api/spots/:id/restore` | — | `SpotDTO`（从回收站恢复；不在回收站 → 404） |
+| POST | `/api/spots/:id/purge` | — | 204（彻底删除：级联删照片记录与三档文件，不可恢复） |
 | POST | `/api/spots/:id/photos` | multipart: `files[]`（多文件）+ 可选 `captions[]` | `PhotoDTO[]`（服务端完成 EXIF 解析 + 压缩） |
 | PATCH | `/api/photos/:id` | body: `{ caption?: string; isCover?: boolean }` | `PhotoDTO` |
 | DELETE | `/api/photos/:id` | — | 204（删除记录与三档文件） |

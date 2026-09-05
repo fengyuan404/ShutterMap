@@ -45,9 +45,12 @@ export function photoRoutes(deps: AppDeps) {
   });
 
   // POST /api/spots/:id/photos —— multipart files[]（+ 可选 captions[]，MVP 暂存说明为空）
+  // 回收站中的机位不可上传
   app.post('/spots/:id/photos', async (c) => {
     const spotId = c.req.param('id');
-    const spot = db.prepare('SELECT id, cover_photo_id FROM spots WHERE id = ?').get(spotId) as
+    const spot = db
+      .prepare('SELECT id, cover_photo_id FROM spots WHERE id = ? AND deleted_at IS NULL')
+      .get(spotId) as
       | { id: string; cover_photo_id: string | null }
       | undefined;
     if (!spot) return c.json({ error: '机位不存在' }, 404);

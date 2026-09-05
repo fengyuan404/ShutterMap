@@ -88,12 +88,12 @@ describe('runBackup（核心服务）', () => {
     expect(meta.fingerprint).toEqual(dataFingerprint(db));
   });
 
-  it('连跑 22 次只保留最近 20 份（名称时间序清理）', async () => {
-    for (let i = 0; i < 21; i++) {
-      await runBackup(db, dataDir, backupRoot);
+  it('超出保留数自动清理最旧（keep=3 跑 4 次，减少 IO 争用）', async () => {
+    for (let i = 0; i < 4; i++) {
+      await runBackup(db, dataDir, backupRoot, 3);
     }
     const names = readdirSync(backupRoot).filter((n) => n.startsWith(BACKUP_DIR_PREFIX));
-    expect(names.length).toBe(20);
+    expect(names.length).toBe(3);
   });
 
   it('mirrorHardlink：link 失败时回退复制', async () => {

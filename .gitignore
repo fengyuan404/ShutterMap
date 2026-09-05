@@ -11,6 +11,9 @@ data/
 # 备份产物（运行时生成）
 backups/
 
+# ZCode 会话产物
+.zcode/
+
 # 日志与环境变量
 *.log
 .env

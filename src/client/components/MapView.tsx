@@ -20,6 +20,7 @@ interface MapViewProps {
   layer: BaseLayer;
   flyTarget: FlyTarget | null;
   locating: boolean;
+  trashMode: boolean;
   onSelect: (spot: SpotDTO) => void;
   onPick: (lat: number, lng: number) => void;
   onBackgroundClick: () => void;
@@ -29,14 +30,16 @@ interface MapViewProps {
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
 
-/** 朝向箭头标记：金色圆盘 + 旋转箭头；未记录朝向为中心圆点；选中态加取景环 */
+/** 机位标记：金色圆盘 + 朝向箭头；回收站机位为暗红圆盘 + 叉线；选中态加取景环 */
 function spotIcon(spot: SpotDTO, selected: boolean): L.DivIcon {
-  const inner =
-    spot.directionDeg != null
+  const deleted = spot.deletedAt != null;
+  const inner = deleted
+    ? `<svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8" stroke="#fecaca" stroke-width="2.4" stroke-linecap="round"/></svg>`
+    : spot.directionDeg != null
       ? `<svg viewBox="0 0 24 24" style="transform:rotate(${spot.directionDeg}deg)"><path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="#0c0a09"/></svg>`
       : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
   return L.divIcon({
-    className: `spot-marker${selected ? ' is-selected' : ''}`,
+    className: `spot-marker${deleted ? ' is-deleted' : ''}${selected ? ' is-selected' : ''}`,
     html: `<span class="spot-marker__disc">${inner}</span><span class="spot-marker__ring"></span>`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
@@ -90,30 +93,40 @@ function FitSpotsOnce({ spots }: { spots: SpotDTO[] }) {
   return null;
 }
 
-/** 地图内浮动控件：定位 + 缩放（左下竖排） */
-function MapControls({ onLocate, locating }: { onLocate: () => void; locating: boolean }) {
+/** 地图内浮动控件：定位 + 缩放（左下竖排）；回收站模式下不提供定位建点 */
+function MapControls({
+  onLocate,
+  locating,
+  showLocate,
+}: {
+  onLocate: () => void;
+  locating: boolean;
+  showLocate: boolean;
+}) {
   const map = useMap();
   const cls =
     'grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel/90 text-chalk shadow-lg shadow-black/30 backdrop-blur transition-colors hover:text-gold';
   return (
     <div className="absolute bottom-24 left-3 z-[800] flex flex-col gap-1.5 md:bottom-28 md:left-4">
-      <button
-        type="button"
-        onClick={onLocate}
-        aria-label="标记我所在位置"
-        title="标记我所在位置"
-        className={cls}
-      >
-        {locating ? (
-          <span className="h-3.5 w-3.5 animate-spin rounded-full border border-line border-t-gold" />
-        ) : (
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" />
-            <circle cx="12" cy="12" r="8" />
-          </svg>
-        )}
-      </button>
+      {showLocate && (
+        <button
+          type="button"
+          onClick={onLocate}
+          aria-label="标记我所在位置"
+          title="标记我所在位置"
+          className={cls}
+        >
+          {locating ? (
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border border-line border-t-gold" />
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" />
+              <circle cx="12" cy="12" r="8" />
+            </svg>
+          )}
+        </button>
+      )}
       <button type="button" onClick={() => map.zoomIn()} aria-label="放大" className={`${cls} font-mono`}>
         +
       </button>
@@ -131,6 +144,7 @@ export default function MapView({
   layer,
   flyTarget,
   locating,
+  trashMode,
   onSelect,
   onPick,
   onBackgroundClick,
@@ -164,7 +178,7 @@ export default function MapView({
       <MapClickLayer placing={placing} onPick={onPick} onBackgroundClick={onBackgroundClick} />
       <FlyTo target={flyTarget} />
       <FitSpotsOnce spots={spots} />
-      <MapControls onLocate={onLocate} locating={locating} />
+      <MapControls onLocate={onLocate} locating={locating} showLocate={!trashMode} />
 
       {spots.map((s) => (
         <Marker

@@ -65,4 +65,10 @@ function migrate(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_photos_spot ON photos(spot_id);
   `);
+
+  // 老库升级（V2-2 回收站）：spots 加软删除列
+  const spotCols = db.pragma('table_info(spots)') as Array<{ name: string }>;
+  if (!spotCols.some((c) => c.name === 'deleted_at')) {
+    db.exec('ALTER TABLE spots ADD COLUMN deleted_at TEXT');
+  }
 }

@@ -74,9 +74,10 @@ describe('POST /api/spots/:id/photos', () => {
 
     const first = photos[0];
     expect(first.spotId).toBe(spot.id);
-    expect(first.fileWeb).toMatch(/^\/media\/web\/\d{6}\/\w{8}\.webp$/);
-    expect(first.fileThumb).toMatch(/^\/media\/thumbs\/\d{6}\/\w{8}\.webp$/);
-    expect(first.fileOriginal).toMatch(/^\/media\/originals\/\d{6}\/\w{8}\.jpg$/);
+    // nanoid 字母表含 - 和 _（注意 \w 不够）
+    expect(first.fileWeb).toMatch(/^\/media\/web\/\d{6}\/[A-Za-z0-9_-]{8}\.webp$/);
+    expect(first.fileThumb).toMatch(/^\/media\/thumbs\/\d{6}\/[A-Za-z0-9_-]{8}\.webp$/);
+    expect(first.fileOriginal).toMatch(/^\/media\/originals\/\d{6}\/[A-Za-z0-9_-]{8}\.jpg$/);
     expect(first.width).toBeLessThanOrEqual(2048);
     expect(first.isCover).toBe(true); // 首张自动成封面
 

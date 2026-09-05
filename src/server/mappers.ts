@@ -22,6 +22,7 @@ export interface SpotRow {
   tags: string;
   notes: string;
   cover_photo_id: string | null;
+  deleted_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -60,6 +61,7 @@ export function toSpotDTO(row: SpotListRow): SpotDTO {
     coverPhotoId: row.cover_photo_id,
     coverThumbUrl: row.cover_thumb ? `/media/thumbs/${row.cover_thumb}` : null,
     photoCount: row.photo_count,
+    deletedAt: row.deleted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

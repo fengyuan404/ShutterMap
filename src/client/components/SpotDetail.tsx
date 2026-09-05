@@ -29,20 +29,27 @@ interface SpotDetailProps {
   spot: SpotDTO;
   photos?: PhotoDTO[];
   uploading: boolean;
+  /** 回收站模式：只提供恢复/彻底删除 */
+  trashMode?: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onRestore?: () => void;
+  onPurge?: () => void;
   onClose: () => void;
   onUpload: (files: File[]) => void;
   onViewPhoto: (photo: PhotoDTO) => void;
 }
 
-/** 机位详情面板：字段 + 样张网格（上传/封面在样张浮层内管理） */
+/** 机位详情面板：字段 + 样张网格；回收站模式只提供恢复/彻底删除 */
 export default function SpotDetail({
   spot,
   photos,
   uploading,
+  trashMode,
   onEdit,
   onDelete,
+  onRestore,
+  onPurge,
   onClose,
   onUpload,
   onViewPhoto,
@@ -60,6 +67,11 @@ export default function SpotDetail({
           <h2 className="mt-1 truncate text-lg font-medium text-chalk">
             {spot.name || '未命名机位'}
           </h2>
+          {trashMode && (
+            <p className="mt-1 inline-block rounded border border-red-400/50 bg-red-400/10 px-1.5 py-0.5 text-[10px] text-red-300">
+              已删除 · {spot.deletedAt ? new Date(spot.deletedAt).toLocaleString() : ''}
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -121,26 +133,30 @@ export default function SpotDetail({
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs text-fog">样张（{photos?.length ?? 0}）</span>
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => fileRef.current?.click()}
-              className="rounded-md border border-line px-2.5 py-1 text-xs text-chalk transition-colors hover:border-gold/60 hover:text-gold disabled:opacity-50"
-            >
-              {uploading ? '上传中…' : '+ 上传样张'}
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? []);
-                if (files.length > 0) onUpload(files);
-                e.target.value = '';
-              }}
-            />
+            {!trashMode && (
+              <>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => fileRef.current?.click()}
+                  className="rounded-md border border-line px-2.5 py-1 text-xs text-chalk transition-colors hover:border-gold/60 hover:text-gold disabled:opacity-50"
+                >
+                  {uploading ? '上传中…' : '+ 上传样张'}
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    if (files.length > 0) onUpload(files);
+                    e.target.value = '';
+                  }}
+                />
+              </>
+            )}
           </div>
           {photos && photos.length > 0 ? (
             <div className="grid grid-cols-3 gap-1.5">
@@ -175,38 +191,78 @@ export default function SpotDetail({
       </div>
 
       <footer className="flex items-center gap-2 border-t border-line px-4 py-3">
-        <button
-          type="button"
-          onClick={onEdit}
-          className="flex-1 rounded-md border border-line px-3 py-2 text-sm text-chalk transition-colors hover:border-gold/60 hover:text-gold"
-        >
-          编辑
-        </button>
-        {confirming ? (
-          <div className="flex flex-1 gap-2">
+        {trashMode ? (
+          <>
             <button
               type="button"
-              onClick={onDelete}
+              onClick={onRestore}
               className="flex-1 rounded-md bg-gold px-3 py-2 text-sm font-medium text-ink"
             >
-              确认删除
+              恢复机位
             </button>
+            {confirming ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onPurge}
+                  className="flex-1 rounded-md border border-red-400/60 bg-red-400/10 px-3 py-2 text-sm text-red-300"
+                >
+                  确认清空
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirming(false)}
+                  className="rounded-md px-2 py-2 text-sm text-fog hover:text-chalk"
+                >
+                  取消
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirming(true)}
+                className="flex-1 rounded-md border border-line px-3 py-2 text-sm text-fog transition-colors hover:border-red-400/60 hover:text-red-300"
+              >
+                彻底删除
+              </button>
+            )}
+          </>
+        ) : (
+          <>
             <button
               type="button"
-              onClick={() => setConfirming(false)}
-              className="rounded-md border border-line px-3 py-2 text-sm text-fog hover:text-chalk"
+              onClick={onEdit}
+              className="flex-1 rounded-md border border-line px-3 py-2 text-sm text-chalk transition-colors hover:border-gold/60 hover:text-gold"
             >
-              取消
+              编辑
             </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            className="flex-1 rounded-md px-3 py-2 text-sm text-fog transition-colors hover:text-gold"
-          >
-            删除
-          </button>
+            {confirming ? (
+              <div className="flex flex-1 gap-2">
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  className="flex-1 rounded-md bg-gold px-3 py-2 text-sm font-medium text-ink"
+                >
+                  确认删除
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirming(false)}
+                  className="rounded-md border border-line px-3 py-2 text-sm text-fog hover:text-chalk"
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirming(true)}
+                className="flex-1 rounded-md px-3 py-2 text-sm text-fog transition-colors hover:text-gold"
+              >
+                删除
+              </button>
+            )}
+          </>
         )}
       </footer>
     </div>

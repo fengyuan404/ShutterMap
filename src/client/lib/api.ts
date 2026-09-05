@@ -63,6 +63,8 @@ export const api = {
   updateSpot: (id: string, body: SpotUpdateInput) =>
     request<SpotDTO>(`/api/spots/${id}`, { ...jsonBody(body), method: 'PATCH' }),
   deleteSpot: (id: string) => request<void>(`/api/spots/${id}`, { method: 'DELETE' }),
+  restoreSpot: (id: string) => request<SpotDTO>(`/api/spots/${id}/restore`, { method: 'POST' }),
+  purgeSpot: (id: string) => request<void>(`/api/spots/${id}/purge`, { method: 'POST' }),
 
   /** 上传样张（multipart，服务端完成 EXIF 解析与三档压缩） */
   uploadPhotos: (spotId: string, files: File[]) => {

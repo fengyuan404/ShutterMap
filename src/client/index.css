@@ -172,3 +172,21 @@ body {
 .spot-marker:hover .spot-marker__disc {
   transform: scale(1.08);
 }
+
+/* 回收站机位：暗红圆盘 + 红色取景环 */
+.spot-marker.is-deleted .spot-marker__disc {
+  background: #7f1d1d;
+  border-color: rgba(0, 0, 0, 0.7);
+}
+.spot-marker.is-deleted .spot-marker__disc svg {
+  width: 13px;
+  height: 13px;
+}
+.spot-marker.is-deleted .spot-marker__ring {
+  border-color: #ef4444;
+}
+.spot-marker.is-deleted.is-selected .spot-marker__disc {
+  box-shadow:
+    0 0 0 3px rgba(239, 68, 68, 0.35),
+    0 1px 6px rgba(0, 0, 0, 0.5);
+}

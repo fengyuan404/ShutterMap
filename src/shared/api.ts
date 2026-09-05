@@ -10,6 +10,11 @@ import type { DirectionSector, FilterQuery, PhotoExif } from './types';
 // 机位 Spot
 // ---------------------------------------------------------------------------
 
+/**
+ * DELETE /api/spots/:id 为软删除（打 deleted_at 标记，照片记录与文件原样保留）；
+ * POST /api/spots/:id/restore 恢复；POST /api/spots/:id/purge 彻底删除（清照片与三档文件）。
+ * GET /api/spots?deleted=1 返回回收站集合，默认只返回未删除。
+ */
 export const SpotCreateInput = z.object({
   name: z.string().max(120).default(''),
   lat: z.number().min(-90).max(90),
@@ -42,6 +47,8 @@ export interface SpotDTO {
   /** 封面缩略图完整 URL，无封面为 null */
   coverThumbUrl: string | null;
   photoCount: number;
+  /** 软删除标记；null=未删除（回收站中的机位非 null） */
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -137,6 +144,8 @@ export interface BackupResult {
 export interface SpotListParams extends FilterQuery {
   /** [minLng, minLat, maxLng, maxLat] */
   bbox?: [number, number, number, number];
+  /** true = 返回回收站（已软删除）集合 */
+  deleted?: boolean;
 }
 
 const isSector = (v: string): v is DirectionSector =>
@@ -155,6 +164,7 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   const tags = q.tags?.split(',').filter(Boolean);
   if (tags?.length) p.tags = tags;
   if (q.q) p.q = q.q;
+  if (q.deleted === '1' || q.deleted === 'true') p.deleted = true;
   return p;
 }
 
@@ -166,6 +176,7 @@ export function spotsQueryToString(p: SpotListParams): string {
   if (p.focalTolerance != null) qs.set('tol', String(p.focalTolerance));
   if (p.tags?.length) qs.set('tags', p.tags.join(','));
   if (p.q) qs.set('q', p.q);
+  if (p.deleted) qs.set('deleted', '1');
   return qs.toString();
 }
 

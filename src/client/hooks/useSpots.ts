@@ -7,9 +7,20 @@ export function useSpots() {
   return useQuery({ queryKey: ['spots'], queryFn: () => api.listSpots() });
 }
 
+/** 回收站集合（已软删除机位） */
+export function useTrashSpots(enabled: boolean) {
+  return useQuery({
+    queryKey: ['spots', 'trash'],
+    queryFn: () => api.listSpots({ deleted: true }),
+    enabled,
+  });
+}
+
 export function useSpotMutations() {
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['spots'] });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['spots'] });
+  };
 
   const create = useMutation({
     mutationFn: (input: SpotCreateInput) => api.createSpot(input),
@@ -24,6 +35,14 @@ export function useSpotMutations() {
     mutationFn: (id: string) => api.deleteSpot(id),
     onSuccess: invalidate,
   });
+  const restore = useMutation({
+    mutationFn: (ids: string[]) => Promise.all(ids.map((id) => api.restoreSpot(id))),
+    onSuccess: invalidate,
+  });
+  const purge = useMutation({
+    mutationFn: (ids: string[]) => Promise.all(ids.map((id) => api.purgeSpot(id))),
+    onSuccess: invalidate,
+  });
 
-  return { create, update, remove };
+  return { create, update, remove, restore, purge };
 }

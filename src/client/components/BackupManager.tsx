@@ -30,6 +30,16 @@ export default function BackupManager({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="备份管理" eyebrow="BACKUP" onClose={onClose}>
       <div className="flex flex-col gap-4">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭"
+          className="absolute right-3 top-3 rounded p-1.5 text-fog transition-colors hover:bg-white/5 hover:text-chalk"
+        >
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
         <div className="flex items-center gap-3">
           <button
             type="button"

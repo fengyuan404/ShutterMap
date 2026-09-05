@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-05（MVP 全部完成：M0–M4 ✅；V2-1 网页备份 ✅）
+> 最后更新：2026-09-05（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅，实机走查通过）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -39,7 +39,7 @@
 | M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | ✅ 已完成 |
 | M4 移动端与交付 | 响应式、底部抽屉、PWA、Geolocation、部署 | ✅ 已完成 |
 | V2-1 网页备份 | 立即备份/无变化提示/备份列表，SQLite 在线备份 + 硬链接，保留 20 份 | ✅ 已完成 |
-| V2-2 回收站 | 机位软删除/红色标记/批量恢复与彻底删除 | ⏳ 当前进行中 |
+| V2-2 回收站 | 机位软删除/红色标记/批量恢复与彻底删除 | ✅ 已完成 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
 ### 已完成明细
@@ -74,39 +74,36 @@
   - 路由：`GET /api/backups`（列表，新→旧）、`POST /api/backups`（指纹无变化 → `{changed:false}`）；CLI：`pnpm backup`。
   - 前端：工具栏备份图标 → `BackupManager` Modal（立即备份/无变化提示/成功摘要/历史列表）。
   - `backups/` 已加入 .gitignore；`docs/DEPLOYMENT.md` §5 与 `docs/DEVELOPMENT.md` §6.1/§7.6 已同步。
+- **V2-2 回收站（软删除）**（typecheck ✅ · 测试 49/49 ✅ · 实机走查 ✅）：
+  - 契约先行：`SpotDTO.deletedAt`、`SpotListParams.deleted`、`POST /api/spots/:id/restore` 与 `/purge`；`DELETE /api/spots/:id` 语义改为软删除（DEVELOPMENT.md §6.1 已改写）。
+  - 服务端：spots 加 `deleted_at` 列（PRAGMA 检查 + ALTER 老库升级）；列表按 `deleted` 参数切换（回收站按删除时间倒序）；PATCH/上传仅对未删除机位开放；health 计数只算未删除；purge 沿用原物理删除（清三档文件+级联）。
+  - 前端：工具栏「回收站」开关（激活态红色）→ 数据源切换为回收站集合；已删除机位渲染暗红圆盘 + 叉线 marker（`.spot-marker.is-deleted`）；列表卡片带勾选框，支持全选/批量恢复/批量彻底删除（两步确认）；SpotDetail 回收站模式显示恢复/彻底删除、隐藏编辑与上传；软删除 toast 提示可从回收站找回；详情展开或回收站模式时隐藏主行动按钮。
+  - 注意：生产模式下 PWA Service Worker 会供旧版本，改完前端需连续刷新两次（或注销 SW）才能看到最新产物。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
 
-- photos 上传冒烟测试曾在与后台 dev 进程（tsx watch + vite 同时跑）并发时偶发失败一次（文件断言类），单独/连续两轮全量均稳定通过；若再遇类似情况，先排除磁盘/CPU 争用再查代码。
+- ~~photos 上传冒烟测试偶发失败~~ 已定位修复（V2-2 期间）：nanoid 字母表含 `-`/`_`，测试正则误用 `\w{8}`（约 22% 概率不匹配），并非并发争用；已改为 `[A-Za-z0-9_-]{8}`，三轮全量稳定。**经验：断言 nanoid 时必须用完整字母表。**
 - `tsx watch` 在无 TTY 的沙箱后台 shell 中配合 concurrently 会挂起（真实终端正常）；在本会话验证 dev 时分开起 `tsx watch` 与 `vite` 两个进程即可。
 - IAB 自动化注意点：Playwright `click` 在该内嵌浏览器经常因可操作性检查超时（`fill`/`press` 正常、`cua.click` 坐标点击与页面内 `el.click()` 正常），自动化时优先用后者；后台标签页重新激活时可能整页重载（状态归零），属环境行为非应用缺陷。
 - cmd shell 下 curl 传中文会 GBK 乱码——测试 JSON 接口时用纯 ASCII 数据或写临时文件；cmd 无 `$(...)` 命令替换。
 - Node 25 为非 LTS，better-sqlite3/sharp 依赖预编译绑定（当前 v13.0.3 / v0.33.5 可用）；若日后升级 Node 出问题，优先怀疑原生模块 ABI。
 - react-leaflet 锁 v4（React 18 兼容；v5 需 React 19，升级需连 React 一起升）。
 - pnpm 11 偶发把刚 `pnpm add` 但 lockfile 未及写入的包在校验时回滚（出现过一次 vite-plugin-pwa），重跑 `pnpm add` 即可；确认 `package.json` + `pnpm-lock.yaml` 同时含该包再继续。
+- 沙箱后台 shell 里 taskkill 常被拒绝（Access denied）：父会话遗留的孤儿 node 进程可能占住 3001/5173 端口且沙箱杀不掉——验证时用 `PORT=xxxx pnpm start` 换端口起服务绕开；用户在自己终端 `taskkill /pid <pid> /f` 或重启即可清掉。
 
 ---
 
 ## 4. 下一阶段开发内容（当前任务队列）
 
-> **MVP（M0–M4）已全部交付。** 后续按 DEVELOPMENT.md §2.2 按需排期，或使用反馈驱动微调。
-
-### 当前任务：V2-2 机位回收站（软删除）
-
-- [ ] 契约先行：`SpotDTO` 加 `deletedAt`；`SpotListParams` 加 `deleted?: boolean`（`GET /api/spots?deleted=1` 为回收站集合）；新增 `POST /api/spots/:id/restore` 与 `POST /api/spots/:id/purge`；`DELETE /api/spots/:id` 语义改为软删除（typecheck 倒逼两端）。
-- [ ] db：spots 加 `deleted_at TEXT` 列（PRAGMA table_info 检查后 ALTER TABLE，老库无痛升级）。
-- [ ] 服务端：DELETE 打标记不删文件；restore 置 NULL；purge 才物理删除（清照片记录 + 三档文件，两步确认由前端负责）；照片路由不变（软删机位的照片原样保留）。
-- [ ] 前端：工具栏「回收站」开关（激活态红色）→ 数据源切换；已删除机位红色 marker（SpotMarker deleted 样式）；列表 checkbox 批量恢复/彻底删除（两步确认）；SpotDetail 回收站模式显示恢复/彻底删除、隐藏编辑。
-- [ ] 测试：DELETE 后默认列表不可见、`?deleted=1` 可见、restore 回归、purge 真删且文件清理、purge 404 反例。
-- [ ] 文档：DEVELOPMENT.md §6.1（DELETE 语义行改写 + 新端点）、§5（deleted_at）；AGENTS.md 随提交更新。
+> **MVP + V2-1/2（网页备份、回收站）已全部交付。** 后续按 DEVELOPMENT.md §2.2 按需排期。
 
 ### V2 候选队列（§2.2，按需启动）
 
-- [ ] 太阳方位/黄金时刻：suncalc，选定日期展示日出日落方位线、黄金/蓝调时刻，按"最佳光线时间"排序。
+- [ ] 太阳方位/黄金时刻：suncalc，选定日期展示日出日落方位线、黄金/蓝调时刻，按"最佳光线时间"排序（建议下一个做，与朝向数据咬合最好）。
 - [ ] FOV 锥形可视化：从机位沿朝向画扇形（2·atan(36/2f)），Leaflet SVG 覆盖物。
-- [ ] GeoJSON 备份/迁移：`/api/export?format=geojson` + `/api/import`（契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由未实现）。
-- [ ] 分享单机位：只读分享链接/二维码。
+- [ ] GeoJSON 备份/迁移：`/api/export?format=geojson` + `/api/import`（契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由未实现；与本地备份的分工见 §7.6）。
+- [ ] 分享单机位：只读分享链接/二维码（Tailscale 部署下外部分享价值存疑，先缓）。
 - [ ] 结构化"最佳时机"字段（季节/时段/潮汐）与筛选。
 - [ ] HEIC 服务端转码评估（浏览器 canvas 或 libheif，§7.4）。
 
@@ -160,6 +157,7 @@ D:\ShutterMap\
 - **焦段**（§7.3）：机位存区间 [min,max]，查询按容差展开为区间，**两区间有交集即命中**；快捷档：广角≤35 / 标准24–70 / 长焦≥70 / 超长焦≥200。
 - **图片管线**（§7.4）：三档 `originals/web(≤2048 WebP)/thumbs(≤480 WebP)`，按 `data/media/{档位}/{yyyyMM}/{id}.webp` 组织，库内存相对路径；EXIF 只读拍摄参数，**不读 GPS**。
 - **备份**（§7.6）：手动触发（网页按钮 / `pnpm backup`），SQLite `db.backup()` 在线备份 + media 硬链接（跨卷回退拷贝），保留 20 份滚动清理；指纹无变化不重复备份；应急恢复 = 备份整时点拷回 `data/`。误删机位走回收站（V2-2），不走备份。
+- **回收站**（V2-2）：机位删除 = 软删除（`deleted_at` 标记），照片记录与文件保留；恢复 = 清标记；「彻底删除」（purge）才物理清理。回收站接口：`GET /api/spots?deleted=1` + restore/purge。
 - **地名搜索**（§7.8）：必须走服务端代理（统一 UA、≥1s 限速、LRU 缓存 24h），前端零感知 provider。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。

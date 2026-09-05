@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openDatabase } from './db';
@@ -175,5 +175,82 @@ describe('未知接口', () => {
     expect(res.status).toBe(404);
     const body = (await res.json()) as { error: string };
     expect(typeof body.error).toBe('string');
+  });
+});
+
+describe('回收站（软删除，契约 §6.1 V2-2）', () => {
+  it('DELETE 后默认列表不可见、?deleted=1 可见（含 deletedAt）、restore 回归', async () => {
+    const spot = await createSpot({ name: '回收站测试' });
+    const del = await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    expect(del.status).toBe(204);
+
+    const active = (await (await app.request('/api/spots')).json()) as SpotDTO[];
+    expect(active.find((s) => s.id === spot.id)).toBeUndefined();
+
+    const trash = (await (await app.request('/api/spots?deleted=1')).json()) as SpotDTO[];
+    const trashed = trash.find((s) => s.id === spot.id);
+    expect(trashed).toBeDefined();
+    expect(trashed!.deletedAt).toBeTruthy();
+
+    const res = await app.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    const restored = (await res.json()) as SpotDTO;
+    expect(restored.deletedAt).toBeNull();
+    const active2 = (await (await app.request('/api/spots')).json()) as SpotDTO[];
+    expect(active2.find((s) => s.id === spot.id)).toBeDefined();
+  });
+
+  it('restore 反例：不在回收站 → 404', async () => {
+    const spot = await createSpot({ name: '未删除机位' });
+    const res = await app.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
+    expect(res.status).toBe(404);
+  });
+
+  it('purge：记录与照片文件真删，restore 404；重复 purge → 404', async () => {
+    const spot = await createSpot({ name: '彻底删除测试' });
+    // 直接造一条照片记录 + 文件（purge 应清掉）
+    const mediaDir = path.join(dataDir, 'media');
+    const rel = 'web/test/purge-file.webp';
+    mkdirSync(path.dirname(path.join(mediaDir, rel)), { recursive: true });
+    writeFileSync(path.join(mediaDir, rel), 'x');
+    db.prepare(
+      `INSERT INTO photos (id, spot_id, file_web, file_thumb, exif, created_at)
+       VALUES ('purgeph01', ?, 'test/purge-file.webp', 'test/purge-file.webp', '{}', ?)`,
+    ).run(spot.id, new Date().toISOString());
+
+    await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    const res = await app.request(`/api/spots/${spot.id}/purge`, { method: 'POST' });
+    expect(res.status).toBe(204);
+    expect(existsSync(path.join(mediaDir, rel))).toBe(false);
+
+    const trash = (await (await app.request('/api/spots?deleted=1')).json()) as SpotDTO[];
+    expect(trash.find((s) => s.id === spot.id)).toBeUndefined();
+
+    const restoreAgain = await app.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
+    expect(restoreAgain.status).toBe(404);
+    const purgeAgain = await app.request(`/api/spots/${spot.id}/purge`, { method: 'POST' });
+    expect(purgeAgain.status).toBe(404);
+  });
+
+  it('软删除后：照片列表可读，上传被拒（404）', async () => {
+    const spot = await createSpot({ name: '软删照片联动' });
+    const mediaDir = path.join(dataDir, 'media');
+    const rel = 'web/test/softdel-file.webp';
+    mkdirSync(path.dirname(path.join(mediaDir, rel)), { recursive: true });
+    writeFileSync(path.join(mediaDir, rel), 'x');
+    db.prepare(
+      `INSERT INTO photos (id, spot_id, file_web, file_thumb, exif, created_at)
+       VALUES ('softdel01', ?, 'test/softdel-file.webp', 'test/softdel-file.webp', '{}', ?)`,
+    ).run(spot.id, new Date().toISOString());
+
+    await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    const list = await app.request(`/api/spots/${spot.id}/photos`);
+    expect(list.status).toBe(200);
+    // 上传接口只接受未删除机位：无文件字段也应在机位检查处先 404
+    const up = await app.request(`/api/spots/${spot.id}/photos`, {
+      method: 'POST',
+      body: new FormData(),
+    });
+    expect(up.status).toBe(404);
   });
 });
