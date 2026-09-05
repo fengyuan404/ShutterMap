@@ -4,6 +4,8 @@
  */
 import { spotsQueryToString } from '../../shared/api';
 import type {
+  BackupInfo,
+  BackupResult,
   GeocodeResult,
   HealthResponse,
   PhotoDTO,
@@ -74,6 +76,9 @@ export const api = {
 
   listSpotPhotos: (spotId: string) =>
     request<PhotoDTO[]>(`/api/spots/${spotId}/photos`),
+
+  listBackups: () => request<BackupInfo[]>('/api/backups'),
+  createBackup: () => request<BackupResult>('/api/backups', { method: 'POST' }),
 
   geocode: (q: string, limit = 6) => {
     const qs = new URLSearchParams({ q, limit: String(limit) });

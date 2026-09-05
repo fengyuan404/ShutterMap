@@ -209,6 +209,9 @@ interface FilterQuery {
 | DELETE | `/api/photos/:id` | — | 204（删除记录与三档文件） |
 | GET | `/api/geocode?q=&limit=` | query: 地名关键词 | `GeocodeResult[]` |
 | GET | `/api/geocode/reverse?lat=&lng=` | query: 坐标 | `{ name: string }`（建点表单预填名称建议） |
+| GET | `/api/spots/:id/photos` | — | `PhotoDTO[]`（契约补充：原表只有上传端点，无列表端点则刷新后无法展示样张） |
+| GET | `/api/backups` | — | `BackupInfo[]`（名称/时间/大小/机位数，新→旧） |
+| POST | `/api/backups` | — | `BackupResult`（数据无变化时 `{changed:false}` 不重复备份） |
 | GET | `/media/{originals,web,thumbs}/...` | — | 静态图片 |
 | GET | `/api/export?format=geojson` | — | GeoJSON（照片以 URL 引用） |
 | POST | `/api/import` | body: GeoJSON | `{ imported: number }` |
@@ -305,6 +308,7 @@ export interface GeocodeResult { name: string; lat: number; lng: number; }
 
 - 全链路统一 **WGS-84**：OSM/Esri 底图、地名搜索结果、手机 Geolocation 均为 WGS-84，**无任何偏移转换**。
 - 若日后接入天地图（WGS-84，同样无偏移）零成本；接入高德/百度则必须做 GCJ-02/BD-09 ↔ WGS-84 转换（底图显示转换、存储仍是 WGS-84），已通过图层抽象预留。
+- **天地图 Key 安全提醒**：天地图 Key 不区分浏览器端/服务器端，瓦片与搜索接口一个 Key 通用，泄露即被盗刷配额。约定：① Key 一律经环境变量注入（如 `SHUTTERMAP_TIANDITU_KEY`），不硬编码、不提交进 git；② Key 只放服务端持有——瓦片 URL 模板由服务端接口下发、地名搜索继续走 §7.8 的服务端代理，前端零感知；③ 瓦片若由浏览器直连，Key 必然出现在前端网络请求中，若要求完全不出现在前端，需改为瓦片服务端代理转发（代价是延迟与服务器流量）；④ 其瓦片条款禁止持久缓存/批量下载，Workbox 运行时缓存需对该图层单独关闭或调小。
 
 ### 7.2 朝向的存储与筛选
 
@@ -345,8 +349,11 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 
 ### 7.6 备份与迁移
 
-- 全量备份 = 拷贝 `data/` 目录（SQLite 单文件 + 图片目录），可加 cron/任务计划定期 zip。
-- GeoJSON 导出用于跨工具迁移/查看（照片以绝对 URL 引用，不内联）。
+- **手动备份**（网页「立即备份」或 `pnpm backup`）→ `backups/shuttermap-<时间戳>/`：SQLite `db.backup()` 在线备份（服务运行中执行安全）+ `media/` 硬链接镜像（图片内容不可变，多份备份共享磁盘块；跨卷回退完整拷贝）。默认保留 20 份滚动清理（`BACKUP_KEEP` 可调）。
+- 备份写入 `meta.json` 数据指纹（spots MAX(updated_at) + photos MAX(created_at)）：再次点备份时无变化则跳过，不产生冗余份。
+- **应急恢复** = 停服后把某份备份的 `shuttermap.db` 与 `media/` 拷回 `data/`（整时点回滚，会丢备份之后的新增）。
+- **误删单个机位**走「回收站」（软删除恢复），不依赖备份——滚动清理会淘汰旧份。
+- GeoJSON 导出/迁移仍在 V2 队列（§2.2），未实现。
 
 ### 7.7 安全
 

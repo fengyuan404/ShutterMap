@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-02（**MVP 全部完成：M0–M4 ✅**）
+> 最后更新：2026-09-05（MVP 全部完成：M0–M4 ✅；V2-1 网页备份 ✅）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -38,6 +38,8 @@
 | M2 样张与 EXIF | 多图上传、EXIF 参数读取、sharp 三档压缩、封面管理 | ✅ 已完成 |
 | M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | ✅ 已完成 |
 | M4 移动端与交付 | 响应式、底部抽屉、PWA、Geolocation、部署 | ✅ 已完成 |
+| V2-1 网页备份 | 立即备份/无变化提示/备份列表，SQLite 在线备份 + 硬链接，保留 20 份 | ✅ 已完成 |
+| V2-2 回收站 | 机位软删除/红色标记/批量恢复与彻底删除 | ⏳ 当前进行中 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
 ### 已完成明细
@@ -67,6 +69,11 @@
   - Geolocation 一键建点：地图左下控件栈（定位/放大/缩小），定位成功 → flyTo + 直接进表单预填坐标；拒绝/失败给兜底文案。
   - PWA：vite-plugin-pwa 1.3（app shell precache 13 项；瓦片 CacheFirst 300 条/14 天；`/media/` CacheFirst 300 条/30 天 + 超配额清理；GET /api StaleWhileRevalidate）；manifest + `scripts/gen-icons.mjs`（sharp 生成 192/512/maskable 图标）。
   - 交付物：`README.md`、`docs/DEPLOYMENT.md`（Windows 任务计划/nssm、Tailscale 含 `tailscale serve` HTTPS、Docker 多阶段构建含 ARM 编译说明、备份与安全清单）、`Dockerfile`、`docker-compose.yml`。
+- **V2-1 网页备份**（typecheck ✅ · 测试 45/45 ✅ · CLI 实测 ✅）：
+  - `services/backup.ts`：`runBackup`（SQLite `db.backup()` 在线备份 + media 硬链接镜像 `mirrorHardlink`，跨卷/失败回退 `copyFile`）+ `meta.json` 数据指纹（spots MAX(updated_at) + photos MAX(created_at)）+ 滚动清理默认 20 份（`BACKUP_KEEP`）；备份根目录 `resolveBackupRoot`（默认 `<data>/../backups`，`SHUTTERMAP_BACKUP_DIR` 可覆盖）。
+  - 路由：`GET /api/backups`（列表，新→旧）、`POST /api/backups`（指纹无变化 → `{changed:false}`）；CLI：`pnpm backup`。
+  - 前端：工具栏备份图标 → `BackupManager` Modal（立即备份/无变化提示/成功摘要/历史列表）。
+  - `backups/` 已加入 .gitignore；`docs/DEPLOYMENT.md` §5 与 `docs/DEVELOPMENT.md` §6.1/§7.6 已同步。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -85,11 +92,20 @@
 
 > **MVP（M0–M4）已全部交付。** 后续按 DEVELOPMENT.md §2.2 按需排期，或使用反馈驱动微调。
 
+### 当前任务：V2-2 机位回收站（软删除）
+
+- [ ] 契约先行：`SpotDTO` 加 `deletedAt`；`SpotListParams` 加 `deleted?: boolean`（`GET /api/spots?deleted=1` 为回收站集合）；新增 `POST /api/spots/:id/restore` 与 `POST /api/spots/:id/purge`；`DELETE /api/spots/:id` 语义改为软删除（typecheck 倒逼两端）。
+- [ ] db：spots 加 `deleted_at TEXT` 列（PRAGMA table_info 检查后 ALTER TABLE，老库无痛升级）。
+- [ ] 服务端：DELETE 打标记不删文件；restore 置 NULL；purge 才物理删除（清照片记录 + 三档文件，两步确认由前端负责）；照片路由不变（软删机位的照片原样保留）。
+- [ ] 前端：工具栏「回收站」开关（激活态红色）→ 数据源切换；已删除机位红色 marker（SpotMarker deleted 样式）；列表 checkbox 批量恢复/彻底删除（两步确认）；SpotDetail 回收站模式显示恢复/彻底删除、隐藏编辑。
+- [ ] 测试：DELETE 后默认列表不可见、`?deleted=1` 可见、restore 回归、purge 真删且文件清理、purge 404 反例。
+- [ ] 文档：DEVELOPMENT.md §6.1（DELETE 语义行改写 + 新端点）、§5（deleted_at）；AGENTS.md 随提交更新。
+
 ### V2 候选队列（§2.2，按需启动）
 
 - [ ] 太阳方位/黄金时刻：suncalc，选定日期展示日出日落方位线、黄金/蓝调时刻，按"最佳光线时间"排序。
 - [ ] FOV 锥形可视化：从机位沿朝向画扇形（2·atan(36/2f)），Leaflet SVG 覆盖物。
-- [ ] 备份/迁移：`/api/export?format=geojson` + `/api/import`（契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由未实现）；`data/` 定期 zip 脚本。
+- [ ] GeoJSON 备份/迁移：`/api/export?format=geojson` + `/api/import`（契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由未实现）。
 - [ ] 分享单机位：只读分享链接/二维码。
 - [ ] 结构化"最佳时机"字段（季节/时段/潮汐）与筛选。
 - [ ] HEIC 服务端转码评估（浏览器 canvas 或 libheif，§7.4）。
@@ -143,6 +159,7 @@ D:\ShutterMap\
 - **朝向**（§7.2）：存 0–359 整数，八方位各 45° 扇区，筛选用环形区间（见 `shared/filter.ts` 的 `angleDiff/inSector`）。
 - **焦段**（§7.3）：机位存区间 [min,max]，查询按容差展开为区间，**两区间有交集即命中**；快捷档：广角≤35 / 标准24–70 / 长焦≥70 / 超长焦≥200。
 - **图片管线**（§7.4）：三档 `originals/web(≤2048 WebP)/thumbs(≤480 WebP)`，按 `data/media/{档位}/{yyyyMM}/{id}.webp` 组织，库内存相对路径；EXIF 只读拍摄参数，**不读 GPS**。
+- **备份**（§7.6）：手动触发（网页按钮 / `pnpm backup`），SQLite `db.backup()` 在线备份 + media 硬链接（跨卷回退拷贝），保留 20 份滚动清理；指纹无变化不重复备份；应急恢复 = 备份整时点拷回 `data/`。误删机位走回收站（V2-2），不走备份。
 - **地名搜索**（§7.8）：必须走服务端代理（统一 UA、≥1s 限速、LRU 缓存 24h），前端零感知 provider。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。

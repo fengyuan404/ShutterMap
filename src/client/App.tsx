@@ -7,6 +7,7 @@ import SpotDetail from './components/SpotDetail';
 import PhotoViewer from './components/PhotoViewer';
 import FilterBar from './components/FilterBar';
 import SpotCard from './components/SpotCard';
+import BackupManager from './components/BackupManager';
 import { spotMatchesQuery } from '../shared/filter';
 import { useSpotMutations, useSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
@@ -35,6 +36,7 @@ export default function App() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
 
   const spots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
   const allTags = useMemo(
@@ -214,6 +216,18 @@ export default function App() {
         <div className="pointer-events-auto flex shrink-0 items-start gap-2">
           <button
             type="button"
+            onClick={() => setBackupOpen(true)}
+            aria-label="备份管理"
+            title="备份管理"
+            className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-line bg-panel/85 text-fog backdrop-blur transition-colors hover:text-chalk"
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 3v12m0 0l-4-4m4 4l4-4" />
+              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+            </svg>
+          </button>
+          <button
+            type="button"
             onClick={() => setFilterOpen(!filterOpen)}
             className={`relative flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs backdrop-blur transition-colors ${
               hasFilter
@@ -382,6 +396,9 @@ export default function App() {
           onSubmit={(input) => void saveSpot(input)}
         />
       )}
+
+      {/* 备份管理 */}
+      {backupOpen && <BackupManager onClose={() => setBackupOpen(false)} />}
 
       {/* 操作反馈 */}
       {flash && (

@@ -103,6 +103,33 @@ export interface ImportResult {
 }
 
 // ---------------------------------------------------------------------------
+// 备份（§6.1 补登记：GET/POST /api/backups）
+// 备份产物：<backupRoot>/shuttermap-YYYYMMDD-HHmmss/（SQLite 在线备份 + media 硬链接）
+// ---------------------------------------------------------------------------
+
+/** 一份备份的摘要信息 */
+export interface BackupInfo {
+  /** 目录名，如 shuttermap-20260905-153000 */
+  name: string;
+  /** 备份完成时间 ISO 8601 */
+  createdAt: string;
+  /** 备份目录内文件大小合计（逻辑大小；图片为硬链接，多份备份间共享磁盘块，实际增量占用很小） */
+  sizeBytes: number;
+  /** 备份时的机位数量 */
+  spotCount: number;
+}
+
+/** POST /api/backups 的结果 */
+export interface BackupResult {
+  /** false = 自上次备份以来数据无变化，未执行备份 */
+  changed: boolean;
+  name?: string;
+  createdAt?: string;
+  sizeBytes?: number;
+  spotCount?: number;
+}
+
+// ---------------------------------------------------------------------------
 // GET /api/spots 查询参数（§6.1：bbox,dirSectors,focal,tol,tags,q）
 // 编码/解析两端共用，保证语义一致；服务端保留筛选能力（§4）
 // ---------------------------------------------------------------------------

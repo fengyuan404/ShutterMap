@@ -55,10 +55,15 @@ docker compose up -d --build
 - 数据持久化：`./data:/app/data`（整目录拷贝即全量备份，§7.6）。
 - 升级：`git pull && docker compose up -d --build`。
 
-## 5. 备份
+## 5. 备份与恢复
 
-- 全量备份 = 拷贝整个 `data/`（SQLite 单文件 + 图片目录）；建议任务计划/cron 每日 zip 一份到另一块盘。
-- 服务运行中备份 SQLite 请优先用 `sqlite3 data/shuttermap.db ".backup backup.db"` 或停服后拷贝（WAL 模式）。
+- **网页备份**：右上角备份图标 → 「立即备份」。自上次备份以来无数据变化时会提示，不重复备份。
+- **命令备份**：项目根目录 `pnpm backup`，效果相同（适合挂定时任务，见下）。
+- **产物**：`backups/shuttermap-<时间戳>/` = `shuttermap.db`（SQLite 在线备份，服务运行中执行也安全）+ `media/` 图片（NTFS 硬链接，与 `data/` 共享磁盘块，不占双倍空间）。默认保留最近 20 份（环境变量 `BACKUP_KEEP` 可调），超出自动清理最旧。
+- **跨盘备份**：设 `SHUTTERMAP_BACKUP_DIR` 指到另一块盘时，图片自动回退为完整拷贝（不再共享块），建议把 `BACKUP_KEEP` 调小（如 5）。
+- **恢复**：停止服务 → 用备份目录里的 `shuttermap.db` 覆盖 `data/shuttermap.db`、`media/` 覆盖 `data/media/` → 启动。注意这是整时点回滚，会丢掉备份之后的新增数据。
+- **定时（可选）**：Windows 任务计划每天执行 `pnpm backup`（起始于项目目录）；NAS 用 cron 同理。
+- 误删单个机位请用「回收站」恢复，不要依赖备份（滚动清理会淘汰旧备份）。
 
 ## 6. 安全清单
 
