@@ -22,10 +22,10 @@ export default function SpotCard({ spot, selected, onClick, checkable, checked, 
       <button
         type="button"
         onClick={onClick}
-        className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left transition-colors ${
+        className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left backdrop-blur-sm transition-colors ${
           selected
-            ? 'border-gold/60 bg-gold/10'
-            : 'border-line bg-panel/80 hover:border-fog/30 hover:bg-white/[0.04]'
+            ? 'border-gold/70 bg-panel ring-1 ring-gold/30'
+            : 'border-line bg-panel/85 hover:border-fog/40 hover:bg-panel'
         }`}
       >
         {checkable && (

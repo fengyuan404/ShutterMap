@@ -78,7 +78,8 @@
   - 契约先行：`SpotDTO.deletedAt`、`SpotListParams.deleted`、`POST /api/spots/:id/restore` 与 `/purge`；`DELETE /api/spots/:id` 语义改为软删除（DEVELOPMENT.md §6.1 已改写）。
   - 服务端：spots 加 `deleted_at` 列（PRAGMA 检查 + ALTER 老库升级）；列表按 `deleted` 参数切换（回收站按删除时间倒序）；PATCH/上传仅对未删除机位开放；health 计数只算未删除；purge 沿用原物理删除（清三档文件+级联）。
   - 前端：工具栏「回收站」开关（激活态红色）→ 数据源切换为回收站集合；已删除机位渲染暗红圆盘 + 叉线 marker（`.spot-marker.is-deleted`）；列表卡片带勾选框，支持全选/批量恢复/批量彻底删除（两步确认）；SpotDetail 回收站模式显示恢复/彻底删除、隐藏编辑与上传；软删除 toast 提示可从回收站找回；详情展开或回收站模式时隐藏主行动按钮。
-  - 注意：生产模式下 PWA Service Worker 会供旧版本，改完前端需连续刷新两次（或注销 SW）才能看到最新产物。
+  - **样式修正**（用户反馈）：SpotCard 悬停态原 `hover:bg-white/[0.04]` 会整个替换背景导致卡片在地图上透明——改为 `hover:bg-panel` 实色 + `backdrop-blur-sm`；选中态改 `bg-panel ring-1 ring-gold/30`；回收站操作条 `bg-red-400/5` → `bg-panel/90` + blur。教训：**悬浮在地图上的元素不要用低透明度背景，hover 态也不得低于默认态的可读性**。
+  - 注意：生产模式下 PWA Service Worker 会供旧版本，改完前端需连续刷新两次（或注销 SW）才能看到最新产物；SW 的 autoUpdate 检测到新构建还会强制刷新页面（组件状态会归零）。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
