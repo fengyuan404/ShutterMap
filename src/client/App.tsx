@@ -50,10 +50,17 @@ export default function App() {
   const [trashMode, setTrashMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [confirmPurge, setConfirmPurge] = useState(false);
+  /** 回收站模式地图显示开关：false=双显（金+红），true=仅显示已删除 */
+  const [trashOnly, setTrashOnly] = useState(false);
+  /** 刚恢复的机位：地图高亮 + 撤销入口 */
+  const [recentlyRestoredIds, setRecentlyRestoredIds] = useState<Set<string>>(new Set());
+  const [undoIds, setUndoIds] = useState<string[] | null>(null);
 
   const trashQuery = useTrashSpots(trashMode);
   const activeSpots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
-  const spots = trashMode ? trashQuery.data ?? [] : activeSpots;
+  const trashSpots = useMemo(() => trashQuery.data ?? [], [trashQuery.data]);
+  /** 列表/操作条数据源：回收站模式的列表只操作回收站条目 */
+  const spots = trashMode ? trashSpots : activeSpots;
   const allTags = useMemo(
     () => [...new Set(activeSpots.flatMap((s) => s.tags))].sort(),
     [activeSpots],
@@ -75,7 +82,16 @@ export default function App() {
     () => (hasFilter ? spots.filter((s) => spotMatchesQuery(s, filter)) : spots),
     [spots, filter, hasFilter],
   );
-  const selected = filtered.find((s) => s.id === selectedId) ?? null;
+  /** 地图数据源：回收站模式默认双显（金色=在库，红色=已删除），可切"仅显示已删除" */
+  const mapSpots = useMemo(
+    () => (trashMode && !trashOnly ? [...activeSpots, ...trashSpots] : spots),
+    [trashMode, trashOnly, activeSpots, trashSpots, spots],
+  );
+  const filteredMap = useMemo(
+    () => (hasFilter ? mapSpots.filter((s) => spotMatchesQuery(s, filter)) : mapSpots),
+    [mapSpots, filter, hasFilter],
+  );
+  const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
 
   const photosQuery = useSpotPhotos(selected?.id ?? null);
   const photoMuts = usePhotoMutations(selected?.id ?? null);
@@ -91,6 +107,20 @@ export default function App() {
     const t = setTimeout(() => setFlash(null), 4000);
     return () => clearTimeout(t);
   }, [flash]);
+
+  // 刚恢复机位的高亮：15 秒后自动消退
+  useEffect(() => {
+    if (recentlyRestoredIds.size === 0) return;
+    const t = setTimeout(() => setRecentlyRestoredIds(new Set()), 15_000);
+    return () => clearTimeout(t);
+  }, [recentlyRestoredIds]);
+
+  // 撤销入口：10 秒后自动消失（之后仍可单独软删除找回）
+  useEffect(() => {
+    if (!undoIds) return;
+    const t = setTimeout(() => setUndoIds(null), 10_000);
+    return () => clearTimeout(t);
+  }, [undoIds]);
 
   const flashError = (err: unknown) =>
     setFlash(err instanceof Error ? err.message : '操作失败，请重试');
@@ -198,8 +228,24 @@ export default function App() {
     try {
       await restore.mutateAsync(ids);
       clearTrashSelection();
-      if (selectedId && ids.includes(selectedId)) setSelectedId(null);
-      setFlash(`已恢复 ${ids.length} 个机位`);
+      // 仅显已删除模式下，恢复后机位不在地图集合里，收起详情；双显模式下保留选中（当场变金）
+      if (trashOnly && selectedId && ids.includes(selectedId)) setSelectedId(null);
+      setRecentlyRestoredIds(new Set(ids));
+      setUndoIds(ids);
+    } catch (err) {
+      flashError(err);
+    }
+  };
+
+  /** 撤销恢复 = 再次软删除，原路回回收站（不碰任何文件，零风险） */
+  const undoRestore = async () => {
+    if (!undoIds) return;
+    const ids = undoIds;
+    setUndoIds(null);
+    try {
+      await Promise.all(ids.map((id) => remove.mutateAsync(id)));
+      setRecentlyRestoredIds(new Set());
+      setFlash(`已撤销恢复，${ids.length} 个机位回到回收站`);
     } catch (err) {
       flashError(err);
     }
@@ -222,6 +268,8 @@ export default function App() {
     setViewingPhotoId(null);
     setMoving(null);
     setFormDraft(null);
+    setRecentlyRestoredIds(new Set());
+    setUndoIds(null);
     clearTrashSelection();
   };
 
@@ -263,6 +311,16 @@ export default function App() {
                 className="ml-2 text-gold hover:underline"
               >
                 筛选
+              </button>
+            )}
+            {trashMode && (
+              <button
+                type="button"
+                onClick={() => setTrashOnly((v) => !v)}
+                title="切换地图上是否同时显示未删除的机位"
+                className={`ml-2 ${trashOnly ? 'text-gold hover:underline' : 'text-fog hover:text-chalk'}`}
+              >
+                {trashOnly ? '显示全部机位' : '仅显示已删除'}
               </button>
             )}
           </p>
@@ -354,7 +412,7 @@ export default function App() {
   return (
     <div className="relative h-full w-full overflow-hidden">
       <MapView
-        spots={filtered}
+        spots={filteredMap}
         selectedId={selectedId}
         placing={placing}
         movingId={moving?.spot.id ?? null}
@@ -363,6 +421,7 @@ export default function App() {
         flyTarget={flyTarget}
         locating={locating}
         trashMode={trashMode}
+        restoredIds={recentlyRestoredIds}
         onSelect={(s) => setSelectedId(s.id)}
         onPick={(lat, lng) => {
           if (moving) {
@@ -466,7 +525,6 @@ export default function App() {
             spot={selected}
             photos={photos}
             uploading={photoMuts.upload.isPending}
-            trashMode={trashMode}
             onClose={() => setSelectedId(null)}
             onEdit={() => {
               setFormDraft(null);
@@ -630,6 +688,27 @@ export default function App() {
 
       {/* 备份管理 */}
       {backupOpen && <BackupManager onClose={() => setBackupOpen(false)} />}
+
+      {/* 恢复撤销（仅回收站操作产生，底部中央无冲突） */}
+      {undoIds && (
+        <div className="fixed bottom-5 left-1/2 z-[1150] flex -translate-x-1/2 items-center gap-3 rounded-full border border-gold/50 bg-panel/95 py-2 pl-5 pr-2 shadow-xl shadow-black/40 backdrop-blur">
+          <span className="text-sm text-chalk">已恢复 {undoIds.length} 个机位</span>
+          <button
+            type="button"
+            onClick={() => void undoRestore()}
+            className="rounded-full bg-gold px-3.5 py-1.5 text-xs font-medium text-ink"
+          >
+            撤销
+          </button>
+          <button
+            type="button"
+            onClick={() => setUndoIds(null)}
+            className="rounded-full border border-line px-3 py-1.5 text-xs text-fog transition-colors hover:text-chalk"
+          >
+            关闭
+          </button>
+        </div>
+      )}
 
       {/* 操作反馈 */}
       {flash && (

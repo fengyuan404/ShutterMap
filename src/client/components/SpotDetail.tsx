@@ -29,8 +29,6 @@ interface SpotDetailProps {
   spot: SpotDTO;
   photos?: PhotoDTO[];
   uploading: boolean;
-  /** 回收站模式：只提供恢复/彻底删除 */
-  trashMode?: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onRestore?: () => void;
@@ -40,12 +38,15 @@ interface SpotDetailProps {
   onViewPhoto: (photo: PhotoDTO) => void;
 }
 
-/** 机位详情面板：字段 + 样张网格；回收站模式只提供恢复/彻底删除 */
+/**
+ * 机位详情面板：字段 + 样张网格。
+ * 已删除机位（回收站）只提供恢复/彻底删除；未删除机位提供编辑/删除。
+ * 按机位自身 deletedAt 分派而非"回收站模式"——回收站模式下也会点到未删除机位。
+ */
 export default function SpotDetail({
   spot,
   photos,
   uploading,
-  trashMode,
   onEdit,
   onDelete,
   onRestore,
@@ -57,6 +58,7 @@ export default function SpotDetail({
   const [confirming, setConfirming] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
+  const deleted = spot.deletedAt != null;
 
   return (
     <div className="viewfinder flex h-full max-h-[inherit] flex-col overflow-hidden rounded-xl border border-line bg-panel/90 shadow-2xl shadow-black/50 backdrop-blur">
@@ -67,7 +69,7 @@ export default function SpotDetail({
           <h2 className="mt-1 truncate text-lg font-medium text-chalk">
             {spot.name || '未命名机位'}
           </h2>
-          {trashMode && (
+          {deleted && (
             <p className="mt-1 inline-block rounded border border-red-400/50 bg-red-400/10 px-1.5 py-0.5 text-[10px] text-red-300">
               已删除 · {spot.deletedAt ? new Date(spot.deletedAt).toLocaleString() : ''}
             </p>
@@ -133,7 +135,7 @@ export default function SpotDetail({
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs text-fog">样张（{photos?.length ?? 0}）</span>
-            {!trashMode && (
+            {!deleted && (
               <>
                 <button
                   type="button"
@@ -191,7 +193,7 @@ export default function SpotDetail({
       </div>
 
       <footer className="flex items-center gap-2 border-t border-line px-4 py-3">
-        {trashMode ? (
+        {deleted ? (
           <>
             <button
               type="button"

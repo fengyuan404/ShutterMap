@@ -24,6 +24,8 @@ interface MapViewProps {
   flyTarget: FlyTarget | null;
   locating: boolean;
   trashMode: boolean;
+  /** 刚恢复的机位 id：地图上以绿色虚线光环短暂高亮 */
+  restoredIds: Set<string>;
   onSelect: (spot: SpotDTO) => void;
   onPick: (lat: number, lng: number) => void;
   onBackgroundClick: () => void;
@@ -33,8 +35,11 @@ interface MapViewProps {
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
 
-/** 机位标记：金色圆盘 + 朝向箭头；回收站机位为暗红圆盘 + 叉线；选中态加取景环 */
-function spotIcon(spot: SpotDTO, selected: boolean): L.DivIcon {
+/**
+ * 机位标记：金色圆盘 + 朝向箭头；回收站机位为暗红圆盘 + 叉线；
+ * 刚恢复的机位加绿色虚线光环；选中态加取景环
+ */
+function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIcon {
   const deleted = spot.deletedAt != null;
   const inner = deleted
     ? `<svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8" stroke="#fecaca" stroke-width="2.4" stroke-linecap="round"/></svg>`
@@ -42,7 +47,7 @@ function spotIcon(spot: SpotDTO, selected: boolean): L.DivIcon {
       ? `<svg viewBox="0 0 24 24" style="transform:rotate(${spot.directionDeg}deg)"><path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="#0c0a09"/></svg>`
       : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
   return L.divIcon({
-    className: `spot-marker${deleted ? ' is-deleted' : ''}${selected ? ' is-selected' : ''}`,
+    className: `spot-marker${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,
     html: `<span class="spot-marker__disc">${inner}</span><span class="spot-marker__ring"></span>`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
@@ -150,6 +155,7 @@ export default function MapView({
   flyTarget,
   locating,
   trashMode,
+  restoredIds,
   onSelect,
   onPick,
   onBackgroundClick,
@@ -199,7 +205,7 @@ export default function MapView({
           <Marker
             key={s.id}
             position={pos}
-            icon={spotIcon(s, s.id === selectedId)}
+            icon={spotIcon(s, s.id === selectedId, restoredIds.has(s.id))}
             draggable={s.id === movingId}
             eventHandlers={{
               click: () => onSelect(s),

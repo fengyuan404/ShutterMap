@@ -192,3 +192,22 @@ body {
     0 0 0 3px rgba(239, 68, 68, 0.35),
     0 1px 6px rgba(0, 0, 0, 0.5);
 }
+
+/* 刚恢复的机位：金色圆盘 + 绿色虚线光环脉冲，15 秒后消退 */
+.spot-marker.is-restored .spot-marker__ring {
+  opacity: 1;
+  border-color: #34d399;
+  border-style: dashed;
+  animation: spot-restore-pulse 1.5s ease-in-out infinite;
+}
+@keyframes spot-restore-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.5;
+  }
+}
