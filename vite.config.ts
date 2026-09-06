@@ -10,7 +10,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 更新策略：检测到新版本时不自动刷新页面（避免操作中状态归零），
+      // 由 UpdatePrompt 组件提示用户确认刷新（virtual:pwa-register/react）
+      registerType: 'prompt',
       includeAssets: ['favicon.svg'],
       manifest: {
         name: 'ShutterMap · 摄影机位工作台',
@@ -55,12 +57,16 @@ export default defineConfig({
             },
           },
           {
-            // 数据接口：StaleWhileRevalidate（离线可看旧数据）
+            // 数据接口：NetworkFirst（网络优先）。
+            // 不能用 StaleWhileRevalidate——旧数据先返回会吞掉变更后的 refetch，
+            // 导致增删改之后页面必须手动刷新才能看到新数据（在线时永远直达服务器，
+            // 离线/超时才回退缓存，保住野外弱网可看）
             urlPattern: /\/api\/.*/i,
-            handler: 'StaleWhileRevalidate',
+            handler: 'NetworkFirst',
             options: {
               cacheName: 'api',
-              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 5 },
+              networkTimeoutSeconds: 3,
+              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 },
               cacheableResponse: { statuses: [200] },
             },
           },

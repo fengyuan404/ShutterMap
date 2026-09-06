@@ -44,6 +44,9 @@ importers:
       tsx:
         specifier: ^4.19.3
         version: 4.23.13
+      workbox-window:
+        specifier: ^7.4.1
+        version: 7.4.1
       zod:
         specifier: ^3.24.2
         version: 3.25.76

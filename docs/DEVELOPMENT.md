@@ -349,7 +349,8 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 ### 7.5 PWA 与缓存
 
 - `vite-plugin-pwa`：app shell（HTML/JS/CSS）precache；OSM/Esri 瓦片与 `/media/` 图片用 Workbox `CacheFirst` 运行时缓存（设容量上限，如 300 条/50MB，LRU 淘汰）——常用区域的地图和看过的样张在野外弱网下也能打开。
-- 数据接口用 `StaleWhileRevalidate`；离线新建机位（V3）可做 IndexedDB 队列，暂不做。
+- **数据接口用 `NetworkFirst`（网络优先，超时 3s 回退缓存）**：增删改后的 invalidate-refetch 必须拿到最新数据，禁止 `StaleWhileRevalidate`（旧数据先返回会吞掉 refetch，表现为操作后必须手动刷新才生效——2026-09 踩坑记录）；离线时读缓存可看；离线新建机位（V3）可做 IndexedDB 队列，暂不做。
+- SW 更新策略 `registerType: 'prompt'`：检测到新版本不自动重载页面，由页面内提示条（UpdatePrompt 组件）请用户确认刷新，避免操作中组件状态归零。
 
 ### 7.6 备份与迁移
 

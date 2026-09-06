@@ -8,6 +8,7 @@ import PhotoViewer from './components/PhotoViewer';
 import FilterBar from './components/FilterBar';
 import SpotCard from './components/SpotCard';
 import BackupManager from './components/BackupManager';
+import UpdatePrompt from './components/UpdatePrompt';
 import { spotMatchesQuery } from '../shared/filter';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
@@ -636,6 +637,9 @@ export default function App() {
           {flash}
         </div>
       )}
+
+      {/* PWA 新版本提示（用户确认刷新，不再强制重载） */}
+      <UpdatePrompt />
     </div>
   );
 }
