@@ -67,16 +67,17 @@ export function createGeocoder(fetchImpl: FetchLike = fetch): Geocoder {
       features?: Array<{ properties?: Record<string, string> }>;
     };
     return (data.features ?? [])
-      .map((f) => {
+      .map((f): GeocodeResult | null => {
         const p = f.properties ?? {};
         const name = p.name ?? [p.street, p.housenumber].filter(Boolean).join(' ');
-        const parts = [p.city ?? p.county ?? p.district, p.state, p.country]
-          .filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i);
-        const label = [name, ...parts].filter(Boolean).join(' · ');
+        // 行政区拆到 region 字段（前端单独展示），name 保持纯名称
+        const region = [p.city ?? p.county ?? p.district, p.state, p.country]
+          .filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i)
+          .join(' · ');
         const coords = (f as unknown as { geometry?: { coordinates?: [number, number] } }).geometry
           ?.coordinates;
-        if (!label || !coords) return null;
-        return { name: label, lng: coords[0], lat: coords[1] } satisfies GeocodeResult;
+        if (!name || !coords) return null;
+        return { name, region: region || undefined, lng: coords[0], lat: coords[1] };
       })
       .filter((v): v is GeocodeResult => v !== null);
   }
@@ -92,11 +93,14 @@ export function createGeocoder(fetchImpl: FetchLike = fetch): Geocoder {
     if (!res.ok) throw new Error(`nominatim ${res.status}`);
     const data = (await res.json()) as Array<{ display_name?: string; lat?: string; lon?: string }>;
     return data
-      .map((r) => {
+      .map((r): GeocodeResult | null => {
         if (!r.display_name || r.lat == null || r.lon == null) return null;
-        // display_name 通常很长，取前三段做展示
-        const name = r.display_name.split(', ').slice(0, 3).join(' · ');
-        return { name, lat: Number(r.lat), lng: Number(r.lon) } satisfies GeocodeResult;
+        // 第 1 段为名称，其后是行政区链（展示取 3 段，避免过长）
+        const segments = r.display_name.split(', ').map((s) => s.trim());
+        const name = segments[0] ?? '';
+        const region = segments.slice(1, 4).filter(Boolean).join(' · ');
+        if (!name) return null;
+        return { name, region: region || undefined, lat: Number(r.lat), lng: Number(r.lon) };
       })
       .filter((v): v is GeocodeResult => v !== null);
   }

@@ -60,6 +60,8 @@ export default function App() {
   const [undoIds, setUndoIds] = useState<string[] | null>(null);
   /** 低缩放级别聚合邻近机位（§7.9），默认开启 */
   const [clusterOn, setClusterOn] = useState(true);
+  /** 搜索落点图钉：选中候选后飞行定位的目标标记，10 秒自动消失 */
+  const [searchPin, setSearchPin] = useState<{ lat: number; lng: number } | null>(null);
 
   const trashQuery = useTrashSpots(trashMode);
   const { data: appConfig } = useAppConfig();
@@ -150,6 +152,13 @@ export default function App() {
     const t = setTimeout(() => setUndoIds(null), 10_000);
     return () => clearTimeout(t);
   }, [undoIds]);
+
+  // 搜索落点图钉：10 秒后自动消失（再次选中候选会替换坐标并重置计时）
+  useEffect(() => {
+    if (!searchPin) return;
+    const t = setTimeout(() => setSearchPin(null), 10_000);
+    return () => clearTimeout(t);
+  }, [searchPin]);
 
   const flashError = (err: unknown) =>
     setFlash(err instanceof Error ? err.message : '操作失败，请重试');
@@ -463,13 +472,17 @@ export default function App() {
         onBoundsChange={(b) => {
           mapBoundsRef.current = b;
         }}
+        searchPin={searchPin}
       />
 
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-[1000] flex items-start justify-between gap-3 p-3 md:p-4">
         <div className="flex max-h-[calc(100vh-8rem)] w-full max-w-[340px] flex-col gap-2">
           <PlaceSearch
-            onPick={(r: GeocodeResult) => flyTo(r.lat, r.lng, 15)}
+            onPick={(r: GeocodeResult) => {
+              flyTo(r.lat, r.lng, 15);
+              setSearchPin({ lat: r.lat, lng: r.lng });
+            }}
             getMapBounds={getMapBounds}
             tiandituSearchUrl={appConfig?.tiandituSearchUrl ?? null}
           />

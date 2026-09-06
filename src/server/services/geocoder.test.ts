@@ -34,13 +34,13 @@ const photonBody = {
 };
 
 describe('geocoder（§7.8）', () => {
-  it('Photon 结果映射为 GeocodeResult，名称带行政区划', async () => {
+  it('Photon 结果映射为 GeocodeResult：name 纯名称，行政区进 region', async () => {
     const f = fakeFetch({ 'photon-search': () => photonBody });
     const g = createGeocoder(f);
     const results = await g.geocode('莲花石');
     expect(results).toEqual([
-      { name: '莲花石 · 承德 · 河北 · 中国', lat: 40.7312, lng: 117.9421 },
-      { name: '莲花石公园 · 阳江 · 广东 · 中国', lat: 21.8531, lng: 111.9718 },
+      { name: '莲花石', region: '承德 · 河北 · 中国', lat: 40.7312, lng: 117.9421 },
+      { name: '莲花石公园', region: '阳江 · 广东 · 中国', lat: 21.8531, lng: 111.9718 },
     ]);
   });
 
@@ -61,7 +61,7 @@ describe('geocoder（§7.8）', () => {
     });
     const g = createGeocoder(f);
     const results = await g.geocode('莲花石');
-    expect(results).toEqual([{ name: '莲花石 · 承德 · 河北', lat: 40.7312, lng: 117.9421 }]);
+    expect(results).toEqual([{ name: '莲花石', region: '承德 · 河北 · 中国', lat: 40.7312, lng: 117.9421 }]);
   });
 
   it('带 bias：Photon 加视野中心偏置；Nominatim 加 viewbox 软偏置（无 bounded）', async () => {

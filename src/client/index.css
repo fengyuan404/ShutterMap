@@ -286,3 +286,46 @@ body {
   font-weight: 700;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
+
+/* ---- 搜索落点图钉：金色小点 + 外扩脉冲光环（选中搜索结果后飞行定位的目标标记，10 秒自动消失） ----
+   样式刻意与机位圆盘区分，避免误认成已有机位；reduced-motion 由全局规则降级为静态点环 */
+.search-pin {
+  background: none;
+  border: none;
+}
+.search-pin__dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--color-gold);
+  border: 2px solid rgba(12, 10, 9, 0.85);
+  box-shadow:
+    0 0 0 3px rgba(245, 179, 43, 0.35),
+    0 0 14px 4px rgba(245, 179, 43, 0.5);
+}
+.search-pin__ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--color-gold);
+  transform: translate(-50%, -50%) scale(0.5);
+  opacity: 1;
+  animation: search-pin-pulse 1.5s ease-out infinite;
+}
+@keyframes search-pin-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.5);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.4);
+    opacity: 0;
+  }
+}

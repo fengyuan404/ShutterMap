@@ -93,6 +93,8 @@ export interface GeocodeResult {
   name: string;
   lat: number;
   lng: number;
+  /** 行政区（如「郑州市 · 中原区」「武汉市 · 湖北省 · 中国」）；上游缺失时缺省 */
+  region?: string;
 }
 
 export interface ReverseGeocodeResult {

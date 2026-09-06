@@ -106,10 +106,13 @@ export default function PlaceSearch({ onPick, getMapBounds, tiandituSearchUrl }:
                   }}
                   className="block w-full px-3 py-2 text-left text-sm text-chalk transition-colors hover:bg-white/5"
                 >
-                  <span className="line-clamp-1">{r.name}</span>
-                  <span className="font-mono text-[10px] text-fog">
-                    {r.lat.toFixed(4)}, {r.lng.toFixed(4)}
-                  </span>
+                <span className="line-clamp-1">{r.name}</span>
+                <span className="font-mono text-[10px] text-fog">
+                  {r.lat.toFixed(4)}, {r.lng.toFixed(4)}
+                  {r.region && (
+                    <span className="font-sans"> · {r.region}</span>
+                  )}
+                </span>
                 </button>
               </li>
             ))

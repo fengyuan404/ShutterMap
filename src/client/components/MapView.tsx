@@ -45,6 +45,8 @@ interface MapViewProps {
   onBoundsChange?: (bounds: MapBounds) => void;
   /** 低缩放级别聚合邻近机位（§7.9），默认开启 */
   cluster?: boolean;
+  /** 搜索落点图钉：选中搜索结果后飞行的目标位置，短暂高亮（App 侧 10 秒自动清除） */
+  searchPin?: { lat: number; lng: number } | null;
 }
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
@@ -83,6 +85,14 @@ function clusterIcon(count: number, deletedCount: number): L.DivIcon {
     iconAnchor: [17, 17],
   });
 }
+
+/** 搜索落点图钉：金色小点 + 脉冲光环，样式与机位圆盘明显区分（不误认成已有机位） */
+const searchPinIcon: L.DivIcon = L.divIcon({
+  className: 'search-pin',
+  html: '<span class="search-pin__ring"></span><span class="search-pin__dot"></span>',
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+});
 
 /** 取点模式（新建放置 / 更改位置）点击取点；否则点击空白取消选中 */
 function MapClickLayer({
@@ -304,6 +314,7 @@ export default function MapView({
   onLocate,
   onBoundsChange,
   cluster = true,
+  searchPin,
 }: MapViewProps) {
   const moving = movingId != null;
   return (
@@ -376,6 +387,18 @@ export default function MapView({
         onSelect={onSelect}
         onMove={onMove}
       />
+
+      {/* 搜索落点图钉：置于机位层之上（zIndexOffset 压过聚合圆盘），不可交互不挡点击 */}
+      {searchPin && (
+        <Marker
+          key={`pin:${searchPin.lat},${searchPin.lng}`}
+          position={[searchPin.lat, searchPin.lng]}
+          icon={searchPinIcon}
+          interactive={false}
+          keyboard={false}
+          zIndexOffset={2000}
+        />
+      )}
     </MapContainer>
   );
 }

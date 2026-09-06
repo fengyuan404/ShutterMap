@@ -18,6 +18,7 @@ interface TdtPoi {
   name?: string;
   /** "经度,纬度" 逗号串（CGCS2000，与 WGS-84 厘米级一致） */
   lonlat?: string;
+  /** 以下行政区字段需请求 show:2（详细 POI 信息）才返回，基本档实测为空 */
   province?: string;
   city?: string;
   county?: string;
@@ -51,6 +52,7 @@ async function tiandituViewSearch(
     queryType: 2, // 2 = 视野内搜索（官方地名搜索 V2.0）
     start: 0,
     count: 10,
+    show: 2, // 详细 POI 信息：带 province/city/county（基本档实测为空）
   };
   const res = await fetch(`${baseUrl}&postStr=${encodeURIComponent(JSON.stringify(postStr))}`);
   if (!res.ok) throw new Error(`tianditu search ${res.status}`);
@@ -63,9 +65,9 @@ async function tiandituViewSearch(
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
     const region = [p.city || p.province, p.county]
       .filter((v): v is string => Boolean(v))
-      .filter((v, i, a) => a.indexOf(v) === i);
-    const name = region.length ? `${p.name} · ${region.join(' · ')}` : p.name;
-    return [{ name, lat, lng }];
+      .filter((v, i, a) => a.indexOf(v) === i)
+      .join(' · ');
+    return [{ name: p.name, region: region || undefined, lat, lng }];
   });
 }
 

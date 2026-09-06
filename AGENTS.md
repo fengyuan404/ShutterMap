@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-06（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅，实机走查通过）
+> 最后更新：2026-09-06（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅，实机走查通过）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -43,6 +43,7 @@
 | 天地图底图 | 第三底图：矢量+中文注记（可选档），Key 服务端持有、瓦片模板经 /api/config 下发 | ✅ 已完成 |
 | 天地图搜索 | 搜索改两级：天地图视野内搜索（浏览器直连，0.2°→1.0° 两级外扩）+ 服务端代理视野偏置回退 | ✅ 已完成 |
 | 地图缩放聚合 | 低缩放级别邻近机位合并为金色数字圆盘（自研网格聚合，零新依赖），点击飞近散开，工具栏开关 | ✅ 已完成 |
+| 搜索体验打磨 | 候选行带行政区（region 字段，天地图 show:2）辅助分辨同名；选中后飞行落点加 10 秒脉冲图钉 | ✅ 已完成 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
 ### 已完成明细
@@ -130,6 +131,11 @@
   - 三个参数全在 `shared/cluster.ts` 顶部，可继续手调：`UNCLUSTER_ZOOM` 13→**14**（街区级永远独立）、网格 40px→**28px**（`clusterCellSize` 系数 56.25→39.375，需要更近才合并）、新增 `MIN_CLUSTER_SIZE = **3**`（同格 ≥3 个才合并，**两两相邻永不合并**）。
   - 实测（6 机位 ~15km 分布）：zoom 10–13 全部独立（旧参数 zoom 11 已出现「2」盘、zoom 8 全并），zoom 8 才聚成两个「3」圆盘。
   - 注意：shared 模块改动 vite 会整页 reload；本轮实测时用户侧的 vite dev 进程曾自行退出（3001 tsx watch 仍在），后台 shell 用 `pnpm exec vite --port 5173 --strictPort` 单独重启即可。
+- **搜索体验打磨：候选带行政区 + 落点高亮图钉（用户反馈：同名结果难分辨、跳转后难一眼定位）**（typecheck ✅ · 测试 66/66 ✅ · build ✅ · IAB 走查 ✅）：
+  - 契约：`GeocodeResult` 加可选 `region`（向后兼容）。三处映射统一「name=纯名称、region=行政区」：天地图需 `show: 2` 请求详细 POI 档才有 province/city/county（**基本档实测为空**，region 取「市 · 区」）；Photon 拆 `[city??county??district, state, country]`；Nominatim 取 display_name 第 2–4 段。
+  - UI：候选行第二行「坐标 · region」（region 缺失不显示）；输入框回填变成纯名称（顺带更干净）。
+  - 落点图钉：App `searchPin` state（onPick 设置，10 秒定时清除，再次搜索重置）→ MapView 在 SpotLayer 之后渲染 `interactive=false` 的 divIcon Marker（`.search-pin` 金点 + 外扩脉冲环，zIndexOffset 2000 压过机位与聚合圆盘）；reduced-motion 由全局规则降级。样式刻意区别于机位圆盘避免误认。
+  - 文档：DEVELOPMENT.md §6.2/§6.1/§7.8/§2.1 已同步。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -210,7 +216,7 @@ D:\ShutterMap\
 - **图片管线**（§7.4）：三档 `originals/web(≤2048 WebP)/thumbs(≤480 WebP)`，按 `data/media/{档位}/{yyyyMM}/{id}.webp` 组织，库内存相对路径；EXIF 只读拍摄参数，**不读 GPS**。
 - **备份**（§7.6）：手动触发（网页按钮 / `pnpm backup`），SQLite `db.backup()` 在线备份 + media 硬链接（跨卷回退拷贝），保留 20 份滚动清理；指纹无变化不重复备份；应急恢复 = 备份整时点拷回 `data/`。误删机位走回收站（V2-2），不走备份。
 - **回收站**（V2-2）：机位删除 = 软删除（`deleted_at` 标记），照片记录与文件保留；恢复 = 清标记；「彻底删除」（purge）才物理清理。回收站接口：`GET /api/spots?deleted=1` + restore/purge。
-- **地名搜索**（§7.8）：两级 provider——天地图视野内搜索为主（浏览器直连，Key 经 /api/config 下发；视野 0.2°→城市级 1.0° 两级外扩），服务端代理 Photon/Nominatim（bbox 软视野偏置，不加 bounded）为回退；搜索跟随地图视野，天地图失败静默降级。
+- **地名搜索**（§7.8）：两级 provider——天地图视野内搜索为主（浏览器直连，Key 经 /api/config 下发；视野 0.2°→城市级 1.0° 两级外扩），服务端代理 Photon/Nominatim（bbox 软视野偏置，不加 bounded）为回退；搜索跟随地图视野，天地图失败静默降级。结果带可选 region 行政区（天地图需 show:2），选中候选飞行后放 10 秒落点图钉。
 - **地图缩放聚合**（§7.9）：缩放 <13 时邻近机位按等度数网格（≈40px 屏幕）合并为金色数字圆盘，点击飞近散开；≥13 逐点渲染（与 FitSpotsOnce/选中 flyTo 对齐）。纯函数在 `shared/cluster.ts`，渲染在 MapView 的 SpotLayer；选中/移动中/刚恢复的机位强制独立；工具栏开关默认开。零新依赖。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。
