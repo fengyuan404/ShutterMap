@@ -99,6 +99,39 @@ export interface ReverseGeocodeResult {
   name: string;
 }
 
+/**
+ * GET /api/geocode 查询参数（§7.8）。
+ * bbox 为可选的「当前地图视野」：服务端据此给上游加**软性**视野偏置
+ * （Photon lat/lon、Nominatim viewbox，不加 bounded=1，不硬性限定范围）。
+ */
+export interface GeocodeQuery {
+  q: string;
+  limit?: number;
+  /** [minLng, minLat, maxLng, maxLat] */
+  bbox?: [number, number, number, number];
+}
+
+export function parseGeocodeQuery(params: Record<string, string | undefined>): GeocodeQuery | null {
+  const q = params.q?.trim();
+  if (!q) return null;
+  const p: GeocodeQuery = { q };
+  if (params.limit && Number.isFinite(+params.limit)) {
+    p.limit = Math.min(Math.max(Math.trunc(+params.limit), 1), 20);
+  }
+  const bbox = params.bbox?.split(',').map(Number);
+  if (bbox?.length === 4 && bbox.every(Number.isFinite)) {
+    p.bbox = [bbox[0], bbox[1], bbox[2], bbox[3]];
+  }
+  return p;
+}
+
+export function geocodeQueryToString(p: GeocodeQuery): string {
+  const qs = new URLSearchParams({ q: p.q });
+  if (p.limit != null) qs.set('limit', String(p.limit));
+  if (p.bbox) qs.set('bbox', p.bbox.join(','));
+  return qs.toString();
+}
+
 export interface HealthResponse {
   ok: true;
   version: string;
@@ -121,6 +154,12 @@ export interface AppConfigDTO {
   tiandituVecUrl: string | null;
   /** 天地图中文注记模板（T=cva_w，叠加在矢量底图上） */
   tiandituCvaUrl: string | null;
+  /**
+   * 天地图搜索接口 base URL（含 tk，客户端只追加 &postStr=…）。
+   * 搜索接口强制浏览器端访问（服务端调用 403「权限类型错误」），
+   * 故由浏览器直连，服务端代理仅作 Photon/Nominatim 回退（§7.8）。
+   */
+  tiandituSearchUrl: string | null;
 }
 
 // ---------------------------------------------------------------------------

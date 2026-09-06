@@ -34,7 +34,8 @@ export default defineConfig({
         runtimeCaching: [
           {
             // 瓦片：CacheFirst，LRU 300 条 / 14 天（§7.5 野外弱网可用）。
-            // 天地图（t{0-7}.tianditu.gov.cn）按其服务条款不持久缓存，刻意不列入（§7.1）
+            // 天地图（t{0-7}.tianditu.gov.cn 瓦片 + api.tianditu.gov.cn 搜索接口）按其
+            // 服务条款禁止持久缓存/批量下载，刻意不在此列（§7.1/§7.8），勿加
             urlPattern: /^https:\/\/(tile\.openstreetmap\.org|server\.arcgisonline\.com)\/.*/i,
             handler: 'CacheFirst',
             options: {

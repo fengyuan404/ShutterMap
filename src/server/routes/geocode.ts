@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import { parseGeocodeQuery } from '../../shared/api';
 import type { AppDeps } from '../mappers';
 import type { Geocoder } from '../services/geocoder';
 
@@ -12,13 +13,12 @@ function badQuery(c: Context, message: string): Response {
 export function geocodeRoutes(deps: GeocodeDeps) {
   const app = new Hono();
 
-  // GET /api/geocode?q=&limit=
+  // GET /api/geocode?q=&limit=&bbox=minLng,minLat,maxLng,maxLat（bbox=视野软偏置，§7.8）
   app.get('/geocode', async (c) => {
-    const q = c.req.query('q')?.trim();
-    if (!q) return badQuery(c, '缺少搜索关键词 q');
-    const limit = Number(c.req.query('limit') ?? 6);
+    const parsed = parseGeocodeQuery(c.req.query());
+    if (!parsed) return badQuery(c, '缺少搜索关键词 q');
     try {
-      return c.json(await deps.geocoder.geocode(q, limit));
+      return c.json(await deps.geocoder.geocode(parsed.q, parsed.limit ?? 6, parsed.bbox ? { bbox: parsed.bbox } : undefined));
     } catch (err) {
       console.error('[geocode]', err);
       return c.json({ error: err instanceof Error ? err.message : '地名搜索失败' }, 502);

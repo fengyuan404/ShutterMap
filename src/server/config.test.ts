@@ -33,15 +33,15 @@ const buildApp = (tiandituKey: string | null): Hono =>
     tiandituKey,
   });
 
-describe('GET /api/config（契约：天地图瓦片模板下发）', () => {
-  it('未配置 Key → 两个字段为 null', async () => {
+describe('GET /api/config（契约：天地图瓦片/搜索模板下发）', () => {
+  it('未配置 Key → 全部字段 null', async () => {
     const res = await buildApp(null).request('/api/config');
     expect(res.status).toBe(200);
     const body = (await res.json()) as AppConfigDTO;
-    expect(body).toEqual({ tiandituVecUrl: null, tiandituCvaUrl: null });
+    expect(body).toEqual({ tiandituVecUrl: null, tiandituCvaUrl: null, tiandituSearchUrl: null });
   });
 
-  it('已配置 Key → 下发含 tk 的 vec_w/cva_w 模板', async () => {
+  it('已配置 Key → 下发含 tk 的 vec_w/cva_w 模板与搜索 base URL', async () => {
     const res = await buildApp('abc123def456').request('/api/config');
     expect(res.status).toBe(200);
     const body = (await res.json()) as AppConfigDTO;
@@ -49,5 +49,7 @@ describe('GET /api/config（契约：天地图瓦片模板下发）', () => {
     expect(body.tiandituVecUrl).toContain('tk=abc123def456');
     expect(body.tiandituCvaUrl).toContain('https://t{s}.tianditu.gov.cn/DataServer?T=cva_w');
     expect(body.tiandituCvaUrl).toContain('tk=abc123def456');
+    expect(body.tiandituSearchUrl).toContain('https://api.tianditu.gov.cn/v2/search?type=query');
+    expect(body.tiandituSearchUrl).toContain('tk=abc123def456');
   });
 });

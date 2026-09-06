@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { SpotDTO } from '../../shared/api';
+import type { MapBounds } from '../lib/search';
 
 export interface FlyTarget {
   lat: number;
@@ -38,6 +39,8 @@ interface MapViewProps {
   onBackgroundClick: () => void;
   onMove: (id: string, lat: number, lng: number) => void;
   onLocate: () => void;
+  /** 视野变化上报（moveend + 挂载一次）：供搜索做视野内查询/偏置 */
+  onBoundsChange?: (bounds: MapBounds) => void;
 }
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
@@ -79,6 +82,25 @@ function MapClickLayer({
       else onBackgroundClick();
     },
   });
+  return null;
+}
+
+/** 视野上报：moveend/zoomend 时触发，挂载即报一次（供搜索做视野内查询/偏置） */
+function MapBoundsReporter({ onBoundsChange }: { onBoundsChange: (b: MapBounds) => void }) {
+  const map = useMap();
+  const report = () => {
+    const b = map.getBounds();
+    onBoundsChange({
+      bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+      zoom: map.getZoom(),
+    });
+  };
+  useMapEvents({ moveend: report, zoomend: report });
+  useEffect(() => {
+    report();
+    // 仅需挂载时上报一次初始视野
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map]);
   return null;
 }
 
@@ -171,6 +193,7 @@ export default function MapView({
   onBackgroundClick,
   onMove,
   onLocate,
+  onBoundsChange,
 }: MapViewProps) {
   const moving = movingId != null;
   return (
@@ -228,6 +251,7 @@ export default function MapView({
         onPick={onPick}
         onBackgroundClick={onBackgroundClick}
       />
+      {onBoundsChange && <MapBoundsReporter onBoundsChange={onBoundsChange} />}
       <FlyTo target={flyTarget} />
       <FitSpotsOnce spots={spots} />
       <MapControls onLocate={onLocate} locating={locating} showLocate={!trashMode} />

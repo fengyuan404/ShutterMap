@@ -13,11 +13,13 @@ export function configRoutes(deps: AppDeps) {
     const key = deps.tiandituKey;
     const body: AppConfigDTO =
       key == null
-        ? { tiandituVecUrl: null, tiandituCvaUrl: null }
+        ? { tiandituVecUrl: null, tiandituCvaUrl: null, tiandituSearchUrl: null }
         : {
             // _w = 球面墨卡托切片（EPSG:3857），与 Leaflet 默认 CRS 及 OSM/Esri 一致；{s} 走 t0–t7 子域
             tiandituVecUrl: `https://t{s}.tianditu.gov.cn/DataServer?T=vec_w&x={x}&y={y}&l={z}&tk=${encodeURIComponent(key)}`,
             tiandituCvaUrl: `https://t{s}.tianditu.gov.cn/DataServer?T=cva_w&x={x}&y={y}&l={z}&tk=${encodeURIComponent(key)}`,
+            // 搜索接口强制浏览器端访问（服务端调用 403），故下发 base URL 由浏览器直连
+            tiandituSearchUrl: `https://api.tianditu.gov.cn/v2/search?type=query&tk=${encodeURIComponent(key)}`,
           };
     return c.json(body);
   });

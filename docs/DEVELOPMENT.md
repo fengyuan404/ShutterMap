@@ -37,7 +37,7 @@
 
 **地图核心**
 - 底图图层切换：OpenStreetMap 标准图 / Esri World Imagery 卫星影像（均免费、无需 API Key）；可选第三档**天地图矢量图 + 中文注记**（服务端配置 `SHUTTERMAP_TIANDITU_KEY` 后出现，中文小区/楼栋注记更全；CGCS2000 与 WGS-84 厘米级一致、零纠偏，Key 管理见 §7.1）。天地图层配色 = 压暗基调 + SVG 定向滤镜（`tdt-calm`，只降高速紫色带饱和度，路网退后不抢机位标记，配方见 `SvgFilters.tsx`）；四个 TileLayer 均以显式 key 强制重挂——同位置复用 + setUrl 属性更新会引发 attribution 残留与瓦片淡入竞态。
-- **地点搜索**：地图上的搜索框，输入地名/POI（支持中文），下拉候选，选中后地图飞行定位（见 §7.8）；定位后可直接在目标处点选建机位。
+- **地点搜索**：地图上的搜索框，输入地名/POI（支持中文，优先当前视野范围，§7.8），下拉候选，选中后地图飞行定位；定位后可直接在目标处点选建机位。
 - **建机位主流程（三步）**：点击"添加机位"进入放置模式 → 在地图上点选位置（或搜索定位后点选，或手机端用"标记我所在位置"）→ 弹出表单填写保存，添加成功。表单仅名称必填度最低（可为空，默认"未命名机位"），保证 10 秒内完成一个机位的录入；其余字段（朝向/焦段/标签/备注）随时可补。
 - 机位标记：标记点带朝向箭头（按朝向角度旋转）；点击查看详情；**位置不可直接拖动**——调整位置须在编辑表单点「更改位置」进入移动模式（拖动标记或点击地图取点，底部横幅实时显示草稿坐标），「确定」才落库、「取消」保持原位；防止手误拖动导致机位坐标永久偏移。
 
@@ -212,12 +212,12 @@ interface FilterQuery {
 | POST | `/api/spots/:id/photos` | multipart: `files[]`（多文件）+ 可选 `captions[]` | `PhotoDTO[]`（服务端完成 EXIF 解析 + 压缩） |
 | PATCH | `/api/photos/:id` | body: `{ caption?: string; isCover?: boolean }` | `PhotoDTO` |
 | DELETE | `/api/photos/:id` | — | 204（删除记录与三档文件） |
-| GET | `/api/geocode?q=&limit=` | query: 地名关键词 | `GeocodeResult[]` |
+| GET | `/api/geocode?q=&limit=&bbox=` | query: 地名关键词 + 可选视野 `bbox`（软偏置不限定，§7.8） | `GeocodeResult[]` |
 | GET | `/api/geocode/reverse?lat=&lng=` | query: 坐标 | `{ name: string }`（建点表单预填名称建议） |
 | GET | `/api/spots/:id/photos` | — | `PhotoDTO[]`（契约补充：原表只有上传端点，无列表端点则刷新后无法展示样张） |
 | GET | `/api/backups` | — | `BackupInfo[]`（名称/时间/大小/机位数，新→旧） |
 | POST | `/api/backups` | — | `BackupResult`（数据无变化时 `{changed:false}` 不重复备份） |
-| GET | `/api/config` | — | `AppConfigDTO`（契约补充：天地图瓦片 URL 模板下发，Key 只在服务端；未配置时字段为 null） |
+| GET | `/api/config` | — | `AppConfigDTO`（契约补充：天地图瓦片模板 + 搜索 base URL 下发，Key 只在服务端；未配置时字段为 null） |
 | GET | `/media/{originals,web,thumbs}/...` | — | 静态图片 |
 | GET | `/api/export?format=geojson` | — | GeoJSON（照片以 URL 引用） |
 | POST | `/api/import` | body: GeoJSON | `{ imported: number }` |
@@ -314,7 +314,7 @@ export interface GeocodeResult { name: string; lat: number; lng: number; }
 
 - 全链路统一 **WGS-84**：OSM/Esri/天地图底图、地名搜索结果、手机 Geolocation 均为 WGS-84（天地图用 CGCS2000，与 WGS-84 同为地心坐标系、实现差异厘米级，机位米级精度下视为一致），**无任何偏移转换**。
 - **天地图矢量+注记已接入**（2026-09，`_w` 系列球面墨卡托切片，与 Leaflet 默认 CRS 一致，零投影改造）；接入高德/百度则必须做 GCJ-02/BD-09 ↔ WGS-84 转换（底图显示转换、存储仍是 WGS-84），图层结构已按 provider 预留。
-- **天地图 Key 安全提醒**：天地图 Key 不区分浏览器端/服务器端，瓦片与搜索接口一个 Key 通用，泄露即被盗刷配额。约定：① Key 一律经环境变量注入（`SHUTTERMAP_TIANDITU_KEY`，空串视为未配置），不硬编码、不提交进 git；② Key 只放服务端持有——瓦片 URL 模板由 `GET /api/config` 下发（已实现）、地名搜索如切天地图继续走 §7.8 的服务端代理，前端零感知；③ 瓦片由浏览器直连，Key 必然出现在前端网络请求中，属浏览器端 Key 的正常形态，靠白名单 + 配额控制——**Key 需为「浏览器端」类型并把实际访问源（localhost、Tailscale 主机名/IP）加入白名单，否则瓦片 403**；④ 其瓦片条款禁止持久缓存/批量下载——Workbox 运行时缓存对该图层保持关闭（vite.config.ts 的 `map-tiles` 正则刻意不含 tianditu 域名，勿加）。
+- **天地图 Key 安全提醒**：Key 分「浏览器端/服务端」权限类型且接口强校验（2026-09 实测：浏览器端 Key 调搜索接口时，服务端发起的请求一律 403「权限类型错误」——早前"一个 Key 通用、不分端"的记载已过时，以实测为准）。约定：① Key 一律经环境变量注入（`SHUTTERMAP_TIANDITU_KEY`，空串视为未配置），不硬编码、不提交进 git；② 一切模板经 `GET /api/config` 下发：瓦片模板由服务端拼好；搜索接口因强制浏览器访问，下发的是 base URL（含 tk）由浏览器直连（§7.8）；③ Key 必然出现在前端网络请求中，属浏览器端 Key 的正常形态，靠白名单 + 配额控制——**Key 需为「浏览器端」类型并把实际访问源（localhost、Tailscale 主机名/IP）加入白名单，否则瓦片 403**；④ 其瓦片与搜索条款禁止持久缓存/批量下载——Workbox 运行时缓存对 tianditu 域名族保持关闭（vite.config.ts 的 `map-tiles` 正则刻意不含，勿加）。
 
 ### 7.2 朝向的存储与筛选
 
@@ -367,12 +367,12 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - 服务默认监听 `0.0.0.0` 供局域网访问；绝不裸暴露公网——外网访问统一走 Tailscale（WireGuard 加密，免端口映射）。
 - 上传校验：类型白名单（jpg/jpeg/png/webp/heic/heif）、单文件 ≤ 50MB、总量不设限但提供统计。
 
-### 7.8 地点搜索（地理编码代理）
+### 7.8 地点搜索（两级 provider）
 
-- 服务端提供 `/api/geocode` 与 `/api/geocode/reverse`（见 §6.1），内部转发到 **Photon**（`photon.komoot.io`，对输入联想/容错更友好）为主、**Nominatim**（`nominatim.openstreetmap.org`，`accept-language=zh-CN`）为备；两者均免费、无需 Key、返回 WGS-84。
-- **必须走服务端代理**而非浏览器直连，原因：① 遵守上游使用政策（统一 User-Agent、限速 ≥1 次/秒）；② 可加缓存——内存 LRU，key=查询词，TTL 24h，个人使用命中率很高；③ 上游可替换时前端零改动。
-- 中文支持：国内主要地名/POI（城市、区县、景区、地标）覆盖可用；个别小地名可能搜不到——兜底路径是地图直接点选，不阻塞建点。
-- 搜索质量不满意时，按 provider 抽象切换到天地图地理编码（需免费 Key，WGS-84）即可，前后端接口不变。
+- **主源：天地图「视野内搜索」**（官方地名搜索 V2.0，`queryType=2`）：前端 `lib/search.ts` 把当前地图视野（外扩到最小 0.2° 跨度防漏）作为 `mapBound`、当前层级作为 `level`，**浏览器直连** `api.tianditu.gov.cn/v2/search`（base URL 含 tk 由 `GET /api/config` 下发，客户端只追加 postStr）。中文 POI/小区覆盖远好于 OSM 系；返回 CGCS2000 坐标与底图零转换。实测（2026-09，郑州视野）：搜「人民公园」77 条全在本地（旧链路第一条是广州）；「万科城」旧链路 0 条、新链路可检出。
+- **回退：服务端代理 Photon（主）→ Nominatim（备）**（`/api/geocode`，保留）：① 未配置天地图 Key；② 天地图零结果（如海外地名）；③ 天地图请求失败。代理存在的原因：遵守上游使用政策（统一 UA、限速 ≥1.1s）、内存 LRU 缓存 24h、上游可替换时前端零感知。
+- **视野偏置（软性）**：前端把地图视野随 `/api/geocode?bbox=` 传给服务端，Photon 加 `lat/lon`（视野中心）、Nominatim 加 `viewbox`（不带 `bounded=1`）——只影响排序、不限定范围，保留"故意搜外地同名"的能力；bbox 计入服务端缓存 key。
+- 天地图失败（网络/配额/Key 异常）**静默回退**，用户无感；全链失败才显示"搜索服务暂时不可用"。兜底路径仍是地图直接点选，不阻塞建点。
 
 ---
 
@@ -387,12 +387,13 @@ shutter-map/
 │  │  ├─ components/          # MapView / SpotMarker / SpotForm / PlaceSearch / FilterBar / SpotCard / PhotoUploader ...
 │  │  ├─ hooks/               # useSpots / useFilter / useGeocode / useGeolocation
 │  │  ├─ lib/api.ts           # api.get/post/... 泛型封装，绑定 shared/api.ts 契约
+│  │  ├─ lib/search.ts         # 搜索编排：天地图视野内搜索（直连）→ 服务端代理回退（§7.8）
 │  │  ├─ pages/
 │  │  └─ main.tsx
 │  ├─ server/
 │  │  ├─ index.ts             # Hono 入口：/api + 静态 dist + /media
 │  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts
-│  │  ├─ services/            # exif.ts / images.ts / geocoder.ts (Photon→Nominatim)
+│  │  ├─ services/            # exif.ts / images.ts / geocoder.ts（视野偏置代理，§7.8 回退源）
 │  │  └─ db.ts                # better-sqlite3 初始化 + migration
 │  ├─ shared/
 │  │  ├─ api.ts               # ★ 接口契约：zod schema + 请求/响应类型（两端唯一依赖）

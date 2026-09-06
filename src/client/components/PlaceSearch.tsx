@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { searchPlaces } from '../lib/search';
+import type { MapBounds } from '../lib/search';
 import type { GeocodeResult } from '../../shared/api';
 
 interface PlaceSearchProps {
   onPick: (result: GeocodeResult) => void;
+  /** 取当前地图视野（供天地图视野内搜索 / 服务端偏置）；地图未就绪时可为 null */
+  getMapBounds: () => MapBounds | null;
+  /** 天地图搜索 base URL（服务端 /api/config 下发）；null = 未配 Key，直接走服务端代理 */
+  tiandituSearchUrl: string | null;
 }
 
-/** 地名搜索（§7.8 前端侧）：防抖 400ms，候选下拉，失败给"地图点选"兜底提示 */
-export default function PlaceSearch({ onPick }: PlaceSearchProps) {
+/** 地名搜索（§7.8）：防抖 400ms，天地图视野内搜索 → 服务端代理回退；失败给"地图点选"兜底提示 */
+export default function PlaceSearch({ onPick, getMapBounds, tiandituSearchUrl }: PlaceSearchProps) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<GeocodeResult[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
@@ -25,8 +30,7 @@ export default function PlaceSearch({ onPick }: PlaceSearchProps) {
     setStatus('loading');
     const timer = setTimeout(() => {
       // api 封装不支持 signal 透传到响应判断，这里仅作组件卸载保护
-      api
-        .geocode(kw)
+      searchPlaces({ q: kw, bounds: getMapBounds(), tiandituSearchUrl })
         .then((r) => {
           if (controller.signal.aborted) return;
           setResults(r);
@@ -44,7 +48,7 @@ export default function PlaceSearch({ onPick }: PlaceSearchProps) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [q]);
+  }, [q, tiandituSearchUrl, getMapBounds]);
 
   // 点击外部收起下拉
   useEffect(() => {

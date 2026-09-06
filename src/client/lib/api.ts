@@ -2,7 +2,7 @@
  * fetch 封装：泛型绑定 shared/api.ts 契约类型（§6.4）。
  * 错误统一抛 ApiRequestError（message 来自响应 { error }）。
  */
-import { spotsQueryToString } from '../../shared/api';
+import { geocodeQueryToString, spotsQueryToString } from '../../shared/api';
 import type {
   AppConfigDTO,
   BackupInfo,
@@ -84,10 +84,8 @@ export const api = {
   listBackups: () => request<BackupInfo[]>('/api/backups'),
   createBackup: () => request<BackupResult>('/api/backups', { method: 'POST' }),
 
-  geocode: (q: string, limit = 6) => {
-    const qs = new URLSearchParams({ q, limit: String(limit) });
-    return request<GeocodeResult[]>(`/api/geocode?${qs}`);
-  },
+  geocode: (q: string, opts?: { limit?: number; bbox?: [number, number, number, number] }) =>
+    request<GeocodeResult[]>(`/api/geocode?${geocodeQueryToString({ q, ...opts })}`),
   reverseGeocode: (lat: number, lng: number) => {
     const qs = new URLSearchParams({ lat: String(lat), lng: String(lng) });
     return request<ReverseGeocodeResult>(`/api/geocode/reverse?${qs}`);

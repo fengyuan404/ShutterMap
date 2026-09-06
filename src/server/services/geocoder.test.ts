@@ -64,6 +64,33 @@ describe('geocoder（§7.8）', () => {
     expect(results).toEqual([{ name: '莲花石 · 承德 · 河北', lat: 40.7312, lng: 117.9421 }]);
   });
 
+  it('带 bias：Photon 加视野中心偏置；Nominatim 加 viewbox 软偏置（无 bounded）', async () => {
+    const bias = { bbox: [113, 34, 115, 36] as [number, number, number, number] };
+
+    const fp = fakeFetch({ 'photon-search': () => photonBody });
+    await createGeocoder(fp).geocode('莲花石', 6, bias);
+    expect(fp.calls[0]).toContain('lat=35');
+    expect(fp.calls[0]).toContain('lon=114');
+
+    const fn = fakeFetch({
+      'photon-search': () => {
+        throw new Error('down');
+      },
+      'nominatim-search': () => [{ display_name: '莲花石, 承德, 河北, 中国', lat: '40.7312', lon: '117.9421' }],
+    });
+    await createGeocoder(fn).geocode('莲花石', 6, bias);
+    expect(fn.calls[1]).toContain('viewbox=113,36,115,34');
+    expect(fn.calls[1]).not.toContain('bounded');
+  });
+
+  it('bias 不同视为不同查询：各自打上游（缓存 key 含 bias）', async () => {
+    const f = fakeFetch({ 'photon-search': () => photonBody });
+    const g = createGeocoder(f);
+    await g.geocode('莲花石');
+    await g.geocode('莲花石', 6, { bbox: [113, 34, 115, 36] });
+    expect(f.calls).toHaveLength(2);
+  });
+
   it('两个上游都失败 → 抛错（路由转 502）', async () => {
     const f = fakeFetch({
       'photon-search': () => {

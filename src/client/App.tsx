@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './components/MapView';
 import type { BaseLayer, FlyTarget } from './components/MapView';
 import PlaceSearch from './components/PlaceSearch';
@@ -14,6 +14,7 @@ import { spotMatchesQuery } from '../shared/filter';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import { useAppConfig } from './hooks/useConfig';
+import type { MapBounds } from './lib/search';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery } from '../shared/types';
 
@@ -60,6 +61,9 @@ export default function App() {
 
   const trashQuery = useTrashSpots(trashMode);
   const { data: appConfig } = useAppConfig();
+  /** 地图当前视野（moveend 上报，ref 存储不触发重渲染）：供搜索做视野内查询/偏置 */
+  const mapBoundsRef = useRef<MapBounds | null>(null);
+  const getMapBounds = useCallback(() => mapBoundsRef.current, []);
   /** 天地图瓦片模板；null = 服务端未配置 Key（图层入口禁用） */
   const tianditu = useMemo(() => {
     const vec = appConfig?.tiandituVecUrl;
@@ -453,12 +457,19 @@ export default function App() {
           setMoving((m) => (m && m.spot.id === id ? { ...m, lat, lng } : m));
         }}
         onLocate={locateMe}
+        onBoundsChange={(b) => {
+          mapBoundsRef.current = b;
+        }}
       />
 
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-[1000] flex items-start justify-between gap-3 p-3 md:p-4">
         <div className="flex max-h-[calc(100vh-8rem)] w-full max-w-[340px] flex-col gap-2">
-          <PlaceSearch onPick={(r: GeocodeResult) => flyTo(r.lat, r.lng, 15)} />
+          <PlaceSearch
+            onPick={(r: GeocodeResult) => flyTo(r.lat, r.lng, 15)}
+            getMapBounds={getMapBounds}
+            tiandituSearchUrl={appConfig?.tiandituSearchUrl ?? null}
+          />
 
           <div className="pointer-events-auto min-h-0 flex-1 overflow-y-auto pr-0.5 max-md:hidden">
             {filterAndList(false)}

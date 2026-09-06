@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-06（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图接入 ✅，真实 Key 实机走查通过）
+> 最后更新：2026-09-06（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅，真实 Key 实机走查通过）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -41,6 +41,7 @@
 | V2-1 网页备份 | 立即备份/无变化提示/备份列表，SQLite 在线备份 + 硬链接，保留 20 份 | ✅ 已完成 |
 | V2-2 回收站 | 机位软删除/红色标记/批量恢复与彻底删除 | ✅ 已完成 |
 | 天地图底图 | 第三底图：矢量+中文注记（可选档），Key 服务端持有、瓦片模板经 /api/config 下发 | ✅ 已完成 |
+| 天地图搜索 | 搜索改两级：天地图视野内搜索（浏览器直连，0.2°→1.0° 两级外扩）+ 服务端代理视野偏置回退 | ✅ 已完成 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
 ### 已完成明细
@@ -108,6 +109,14 @@
   - 落地方案：**SVG 色相带定向滤镜**——`SvgFilters.tsx` 定义 `<filter id="tdt-calm">`（hueRotate -270° 把紫带转到红轴 → 红优势度软遮罩 → 带内 saturate 0.25 → 与原图合成），`.tile-tdt { filter: brightness(.82) contrast(1.05) saturate(.85) url(#tdt-calm) }`。实测橙路/绿地/水系/红界/棕标全部原样，只压紫；旧 Safari 降级=恢复原紫不损坏。微调：带内力度=saturate 值，带宽=遮罩系数行，带中心=hueRotate 角度。
   - **TileLayer key 修复**：四层加显式 key（osm/esri/tdt-vec/tdt-cva）。同位置复用 + setUrl 补丁更新会导致 ①attribution 残留（"©天地图 + Tiles © Esri" 并存，用户截图复现）②快速切换瓦片淡入竞态（opacity 卡 0 整图黑屏，IAB 复现）。修复后七连切换 attribution 逐步干净、稳定后 0 张 opacity=0。**教训：同位置 TileLayer 必须加 key 强制重挂，禁止依赖 setUrl 属性更新。**
   - 文档：DEVELOPMENT.md §2.1 已同步。
+- **搜索改造：天地图视野内搜索为主 + 服务端偏置回退（用户反馈：搜不到/搜到外地同名）**（typecheck ✅ · 测试 58/58 ✅ · build ✅ · 真实 Key IAB 走查 ✅）：
+  - 根因实测：旧链路 Photon/Nominatim **零地域偏置**（「人民公园」第一条是广州）+ OSM 中国 POI 稀疏（「万科城」郑州 0 条、结果全在外省）。
+  - **Key 类型限制（重要实测）**：天地图搜索接口强制浏览器端访问——浏览器端 Key 从服务端（Node）调用一律 403「权限类型错误」（伪造 Referer 无效）。故架构为：`AppConfigDTO.tiandituSearchUrl`（服务端拼好含 tk 的 base URL，https）经 /api/config 下发，前端 `lib/search.ts` 浏览器直连。DEVELOPMENT.md §7.1 旧记载「一个 Key 通用不分端」已按实测改写。
+  - 编排链：天地图视野内搜索（queryType=2，mapBound=当前视野）**两级外扩 0.2°→1.0°**——实测经开区默认视野搜「万科城」视野级 0 条、城市级命中高新区 163 条（小区名/楼栋/门岗级 POI，正是底图上看不到的那批数据）；再零结果或请求失败才静默回退 `/api/geocode`。queryType=1 全国搜索实测恒返回 0 条，不可用。
+  - 服务端偏置：`/api/geocode` 新增可选 `bbox`（shared 的 `parseGeocodeQuery/geocodeQueryToString` 两端共用，编码同 spots bbox）；Photon 加 `lat/lon`（视野中心）、Nominatim 加 `viewbox` **软偏置不带 bounded**（保留"故意搜外地"），缓存 key 计入 bbox；新增 `geocode.test.ts` 路由冒烟 + geocoder bias 断言。
+  - 接线：MapView 增 `onBoundsChange`（moveend/zoomend + 挂载上报 bbox/zoom，App 存 ref 不触发渲染）；PlaceSearch 改走 searchPlaces 编排（防抖 400ms / AbortController 丢弃迟到结果机制不变）。
+  - **行为注记**：搜索跟随地图视野——同城优先；想搜外地先把地图挪过去再搜（视野内搜索直接命中）。未配 Key 部署行为与旧版一致（纯服务端代理，无偏置参数时无偏置）。
+  - 文档：DEVELOPMENT.md §7.8 重写两级 provider、§7.1②/§6.1/§2.1/§8 同步；DEPLOYMENT.md §1（浏览器端 Key 为搜索前提）。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -135,6 +144,7 @@
 - [ ] 分享单机位：只读分享链接/二维码（Tailscale 部署下外部分享价值存疑，先缓）。
 - [ ] 结构化"最佳时机"字段（季节/时段/潮汐）与筛选。
 - [ ] HEIC 服务端转码评估（浏览器 canvas 或 libheif，§7.4）。
+- [ ] 天地图影像档（img_w+cia_w，带中文注记的卫星图）：底图注记粒度天花板（小区楼栋号任何栅格图源都没有）的补位方案，接入成本与矢量档相同；与「搜小区名→飞过去→影像核对」工作流配套。
 
 ### 使用反馈驱动的待打磨项（已知但不阻塞）
 
@@ -187,6 +197,6 @@ D:\ShutterMap\
 - **图片管线**（§7.4）：三档 `originals/web(≤2048 WebP)/thumbs(≤480 WebP)`，按 `data/media/{档位}/{yyyyMM}/{id}.webp` 组织，库内存相对路径；EXIF 只读拍摄参数，**不读 GPS**。
 - **备份**（§7.6）：手动触发（网页按钮 / `pnpm backup`），SQLite `db.backup()` 在线备份 + media 硬链接（跨卷回退拷贝），保留 20 份滚动清理；指纹无变化不重复备份；应急恢复 = 备份整时点拷回 `data/`。误删机位走回收站（V2-2），不走备份。
 - **回收站**（V2-2）：机位删除 = 软删除（`deleted_at` 标记），照片记录与文件保留；恢复 = 清标记；「彻底删除」（purge）才物理清理。回收站接口：`GET /api/spots?deleted=1` + restore/purge。
-- **地名搜索**（§7.8）：必须走服务端代理（统一 UA、≥1s 限速、LRU 缓存 24h），前端零感知 provider。
+- **地名搜索**（§7.8）：两级 provider——天地图视野内搜索为主（浏览器直连，Key 经 /api/config 下发；视野 0.2°→城市级 1.0° 两级外扩），服务端代理 Photon/Nominatim（bbox 软视野偏置，不加 bounded）为回退；搜索跟随地图视野，天地图失败静默降级。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。
