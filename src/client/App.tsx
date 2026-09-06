@@ -108,10 +108,10 @@ export default function App() {
     return () => clearTimeout(t);
   }, [flash]);
 
-  // 刚恢复机位的高亮：15 秒后自动消退
+  // 刚恢复机位的高亮：30 秒后自动消退（配合徽标 + 辉光 + 置顶，方便在密集地图上定位）
   useEffect(() => {
     if (recentlyRestoredIds.size === 0) return;
-    const t = setTimeout(() => setRecentlyRestoredIds(new Set()), 15_000);
+    const t = setTimeout(() => setRecentlyRestoredIds(new Set()), 30_000);
     return () => clearTimeout(t);
   }, [recentlyRestoredIds]);
 
@@ -313,16 +313,6 @@ export default function App() {
                 筛选
               </button>
             )}
-            {trashMode && (
-              <button
-                type="button"
-                onClick={() => setTrashOnly((v) => !v)}
-                title="切换地图上是否同时显示未删除的机位"
-                className={`ml-2 ${trashOnly ? 'text-gold hover:underline' : 'text-fog hover:text-chalk'}`}
-              >
-                {trashOnly ? '显示全部机位' : '仅显示已删除'}
-              </button>
-            )}
           </p>
 
           {trashMode && filtered.length > 0 && (
@@ -450,6 +440,20 @@ export default function App() {
         </div>
 
         <div className="pointer-events-auto flex shrink-0 items-start gap-2">
+          {trashMode && (
+            <button
+              type="button"
+              onClick={() => setTrashOnly((v) => !v)}
+              title="切换地图上是否同时显示未删除的机位"
+              className={`flex items-center rounded-lg border px-3 py-2 text-xs backdrop-blur transition-colors ${
+                trashOnly
+                  ? 'border-red-400/60 bg-red-400/15 text-red-300'
+                  : 'border-line bg-panel/85 text-fog hover:text-chalk'
+              }`}
+            >
+              {trashOnly ? '显示全部' : '仅显示已删除'}
+            </button>
+          )}
           <button
             type="button"
             onClick={toggleTrashMode}

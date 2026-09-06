@@ -48,7 +48,9 @@ function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIco
       : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
   return L.divIcon({
     className: `spot-marker${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,
-    html: `<span class="spot-marker__disc">${inner}</span><span class="spot-marker__ring"></span>`,
+    html: `<span class="spot-marker__disc">${inner}</span><span class="spot-marker__ring"></span>${
+      restored ? '<span class="spot-marker__badge">已恢复</span>' : ''
+    }`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
   });
@@ -206,6 +208,7 @@ export default function MapView({
             key={s.id}
             position={pos}
             icon={spotIcon(s, s.id === selectedId, restoredIds.has(s.id))}
+            zIndexOffset={restoredIds.has(s.id) ? 1000 : 0}
             draggable={s.id === movingId}
             eventHandlers={{
               click: () => onSelect(s),

@@ -193,7 +193,28 @@ body {
     0 1px 6px rgba(0, 0, 0, 0.5);
 }
 
-/* 刚恢复的机位：金色圆盘 + 绿色虚线光环脉冲，15 秒后消退 */
+/* 刚恢复的机位：金色圆盘放大 + 绿色辉光 + 徽标 + 虚线光环脉冲，30 秒后消退 */
+.spot-marker.is-restored .spot-marker__disc {
+  transform: scale(1.15);
+  box-shadow:
+    0 0 0 4px rgba(52, 211, 153, 0.4),
+    0 0 20px 8px rgba(52, 211, 153, 0.45);
+}
+.spot-marker.is-restored .spot-marker__badge {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #10b981;
+  color: #052e22;
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+}
 .spot-marker.is-restored .spot-marker__ring {
   opacity: 1;
   border-color: #34d399;
