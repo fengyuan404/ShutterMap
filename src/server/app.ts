@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppDeps } from './mappers';
 import { healthRoutes } from './routes/health';
+import { configRoutes } from './routes/config';
 import { spotRoutes } from './routes/spots';
 import { geocodeRoutes } from './routes/geocode';
 import { photoRoutes } from './routes/photos';
@@ -15,6 +16,7 @@ export function createApiApp(deps: AppDeps): Hono {
   });
 
   app.route('/api', healthRoutes(deps));
+  app.route('/api', configRoutes(deps));
   app.route('/api', spotRoutes(deps));
   app.route('/api', geocodeRoutes(deps));
   app.route('/api', photoRoutes(deps));

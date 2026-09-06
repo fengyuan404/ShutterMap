@@ -9,6 +9,8 @@ export interface AppDeps {
   mediaDir: string;
   version: string;
   geocoder: Geocoder;
+  /** 天地图浏览器端 Key（SHUTTERMAP_TIANDITU_KEY）；null = 未配置，不下发天地图图层 */
+  tiandituKey: string | null;
 }
 
 export interface SpotRow {

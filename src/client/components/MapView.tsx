@@ -11,7 +11,13 @@ export interface FlyTarget {
   k: number;
 }
 
-export type BaseLayer = 'standard' | 'satellite';
+export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
+
+/** 天地图瓦片模板（服务端 /api/config 下发，含 tk）；null = 未配置 Key，图层不可用 */
+export interface TiandituLayers {
+  vecUrl: string;
+  cvaUrl: string;
+}
 
 interface MapViewProps {
   spots: SpotDTO[];
@@ -21,6 +27,7 @@ interface MapViewProps {
   movingId: string | null;
   movingPos: { lat: number; lng: number } | null;
   layer: BaseLayer;
+  tianditu: TiandituLayers | null;
   flyTarget: FlyTarget | null;
   locating: boolean;
   trashMode: boolean;
@@ -154,6 +161,7 @@ export default function MapView({
   movingId,
   movingPos,
   layer,
+  tianditu,
   flyTarget,
   locating,
   trashMode,
@@ -180,14 +188,34 @@ export default function MapView({
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
-      ) : (
+      ) : layer === 'satellite' ? (
         <TileLayer
           className="tile-sat"
           attribution="Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics"
           url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           maxZoom={19}
         />
-      )}
+      ) : tianditu ? (
+        // 天地图 CGCS2000 与 WGS-84 厘米级一致（§7.1），marker 无需任何纠偏；
+        // 矢量底图 vec_w + 中文注记 cva_w 两层叠加（注记层解决小区名等显示不全）
+        <>
+          <TileLayer
+            className="tile-dim"
+            attribution='&copy; <a href="https://www.tianditu.gov.cn/">天地图</a>'
+            url={tianditu.vecUrl}
+            subdomains="01234567"
+            maxNativeZoom={18}
+            maxZoom={19}
+          />
+          <TileLayer
+            className="tile-dim"
+            url={tianditu.cvaUrl}
+            subdomains="01234567"
+            maxNativeZoom={18}
+            maxZoom={19}
+          />
+        </>
+      ) : null}
 
       <MapClickLayer
         picking={placing || moving}

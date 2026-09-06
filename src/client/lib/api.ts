@@ -4,6 +4,7 @@
  */
 import { spotsQueryToString } from '../../shared/api';
 import type {
+  AppConfigDTO,
   BackupInfo,
   BackupResult,
   GeocodeResult,
@@ -54,6 +55,7 @@ const jsonBody = (body: unknown): RequestInit => ({
 
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
+  getAppConfig: () => request<AppConfigDTO>('/api/config'),
 
   listSpots: (params?: SpotListParams) => {
     const qs = params ? spotsQueryToString(params) : '';

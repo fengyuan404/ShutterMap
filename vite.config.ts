@@ -33,7 +33,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         runtimeCaching: [
           {
-            // 瓦片：CacheFirst，LRU 300 条 / 14 天（§7.5 野外弱网可用）
+            // 瓦片：CacheFirst，LRU 300 条 / 14 天（§7.5 野外弱网可用）。
+            // 天地图（t{0-7}.tianditu.gov.cn）按其服务条款不持久缓存，刻意不列入（§7.1）
             urlPattern: /^https:\/\/(tile\.openstreetmap\.org|server\.arcgisonline\.com)\/.*/i,
             handler: 'CacheFirst',
             options: {

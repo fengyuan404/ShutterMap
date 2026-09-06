@@ -14,10 +14,13 @@ const { version } = require('../../package.json') as { version: string };
 const paths = resolvePaths();
 const db = openDatabase();
 
+// 天地图 Key 只存服务端（§7.1），瓦片模板经 GET /api/config 下发；空串视为未配置
+const tiandituKey = process.env.SHUTTERMAP_TIANDITU_KEY?.trim() || null;
+
 const app = new Hono();
 app.route(
   '/',
-  createApiApp({ db, mediaDir: paths.mediaDir, version, geocoder: createGeocoder() }),
+  createApiApp({ db, mediaDir: paths.mediaDir, version, geocoder: createGeocoder(), tiandituKey }),
 );
 
 // /media/{originals,web,thumbs}/... → data/media/...（§7.4）

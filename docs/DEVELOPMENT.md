@@ -36,7 +36,7 @@
 ### 2.1 MVP（M1–M4，第一期交付）
 
 **地图核心**
-- 底图图层切换：OpenStreetMap 标准图 / Esri World Imagery 卫星影像（均免费、无需 API Key）。
+- 底图图层切换：OpenStreetMap 标准图 / Esri World Imagery 卫星影像（均免费、无需 API Key）；可选第三档**天地图矢量图 + 中文注记**（服务端配置 `SHUTTERMAP_TIANDITU_KEY` 后出现，中文小区/楼栋注记更全；CGCS2000 与 WGS-84 厘米级一致、零纠偏，Key 管理见 §7.1）。
 - **地点搜索**：地图上的搜索框，输入地名/POI（支持中文），下拉候选，选中后地图飞行定位（见 §7.8）；定位后可直接在目标处点选建机位。
 - **建机位主流程（三步）**：点击"添加机位"进入放置模式 → 在地图上点选位置（或搜索定位后点选，或手机端用"标记我所在位置"）→ 弹出表单填写保存，添加成功。表单仅名称必填度最低（可为空，默认"未命名机位"），保证 10 秒内完成一个机位的录入；其余字段（朝向/焦段/标签/备注）随时可补。
 - 机位标记：标记点带朝向箭头（按朝向角度旋转）；点击查看详情；**位置不可直接拖动**——调整位置须在编辑表单点「更改位置」进入移动模式（拖动标记或点击地图取点，底部横幅实时显示草稿坐标），「确定」才落库、「取消」保持原位；防止手误拖动导致机位坐标永久偏移。
@@ -74,7 +74,7 @@
 
 ### 2.3 明确预留的设计
 
-- 底图图层做抽象（tile provider 配置化），日后可一键加入天地图/高德图层（届时注意 GCJ-02 偏移，见 §7.1）。
+- 底图图层已扩展为三档：OSM 标准图 / Esri 卫星影像 / 天地图矢量+中文注记（接入决策见 §7.1）；tile provider 配置化使日后加高德/百度图层成为可能（届时必须做 GCJ-02/BD-09 ↔ WGS-84 转换，存储仍是 WGS-84）。
 - 地理编码服务做抽象（geocoder provider 配置化），搜索质量不满意时可换天地图等国内服务（见 §7.8）。
 
 ---
@@ -123,12 +123,13 @@
 
 外部服务（浏览器直连瓦片；地名搜索由服务端代理转发）：
   OSM 标准瓦片 / Esri World Imagery 卫星瓦片（免费，无需 Key）
+  天地图矢量+注记瓦片（可选；Key 服务端持有，模板经 /api/config 下发）
   Photon / Nominatim 地名搜索（免费，无需 Key，服务端代理并缓存）
 ```
 
 数据流要点：
 - 筛选在**前端**执行（机位量级为个人几百个，一次全量拉取 + 内存过滤最简单且即时联动）；服务端保留相同筛选参数能力（`shared/filter.ts` 两端复用），为 V2 数据量增长留后路。
-- 图片由浏览器直连本服务 `/media/` 读取；瓦片由浏览器直连 OSM/Esri CDN；**地名搜索经服务端代理**（遵守上游使用政策 + 缓存，见 §7.8）。
+- 图片由浏览器直连本服务 `/media/` 读取；瓦片由浏览器直连 OSM/Esri/天地图 CDN；**地名搜索经服务端代理**（遵守上游使用政策 + 缓存，见 §7.8）。
 
 ---
 
@@ -216,6 +217,7 @@ interface FilterQuery {
 | GET | `/api/spots/:id/photos` | — | `PhotoDTO[]`（契约补充：原表只有上传端点，无列表端点则刷新后无法展示样张） |
 | GET | `/api/backups` | — | `BackupInfo[]`（名称/时间/大小/机位数，新→旧） |
 | POST | `/api/backups` | — | `BackupResult`（数据无变化时 `{changed:false}` 不重复备份） |
+| GET | `/api/config` | — | `AppConfigDTO`（契约补充：天地图瓦片 URL 模板下发，Key 只在服务端；未配置时字段为 null） |
 | GET | `/media/{originals,web,thumbs}/...` | — | 静态图片 |
 | GET | `/api/export?format=geojson` | — | GeoJSON（照片以 URL 引用） |
 | POST | `/api/import` | body: GeoJSON | `{ imported: number }` |
@@ -310,9 +312,9 @@ export interface GeocodeResult { name: string; lat: number; lng: number; }
 
 ### 7.1 坐标体系（重要）
 
-- 全链路统一 **WGS-84**：OSM/Esri 底图、地名搜索结果、手机 Geolocation 均为 WGS-84，**无任何偏移转换**。
-- 若日后接入天地图（WGS-84，同样无偏移）零成本；接入高德/百度则必须做 GCJ-02/BD-09 ↔ WGS-84 转换（底图显示转换、存储仍是 WGS-84），已通过图层抽象预留。
-- **天地图 Key 安全提醒**：天地图 Key 不区分浏览器端/服务器端，瓦片与搜索接口一个 Key 通用，泄露即被盗刷配额。约定：① Key 一律经环境变量注入（如 `SHUTTERMAP_TIANDITU_KEY`），不硬编码、不提交进 git；② Key 只放服务端持有——瓦片 URL 模板由服务端接口下发、地名搜索继续走 §7.8 的服务端代理，前端零感知；③ 瓦片若由浏览器直连，Key 必然出现在前端网络请求中，若要求完全不出现在前端，需改为瓦片服务端代理转发（代价是延迟与服务器流量）；④ 其瓦片条款禁止持久缓存/批量下载，Workbox 运行时缓存需对该图层单独关闭或调小。
+- 全链路统一 **WGS-84**：OSM/Esri/天地图底图、地名搜索结果、手机 Geolocation 均为 WGS-84（天地图用 CGCS2000，与 WGS-84 同为地心坐标系、实现差异厘米级，机位米级精度下视为一致），**无任何偏移转换**。
+- **天地图矢量+注记已接入**（2026-09，`_w` 系列球面墨卡托切片，与 Leaflet 默认 CRS 一致，零投影改造）；接入高德/百度则必须做 GCJ-02/BD-09 ↔ WGS-84 转换（底图显示转换、存储仍是 WGS-84），图层结构已按 provider 预留。
+- **天地图 Key 安全提醒**：天地图 Key 不区分浏览器端/服务器端，瓦片与搜索接口一个 Key 通用，泄露即被盗刷配额。约定：① Key 一律经环境变量注入（`SHUTTERMAP_TIANDITU_KEY`，空串视为未配置），不硬编码、不提交进 git；② Key 只放服务端持有——瓦片 URL 模板由 `GET /api/config` 下发（已实现）、地名搜索如切天地图继续走 §7.8 的服务端代理，前端零感知；③ 瓦片由浏览器直连，Key 必然出现在前端网络请求中，属浏览器端 Key 的正常形态，靠白名单 + 配额控制——**Key 需为「浏览器端」类型并把实际访问源（localhost、Tailscale 主机名/IP）加入白名单，否则瓦片 403**；④ 其瓦片条款禁止持久缓存/批量下载——Workbox 运行时缓存对该图层保持关闭（vite.config.ts 的 `map-tiles` 正则刻意不含 tianditu 域名，勿加）。
 
 ### 7.2 朝向的存储与筛选
 
@@ -348,7 +350,7 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 
 ### 7.5 PWA 与缓存
 
-- `vite-plugin-pwa`：app shell（HTML/JS/CSS）precache；OSM/Esri 瓦片与 `/media/` 图片用 Workbox `CacheFirst` 运行时缓存（设容量上限，如 300 条/50MB，LRU 淘汰）——常用区域的地图和看过的样张在野外弱网下也能打开。
+- `vite-plugin-pwa`：app shell（HTML/JS/CSS）precache；OSM/Esri 瓦片与 `/media/` 图片用 Workbox `CacheFirst` 运行时缓存（设容量上限，如 300 条/50MB，LRU 淘汰）——常用区域的地图和看过的样张在野外弱网下也能打开。**天地图瓦片按其条款不参与运行时缓存**（§7.1）。
 - **数据接口用 `NetworkFirst`（网络优先，超时 3s 回退缓存）**：增删改后的 invalidate-refetch 必须拿到最新数据，禁止 `StaleWhileRevalidate`（旧数据先返回会吞掉 refetch，表现为操作后必须手动刷新才生效——2026-09 踩坑记录）；离线时读缓存可看；离线新建机位（V3）可做 IndexedDB 队列，暂不做。
 - SW 更新策略 `registerType: 'prompt'`：检测到新版本不自动重载页面，由页面内提示条（UpdatePrompt 组件）请用户确认刷新，避免操作中组件状态归零。
 
@@ -389,7 +391,7 @@ shutter-map/
 │  │  └─ main.tsx
 │  ├─ server/
 │  │  ├─ index.ts             # Hono 入口：/api + 静态 dist + /media
-│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts
+│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts
 │  │  ├─ services/            # exif.ts / images.ts / geocoder.ts (Photon→Nominatim)
 │  │  └─ db.ts                # better-sqlite3 初始化 + migration
 │  ├─ shared/
@@ -428,7 +430,7 @@ shutter-map/
 | 地名搜索对冷门小地名覆盖不足 | 地图直接点选是永远可用的兜底路径；必要时按 §7.8 切换国内地理编码服务 |
 | 部分样张无 EXIF（微信传输/截图会抹掉参数） | 参数展示为"未知"不阻塞；机位焦段以手填为准 |
 | HEIC 转码依赖 | MVP 限定常见格式 + 提示转换；V2 评估服务端支持 |
-| OSM/Esri 瓦片与 Photon/Nominatim 使用政策 | 个人量级完全没问题；必须保留 attribution；搜索走服务端代理并缓存限速（§7.8） |
+| OSM/Esri/天地图 瓦片与 Photon/Nominatim 使用政策 | 个人量级完全没问题；必须保留 attribution；天地图瓦片不参与 SW 持久缓存（§7.1）；搜索走服务端代理并缓存限速（§7.8） |
 | better-sqlite3 原生模块在 NAS(ARM) 编译 | Docker 镜像内构建解决；Windows x64 有预编译包 |
 | 手机端地图手势与页面滚动冲突 | Leaflet 触摸参数调优 + 全屏地图布局（不做页内滚动地图） |
 | 数据丢失 | `data/` 目录备份脚本（§7.6），纳入日常备份 |

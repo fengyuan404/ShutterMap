@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-05（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；标记防误拖修复 ✅，实机走查通过）
+> 最后更新：2026-09-06（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图接入 ✅，真实 Key 实机走查通过）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -40,6 +40,7 @@
 | M4 移动端与交付 | 响应式、底部抽屉、PWA、Geolocation、部署 | ✅ 已完成 |
 | V2-1 网页备份 | 立即备份/无变化提示/备份列表，SQLite 在线备份 + 硬链接，保留 20 份 | ✅ 已完成 |
 | V2-2 回收站 | 机位软删除/红色标记/批量恢复与彻底删除 | ✅ 已完成 |
+| 天地图底图 | 第三底图：矢量+中文注记（可选档），Key 服务端持有、瓦片模板经 /api/config 下发 | ✅ 已完成 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
 ### 已完成明细
@@ -95,6 +96,13 @@
   - 恢复当场变金：双显后恢复的机位从红色集合"搬家"到金色集合，marker 自动换色，无需退出回收站模式；SpotDetail 底部按钮从按"回收站模式"分派改为按**机位自身 `deletedAt`** 分派（双显下会点到未删除机位，其详情应为编辑/删除）。
   - 防误恢复：恢复后出现「已恢复 N 个机位 · 撤销 · 关闭」toast（10 秒），撤销 = 再次软删除原路回回收站（零风险）；刚恢复的 marker 三重强调——**绿色辉光圆盘放大 + 上方「已恢复」文字徽标 + zIndexOffset 置顶**，光环脉冲 30 秒，密集地图上也一眼可见，方便定位刚动了哪些。选中详情在仅显模式下恢复后收起、双显下保留。
   - **开关位置教训**：窄窗口（<768px）走手机布局时左列整个隐藏，藏在列表头里的控件用户根本看不到——回收站这类全局开关要放**顶部工具栏**（双端可见），不要放进抽屉内的列表头。
+- **天地图底图接入（用户需求：标准图层小区名等中文注记不全）**（typecheck ✅ · 测试 51/51 ✅ · build ✅ · 真实 Key 实机走查 ✅）：
+  - 坐标可行性结论：天地图 CGCS2000 与 WGS-84 同为地心坐标系、厘米级差异，机位场景零纠偏；选 `_w` 系列（EPSG:3857 球面墨卡托切片）与 Leaflet 默认 CRS 一致，零投影改造。实测：同一视野下六个 marker 在 OSM 与天地图两层**像素位置完全一致**。
+  - 契约先行：`AppConfigDTO { tiandituVecUrl, tiandituCvaUrl }` + `GET /api/config`（`routes/config.ts`）——瓦片 URL 模板（含 tk）由服务端拼好下发；Key 只存服务端 `SHUTTERMAP_TIANDITU_KEY`（trim，空串视为未配置，`AppDeps.tiandituKey` 注入）；`config.test.ts` 冒烟（null 态 + 模板态），三个既有测试构造处补 `tiandituKey: null`。
+  - 前端：`BaseLayer` 扩展 `'tianditu'`，vec_w 底图 + cva_w 中文注记双层 TileLayer 叠加（DOM 顺序保证注记在上；subdomains t0–t7、maxNativeZoom 18、沿用 `.tile-dim` 压暗、attribution 加天地图）；`hooks/useConfig.ts`（staleTime Infinity）+ 配置消失时 clamp 回标准图层；切换 UI **桌面三档 segmented（`md:flex`）/ 手机单按钮循环切换（`md:hidden`）**——手机 header 右簇放不下三档 segmented，会挤爆搜索框，循环按钮反而比原双档 segmented 更窄；未配置 Key 时桌面隐藏该档、手机循环跳过。
+  - PWA：SW runtimeCaching **刻意不加 tianditu 域名**（其瓦片条款禁止持久缓存/批量下载），vite.config.ts 留注释防误加；离线弱网由 OSM/Esri 缓存承担。
+  - 走查记录：假 Key 下请求正确打到 t0–t7（vec+cva 双层都在发），瓦片 403 不渲染但 UI 稳定不崩；真实 Key（用户提供）下出图成功，村庄/大厦/公园/道路编号等注记明显比 OSM 全，压暗与 attribution 正常，切回 OSM/卫星无回归。
+  - 文档：DEVELOPMENT.md（§2.1/§2.3/§4/§6.1/§7.1/§7.5/§8/§10）与 DEPLOYMENT.md §1（`SHUTTERMAP_TIANDITU_KEY`、白名单须含实际访问源否则 403）已同步。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -168,7 +176,7 @@ D:\ShutterMap\
 ## 7. 关键设计决策速记（细节以 DEVELOPMENT.md 对应章节为准）
 
 - **契约对齐机制**（§6.4）：类型集中在 `src/shared/api.ts`；Hono `app.request()` 内存冒烟测试；前端禁止手写假数据；dev 由 Vite 代理联调。
-- **坐标**（§7.1）：全链路 WGS-84，无偏移转换；OSM/Esri 瓦片与 Photon/Nominatim 均为 WGS-84。
+- **坐标**（§7.1）：全链路 WGS-84，无偏移转换；OSM/Esri 瓦片与 Photon/Nominatim 均为 WGS-84。天地图 CGCS2000 与 WGS-84 厘米级一致（实测 marker 零偏移），零转换接入；Key 只存服务端（`SHUTTERMAP_TIANDITU_KEY`），瓦片模板经 `GET /api/config` 下发，SW 不缓存天地图瓦片（条款约束）。
 - **朝向**（§7.2）：存 0–359 整数，八方位各 45° 扇区，筛选用环形区间（见 `shared/filter.ts` 的 `angleDiff/inSector`）。
 - **焦段**（§7.3）：机位存区间 [min,max]，查询按容差展开为区间，**两区间有交集即命中**；快捷档：广角≤35 / 标准24–70 / 长焦≥70 / 超长焦≥200。
 - **图片管线**（§7.4）：三档 `originals/web(≤2048 WebP)/thumbs(≤480 WebP)`，按 `data/media/{档位}/{yyyyMM}/{id}.webp` 组织，库内存相对路径；EXIF 只读拍摄参数，**不读 GPS**。

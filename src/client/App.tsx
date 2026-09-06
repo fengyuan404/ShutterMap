@@ -12,6 +12,7 @@ import UpdatePrompt from './components/UpdatePrompt';
 import { spotMatchesQuery } from '../shared/filter';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
+import { useAppConfig } from './hooks/useConfig';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery } from '../shared/types';
 
@@ -57,6 +58,22 @@ export default function App() {
   const [undoIds, setUndoIds] = useState<string[] | null>(null);
 
   const trashQuery = useTrashSpots(trashMode);
+  const { data: appConfig } = useAppConfig();
+  /** 天地图瓦片模板；null = 服务端未配置 Key（图层入口禁用） */
+  const tianditu = useMemo(() => {
+    const vec = appConfig?.tiandituVecUrl;
+    const cva = appConfig?.tiandituCvaUrl;
+    return vec && cva ? { vecUrl: vec, cvaUrl: cva } : null;
+  }, [appConfig]);
+  /** 可选底图集合：未配置天地图 Key 时不出现该档 */
+  const layerOptions = (tianditu
+    ? ['standard', 'satellite', 'tianditu']
+    : ['standard', 'satellite']) as BaseLayer[];
+  const layerLabel: Record<BaseLayer, string> = {
+    standard: '标准',
+    satellite: '卫星',
+    tianditu: '天地图',
+  };
   const activeSpots = useMemo(() => spotsQuery.data ?? [], [spotsQuery.data]);
   const trashSpots = useMemo(() => trashQuery.data ?? [], [trashQuery.data]);
   /** 列表/操作条数据源：回收站模式的列表只操作回收站条目 */
@@ -101,6 +118,11 @@ export default function App() {
 
   // 切换选中机位时收起样张浮层
   useEffect(() => setViewingPhotoId(null), [selectedId]);
+
+  // 天地图依赖服务端下发的模板；配置消失（如重启未带 Key）时退回标准图层
+  useEffect(() => {
+    if (layer === 'tianditu' && !tianditu) setLayer('standard');
+  }, [layer, tianditu]);
 
   useEffect(() => {
     if (!flash) return;
@@ -408,6 +430,7 @@ export default function App() {
         movingId={moving?.spot.id ?? null}
         movingPos={moving ? { lat: moving.lat, lng: moving.lng } : null}
         layer={layer}
+        tianditu={tianditu}
         flyTarget={flyTarget}
         locating={locating}
         trashMode={trashMode}
@@ -500,22 +523,34 @@ export default function App() {
               </span>
             )}
           </button>
-          <div className="flex rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur">
-            {(
-              [
-                ['standard', '标准'],
-                ['satellite', '卫星'],
-              ] as const
-            ).map(([value, label]) => (
+          {/* 桌面：三档底图 segmented；手机换为单按钮循环切换（header 放不下四组控件） */}
+          <button
+            type="button"
+            onClick={() =>
+              setLayer(layerOptions[(Math.max(layerOptions.indexOf(layer), 0) + 1) % layerOptions.length])
+            }
+            aria-label="切换底图"
+            title="切换底图"
+            className="flex items-center gap-1.5 rounded-lg border border-line bg-panel/85 px-3 py-2 text-xs text-fog backdrop-blur transition-colors hover:text-chalk md:hidden"
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="9" height="9" rx="1.5" />
+              <rect x="12" y="11" width="9" height="9" rx="1.5" />
+            </svg>
+            {layerLabel[layer]}
+          </button>
+          <div className="hidden rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur md:flex">
+            {layerOptions.map((value) => (
               <button
                 key={value}
                 type="button"
                 onClick={() => setLayer(value)}
+                title={value === 'tianditu' ? '天地图（中文注记更全）' : undefined}
                 className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
                   layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
                 }`}
               >
-                {label}
+                {layerLabel[value]}
               </button>
             ))}
           </div>

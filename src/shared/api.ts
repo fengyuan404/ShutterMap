@@ -110,6 +110,20 @@ export interface ImportResult {
 }
 
 // ---------------------------------------------------------------------------
+// 运行时配置（契约补充：GET /api/config，DEVELOPMENT.md §6.1 未列出）
+// 天地图 Key 只存服务端（SHUTTERMAP_TIANDITU_KEY），此处下发的是已拼好 tk 的
+// 瓦片 URL 模板（{s}/{x}/{y}/{z} 由 Leaflet 填充），Key 不进前端构建产物；
+// null = 服务端未配置，前端隐藏天地图图层入口。
+// ---------------------------------------------------------------------------
+
+export interface AppConfigDTO {
+  /** 天地图矢量底图模板（T=vec_w，EPSG:3857，与 Leaflet 默认 CRS 一致） */
+  tiandituVecUrl: string | null;
+  /** 天地图中文注记模板（T=cva_w，叠加在矢量底图上） */
+  tiandituCvaUrl: string | null;
+}
+
+// ---------------------------------------------------------------------------
 // 备份（§6.1 补登记：GET/POST /api/backups）
 // 备份产物：<backupRoot>/shuttermap-YYYYMMDD-HHmmss/（SQLite 在线备份 + media 硬链接）
 // ---------------------------------------------------------------------------

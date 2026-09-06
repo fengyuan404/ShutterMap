@@ -13,6 +13,7 @@ pnpm start          # 生产模式：http://0.0.0.0:3001
 - 端口：`PORT=3001`（可用环境变量覆盖）。
 - 数据目录：默认 `<项目>/data`，可用 `SHUTTERMAP_DATA_DIR` 指到别处（如 D 盘数据盘）。
 - 原图保留：默认开；`SHUTTERMAP_KEEP_ORIGINALS=false` 只存 web/thumb 两档。
+- 天地图底图（可选）：`SHUTTERMAP_TIANDITU_KEY=<你的 Key>`。配置后底图切换出现「天地图」档（矢量图 + 中文注记，小区名等显示更全）。Key 在[天地图控制台](https://console.tianditu.gov.cn/api/key)申请，须为「浏览器端」类型，并把实际访问源（`localhost`、Tailscale IP/MagicDNS 名）加入白名单——白名单不含访问源时瓦片 403（表现为该图层空白）。不配置则该档隐藏，OSM/Esri 不受影响；Key 只存服务端，瓦片模板经 `GET /api/config` 下发，不入前端构建产物，SW 也不持久缓存其瓦片（DEVELOPMENT.md §7.1）。
 - 验证：浏览器打开 `http://<主机>:3001`，`GET /api/health` 返回 `{ok:true,...}`。
 
 ## 2. Windows 开机自启（任务计划程序）
