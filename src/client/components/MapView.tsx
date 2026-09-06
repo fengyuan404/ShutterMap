@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
+import { fovConePoints, horizontalFovDeg } from '../../shared/fov';
 import { destinationPoint } from '../../shared/sun';
 import type { MapBounds } from '../lib/search';
 
@@ -21,6 +22,15 @@ export interface SunLines {
   lng: number;
   sunriseAzimuth: number;
   sunsetAzimuth: number;
+}
+
+/** 选中机位的 FOV 取景锥参数（App 从勾选焦段派生，§7.11） */
+export interface FovCone {
+  lat: number;
+  lng: number;
+  headingDeg: number;
+  /** 勾选的焦段（1-2 个，全画幅水平视场） */
+  focals: number[];
 }
 
 export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
@@ -58,6 +68,8 @@ interface MapViewProps {
   searchPin?: { lat: number; lng: number } | null;
   /** 选中机位的日出/日落方位线；null = 不画 */
   sunLines?: SunLines | null;
+  /** 选中机位的 FOV 取景锥；null = 不画 */
+  fovCone?: FovCone | null;
 }
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
@@ -306,9 +318,15 @@ function SpotLayer({
   );
 }
 
-/** 方位线长度：视野对角线的 30%，下限 1km（放大到街区级线仍可辨） */
-const sunLineLengthM = (map: L.Map): number =>
-  Math.max(1000, map.getBounds().getNorthWest().distanceTo(map.getBounds().getSouthEast()) * 0.3);
+/** 视野对角线长度（米）：太阳线/FOV 锥等地图标注的屏幕自适应基准 */
+const viewDiagonalM = (map: L.Map): number =>
+  map.getBounds().getNorthWest().distanceTo(map.getBounds().getSouthEast());
+
+/** 太阳方位线长度：视野对角线的 30%，下限 1km（放大到街区级线仍可辨） */
+const sunLineLengthM = (map: L.Map): number => Math.max(1000, viewDiagonalM(map) * 0.3);
+
+/** FOV 锥半径：与太阳线同基准，两层标注视觉尺度一致 */
+const fovRadiusM = (map: L.Map): number => Math.max(1000, viewDiagonalM(map) * 0.3);
 
 /**
  * 太阳方位线：选中机位的日出/日落方向虚线（颜色与详情光线区图例一致：日出亮金/日落暗金）。
@@ -339,6 +357,48 @@ function SunLayer({ lines }: { lines: SunLines }) {
   );
 }
 
+/**
+ * FOV 取景锥层：选中机位按勾选焦段画全画幅水平视场扇形（§7.11）。
+ * 双焦段时嵌套区分：广角端虚线浅填充、长焦端实线深填充（重叠区自然加深）；定焦/单值折中。
+ * 锥半径随视野自适应；interactive=false 不挡点击，overlayPane 天然在 marker 之下。
+ */
+function FovLayer({ cone }: { cone: FovCone }) {
+  const map = useMap();
+  const [radiusM, setRadiusM] = useState(() => fovRadiusM(map));
+  useMapEvents({
+    moveend: () => setRadiusM(fovRadiusM(map)),
+    zoomend: () => setRadiusM(fovRadiusM(map)),
+  });
+  const focals = [...cone.focals].sort((a, b) => a - b);
+  return (
+    <>
+      {focals.map((focal) => {
+        const widest = focals.length > 1 && focal === focals[0];
+        return (
+          <Polygon
+            key={focal}
+            positions={fovConePoints(
+              cone.lat,
+              cone.lng,
+              cone.headingDeg,
+              horizontalFovDeg(focal),
+              radiusM,
+            )}
+            pathOptions={{
+              color: '#f5b32b',
+              weight: 1.5,
+              opacity: 0.9,
+              fillOpacity: widest ? 0.1 : focals.length > 1 ? 0.2 : 0.16,
+              dashArray: widest ? '5 6' : undefined,
+            }}
+            interactive={false}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 export default function MapView({
   spots,
   selectedId,
@@ -360,6 +420,7 @@ export default function MapView({
   cluster = true,
   searchPin,
   sunLines,
+  fovCone,
 }: MapViewProps) {
   const moving = movingId != null;
   return (
@@ -435,6 +496,9 @@ export default function MapView({
 
       {/* 日出/日落方位线：跟随选中机位与选定日期 */}
       {sunLines && <SunLayer lines={sunLines} />}
+
+      {/* FOV 取景锥：跟随选中机位与勾选焦段 */}
+      {fovCone && <FovLayer cone={fovCone} />}
 
       {/* 搜索落点图钉：置于机位层之上（zIndexOffset 压过聚合圆盘），不可交互不挡点击 */}
       {searchPin && (

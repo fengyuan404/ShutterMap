@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SECTOR_CENTERS, inSector } from '../../shared/filter';
+import { horizontalFovDeg } from '../../shared/fov';
 import {
   bestLightTime,
   DIRECT_LIGHT_MAX_DIFF,
@@ -34,6 +35,65 @@ export const focalText = (min: number | null, max: number | null): string => {
   const v = min ?? (max as number);
   return `${v} mm 定焦`;
 };
+
+/** FOV 锥小图例：虚线弧=广角端（浅填充）、实线弧=长焦端（深填充），与地图描边一一对应 */
+const FovFan = ({ dashed }: { dashed: boolean }) => (
+  <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" aria-hidden>
+    <path
+      d="M10 13 L6 6.07 A8 8 0 0 1 14 6.07 Z"
+      fill="var(--color-gold)"
+      fillOpacity={dashed ? 0.35 : 0.8}
+      stroke="var(--color-gold)"
+      strokeWidth="1.4"
+      strokeDasharray={dashed ? '2.5 2' : undefined}
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/** FOV 取景范围区块：勾选焦段 → 地图叠加全画幅水平视场扇形（§7.11；滑动焦段留待后续反馈） */
+function FovSection({
+  options,
+  checked,
+  onToggle,
+}: {
+  options: number[];
+  checked: number[];
+  onToggle: (focal: number) => void;
+}) {
+  return (
+    <div className="mt-4 rounded-md border border-gold/25 bg-gold/[0.04] p-3">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <span className="font-mono text-[10px] tracking-[0.25em] text-gold">FOV · 取景范围</span>
+        <span className="font-mono text-[10px] text-fog" title="视场角按全画幅（传感器宽度 36mm）水平方向推算，不含遮挡与垂直视野">
+          全画幅 36mm
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((focal) => {
+          const on = checked.includes(focal);
+          const dashed = options.length > 1 && focal === options[0];
+          return (
+            <button
+              key={focal}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              onClick={() => onToggle(focal)}
+              title={`全画幅水平视场 ≈ ${Math.round(horizontalFovDeg(focal))}°`}
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                on ? 'border-gold/60 bg-gold/15 text-gold' : 'border-line text-fog hover:text-chalk'
+              }`}
+            >
+              <FovFan dashed={dashed} />
+              {focal}mm
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /** 方位线小色标：与地图上日出/日落虚线同色，兼作图例 */
 const SunDash = ({ color }: { color: string }) => (
@@ -129,6 +189,11 @@ interface SpotDetailProps {
   spot: SpotDTO;
   photos?: PhotoDTO[];
   uploading: boolean;
+  /** FOV 可选焦段（区间两端归一化，1-2 个；空 = 焦段未记录不显示区块） */
+  fovOptions: number[];
+  /** FOV 当前勾选的焦段（地图上画锥的依据） */
+  fovFocals: number[];
+  onToggleFocal: (focal: number) => void;
   /** 太阳光线选定日期（'YYYY-MM-DD'），与列表最佳光线排序共享 */
   sunDate: string;
   onSunDateChange: (key: string) => void;
@@ -150,6 +215,9 @@ export default function SpotDetail({
   spot,
   photos,
   uploading,
+  fovOptions,
+  fovFocals,
+  onToggleFocal,
   sunDate,
   onSunDateChange,
   onEdit,
@@ -237,7 +305,10 @@ export default function SpotDetail({
           </p>
         )}
 
-        {/* 已删除机位不显示光线区（回收站语义是清理，不是拍摄计划） */}
+        {/* FOV 与光线均为选中态的"拍摄方案"信息，回收站已删除机位不显示 */}
+        {!deleted && spot.directionDeg != null && fovOptions.length > 0 && (
+          <FovSection options={fovOptions} checked={fovFocals} onToggle={onToggleFocal} />
+        )}
         {!deleted && <SunSection spot={spot} sunDate={sunDate} onSunDateChange={onSunDateChange} />}
 
         <div className="mt-4">

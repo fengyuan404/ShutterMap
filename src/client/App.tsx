@@ -10,13 +10,14 @@ import BackupManager from './components/BackupManager';
 import UpdatePrompt from './components/UpdatePrompt';
 import SvgFilters from './components/SvgFilters';
 import { spotMatchesQuery } from '../shared/filter';
+import { fovFocalOptions } from '../shared/fov';
 import { bestLightTime, fromDateKey, getSunInfo, sortByBestLight, toDateKey } from '../shared/sun';
 import type { BestLight } from '../shared/sun';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import { useAppConfig } from './hooks/useConfig';
 import type { MapBounds } from './lib/search';
-import type { BaseLayer, FlyTarget, SunLines } from './components/MapView';
+import type { BaseLayer, FlyTarget, FovCone, SunLines } from './components/MapView';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery } from '../shared/types';
 
@@ -68,6 +69,8 @@ export default function App() {
   const [sunDateKey, setSunDateKey] = useState(() => toDateKey(new Date()));
   /** 列表按"最佳光线时间"排序（回收站模式入口隐藏且自动失效） */
   const [sortByLight, setSortByLight] = useState(false);
+  /** FOV 勾选的焦段；null = 跟随默认（最长焦端），切换选中机位时重置 */
+  const [fovFocals, setFovFocals] = useState<number[] | null>(null);
 
   const trashQuery = useTrashSpots(trashMode);
   const { data: appConfig } = useAppConfig();
@@ -150,6 +153,35 @@ export default function App() {
     };
   }, [selected, moving, sunDate]);
 
+  /** FOV 可选焦段（区间两端，1-2 个）；未记录焦段为空 */
+  const fovOptions = useMemo(
+    () => (selected ? fovFocalOptions(selected.focalMin, selected.focalMax) : []),
+    [selected],
+  );
+  /** FOV 当前勾选焦段：null 跟随默认（最长焦端）；残留勾选按当前可选过滤（防切机位瞬间闪错锥） */
+  const effectiveFovFocals = useMemo(() => {
+    if (fovOptions.length === 0) return [];
+    if (fovFocals == null) return [fovOptions[fovOptions.length - 1]];
+    return fovFocals.filter((f) => fovOptions.includes(f));
+  }, [fovFocals, fovOptions]);
+  const toggleFovFocal = (focal: number) =>
+    setFovFocals((prev) => {
+      const base =
+        prev ?? (fovOptions.length > 0 ? [fovOptions[fovOptions.length - 1]] : []);
+      return base.includes(focal) ? base.filter((f) => f !== focal) : [...base, focal];
+    });
+  /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需朝向与勾选焦段 */
+  const fovCone = useMemo<FovCone | null>(() => {
+    if (!selected || moving || selected.deletedAt != null) return null;
+    if (selected.directionDeg == null || effectiveFovFocals.length === 0) return null;
+    return {
+      lat: selected.lat,
+      lng: selected.lng,
+      headingDeg: selected.directionDeg,
+      focals: effectiveFovFocals,
+    };
+  }, [selected, moving, effectiveFovFocals]);
+
   const photosQuery = useSpotPhotos(selected?.id ?? null);
   const photoMuts = usePhotoMutations(selected?.id ?? null);
   const photos = photosQuery.data;
@@ -158,6 +190,9 @@ export default function App() {
 
   // 切换选中机位时收起样张浮层
   useEffect(() => setViewingPhotoId(null), [selectedId]);
+
+  // 切换选中机位时重置 FOV 焦段勾选（回到默认最长焦端）
+  useEffect(() => setFovFocals(null), [selectedId]);
 
   // 天地图依赖服务端下发的模板；配置消失（如重启未带 Key）时退回标准图层
   useEffect(() => {
@@ -520,6 +555,7 @@ export default function App() {
         }}
         searchPin={searchPin}
         sunLines={sunLines}
+        fovCone={fovCone}
       />
 
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
@@ -660,6 +696,9 @@ export default function App() {
             spot={selected}
             photos={photos}
             uploading={photoMuts.upload.isPending}
+            fovOptions={fovOptions}
+            fovFocals={effectiveFovFocals}
+            onToggleFocal={toggleFovFocal}
             sunDate={sunDateKey}
             onSunDateChange={setSunDateKey}
             onClose={() => setSelectedId(null)}
