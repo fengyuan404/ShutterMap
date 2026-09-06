@@ -37,7 +37,7 @@
 
 **地图核心**
 - 底图图层切换：OpenStreetMap 标准图 / Esri World Imagery 卫星影像（均免费、无需 API Key）；可选第三档**天地图矢量图 + 中文注记**（服务端配置 `SHUTTERMAP_TIANDITU_KEY` 后出现，中文小区/楼栋注记更全；CGCS2000 与 WGS-84 厘米级一致、零纠偏，Key 管理见 §7.1）。天地图层配色 = 压暗基调 + SVG 定向滤镜（`tdt-calm`，只降高速紫色带饱和度，路网退后不抢机位标记，配方见 `SvgFilters.tsx`）；四个 TileLayer 均以显式 key 强制重挂——同位置复用 + setUrl 属性更新会引发 attribution 残留与瓦片淡入竞态。
-- **地点搜索**：地图上的搜索框，输入地名/POI（支持中文，优先当前视野范围，§7.8），下拉候选，选中后地图飞行定位；定位后可直接在目标处点选建机位。
+- **地点搜索**：地图上的搜索框，输入地名/POI（支持中文，优先当前视野范围，§7.8），下拉候选（带行政区辅助分辨同名），选中后地图飞行定位并放置 10 秒落点图钉；定位后可直接在目标处点选建机位。
 - **建机位主流程（三步）**：点击"添加机位"进入放置模式 → 在地图上点选位置（或搜索定位后点选，或手机端用"标记我所在位置"）→ 弹出表单填写保存，添加成功。表单仅名称必填度最低（可为空，默认"未命名机位"），保证 10 秒内完成一个机位的录入；其余字段（朝向/焦段/标签/备注）随时可补。
 - 机位标记：标记点带朝向箭头（按朝向角度旋转）；点击查看详情；**位置不可直接拖动**——调整位置须在编辑表单点「更改位置」进入移动模式（拖动标记或点击地图取点，底部横幅实时显示草稿坐标），「确定」才落库、「取消」保持原位；防止手误拖动导致机位坐标永久偏移。
 
@@ -212,7 +212,7 @@ interface FilterQuery {
 | POST | `/api/spots/:id/photos` | multipart: `files[]`（多文件）+ 可选 `captions[]` | `PhotoDTO[]`（服务端完成 EXIF 解析 + 压缩） |
 | PATCH | `/api/photos/:id` | body: `{ caption?: string; isCover?: boolean }` | `PhotoDTO` |
 | DELETE | `/api/photos/:id` | — | 204（删除记录与三档文件） |
-| GET | `/api/geocode?q=&limit=&bbox=` | query: 地名关键词 + 可选视野 `bbox`（软偏置不限定，§7.8） | `GeocodeResult[]` |
+| GET | `/api/geocode?q=&limit=&bbox=` | query: 地名关键词 + 可选视野 `bbox`（软偏置不限定，§7.8） | `GeocodeResult[]`（含可选 `region` 行政区，展示用） |
 | GET | `/api/geocode/reverse?lat=&lng=` | query: 坐标 | `{ name: string }`（建点表单预填名称建议） |
 | GET | `/api/spots/:id/photos` | — | `PhotoDTO[]`（契约补充：原表只有上传端点，无列表端点则刷新后无法展示样张） |
 | GET | `/api/backups` | — | `BackupInfo[]`（名称/时间/大小/机位数，新→旧） |
@@ -266,7 +266,7 @@ export interface SpotDTO extends Omit<SpotCreateInput, never> {
   createdAt: string; updatedAt: string;
 }
 
-export interface GeocodeResult { name: string; lat: number; lng: number; }
+export interface GeocodeResult { name: string; lat: number; lng: number; region?: string; }
 ```
 
 示例——`POST /api/spots`：
@@ -373,12 +373,19 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **回退：服务端代理 Photon（主）→ Nominatim（备）**（`/api/geocode`，保留）：① 未配置天地图 Key；② 天地图零结果（如海外地名）；③ 天地图请求失败。代理存在的原因：遵守上游使用政策（统一 UA、限速 ≥1.1s）、内存 LRU 缓存 24h、上游可替换时前端零感知。
 - **视野偏置（软性）**：前端把地图视野随 `/api/geocode?bbox=` 传给服务端，Photon 加 `lat/lon`（视野中心）、Nominatim 加 `viewbox`（不带 `bounded=1`）——只影响排序、不限定范围，保留"故意搜外地同名"的能力；bbox 计入服务端缓存 key。
 - 天地图失败（网络/配额/Key 异常）**静默回退**，用户无感；全链失败才显示"搜索服务暂时不可用"。兜底路径仍是地图直接点选，不阻塞建点。
+- **region 行政区字段**：天地图侧需请求 `show: 2`（详细 POI 档）才返回 province/city/county（基本档实测为空），region 取「市 · 区」；Photon/Nominatim 侧从行政区划属性拆出（name 保持纯名称，不再拼进行内）。候选行展示「坐标 · region」，辅助分辨同名地点。
+- **落点高亮图钉**：选中候选后地图飞行至目标并放置金色脉冲图钉（`searchPin`，样式区别于机位圆盘避免误认），10 秒自动消失；`interactive=false` 不挡交互，`zIndexOffset` 压过机位与聚合圆盘。
 
 ### 7.9 地图缩放聚合（低缩放级别防标点拥挤）
 
 - **问题**：marker 为 30px 固定像素 divIcon，不随缩放变化；机位多时缩小地图，同城机位在屏幕上挤成一团。
-- **方案**：自研网格聚合，**零新依赖**（评估过 supercluster / leaflet.markercluster，个人量级数据用不上其性能与蜘蛛展开）。缩放 < `UNCLUSTER_ZOOM`（13）时把邻近机位按等度数网格合并为「金色数字圆盘」，点击圆盘 `flyToBounds`（padding 60、maxZoom 18）飞近逐级散开；缩放 ≥ 13 原样逐点渲染，与无聚合时一致。13 与首屏 `FitSpotsOnce` 的 maxZoom 对齐，列表点选 flyTo 15 也在其上——**首屏与选中跳转永远落在无聚合区**。
-- **纯逻辑与渲染分层**：网格分组是纯函数 `shared/cluster.ts`（`clusterSpots`，Vitest 覆盖）——cell 边长 ≈ 56.25/2^zoom 度（约 40 屏幕像素，随 zoom 每级减半），**经度按 cos(lat) 放宽**修正高纬收缩；质心取簇内平均；仅覆盖中国及周边经度范围，不处理跨 180° 经线。渲染在 `MapView` 内的 `SpotLayer` 子组件（持 `useMap`）：`zoomend` 维护 zoom state，`useMemo` 分组，簇渲染 `clusterIcon`（34px 金盘 + 等宽数字，>99 显示 99+）。
+- **方案**：自研网格聚合，**零新依赖**（评估过 supercluster / leaflet.markercluster，个人量级数据用不上其性能与蜘蛛展开）。缩放 < `UNCLUSTER_ZOOM`（14）时把邻近机位按等度数网格合并为「金色数字圆盘」，点击圆盘 `flyToBounds`（padding 60、maxZoom 18）飞近逐级散开；缩放 ≥ 14 原样逐点渲染，与无聚合时一致。
+- **触发边界（用户反馈调参：合并不要太早）**，三个参数都在 `shared/cluster.ts` 顶部：
+  - `UNCLUSTER_ZOOM = 14`：放大到街区级永远独立（对齐列表点选/搜索定位的 flyTo 15）；
+  - `clusterCellSize` ≈ 39.375/2^zoom 度（约 **28 屏幕像素**，2026-09 由 40px 收紧）——28px 内（约半个圆盘直径的呼吸距离）之外不算"邻近"；
+  - `MIN_CLUSTER_SIZE = 3`：同格至少 3 个机位才合并，**两两相邻永不合并**。
+  - 实测（6 机位分布 ~15km）：zoom 10–13 全部独立，zoom 8 才聚成两个「3」圆盘。
+- **纯逻辑与渲染分层**：网格分组是纯函数 `shared/cluster.ts`（`clusterSpots`，Vitest 覆盖）——**经度按 cos(lat) 放宽**修正高纬收缩；质心取簇内平均；仅覆盖中国及周边经度范围，不处理跨 180° 经线。渲染在 `MapView` 内的 `SpotLayer` 子组件（持 `useMap`）：`zoomend` 维护 zoom state，`useMemo` 分组，簇渲染 `clusterIcon`（34px 金盘 + 等宽数字，>99 显示 99+）。
 - **回收站双显的表达**：簇内全是未删除 → 金盘；全是已删除 → 暗红盘（同 `.is-deleted` marker）；混合 → 金盘 + 右上红角标（已删除数，`.is-mixed`）。红/金构成由 `deletedCount` 推导。
 - **强制独立（不参与聚合）**：`selectedId`（选中可见）、`movingId`（拖拽草稿）、`restoredIds`（恢复高亮不被吞）先抽出为独立 marker，其余进分组——`soloIds` 集合过滤。
 - **开关**：顶部工具栏「聚合邻近机位」图标按钮（`clusterOn`，默认开，激活态金色）——遵循「全局开关放顶部工具栏」教训；关闭后任何缩放级别都逐点渲染。

@@ -5,14 +5,17 @@
  */
 import type { SpotDTO } from './api';
 
-/** zoom ≥ 该值时不聚合（与首屏 fitBounds 的 maxZoom 13 对齐，选中卡片 flyTo 15 也在其上） */
-export const UNCLUSTER_ZOOM = 13;
+/** zoom ≥ 该值时不聚合（对齐列表点选/搜索定位的 flyTo 15，放大到街区级永远独立） */
+export const UNCLUSTER_ZOOM = 14;
+
+/** 同格至少这么多个机位才合并；两两相邻的机位保持独立（用户反馈：合并触发太早） */
+export const MIN_CLUSTER_SIZE = 3;
 
 /**
  * 网格边长（经度度数）：Web Mercator 下世界宽 256·2^zoom px 覆盖 360°，
- * 取 56.25 = 40·360/256，即约 40 屏幕像素一格（略小于 30px 圆盘 + 呼吸空间），随 zoom 每级减半。
+ * 取 39.375 = 28·360/256，即约 28 屏幕像素一格（30px 圆盘的呼吸距离内不合并），随 zoom 每级减半。
  */
-export const clusterCellSize = (zoom: number): number => 56.25 / 2 ** zoom;
+export const clusterCellSize = (zoom: number): number => 39.375 / 2 ** zoom;
 
 export interface ClusterGroup {
   kind: 'cluster';
@@ -41,7 +44,7 @@ const cellKeyOf = (lat: number, lng: number, size: number): string => {
 };
 
 /**
- * 按当前缩放级别分组。同格多机位 → cluster（质心取平均）；落单 → single。
+ * 按当前缩放级别分组。同格且数量达 MIN_CLUSTER_SIZE 的合并为 cluster（质心取平均）；其余落单。
  * 仅覆盖中国及周边经度范围，不处理跨 180° 经线的质心跳变。
  */
 export function clusterSpots(spots: SpotDTO[], zoom: number): SpotGroup[] {
@@ -56,8 +59,8 @@ export function clusterSpots(spots: SpotDTO[], zoom: number): SpotGroup[] {
   }
   const groups: SpotGroup[] = [];
   for (const [cellKey, bucket] of buckets) {
-    if (bucket.length === 1) {
-      groups.push({ kind: 'single', spot: bucket[0] });
+    if (bucket.length < MIN_CLUSTER_SIZE) {
+      for (const spot of bucket) groups.push({ kind: 'single', spot });
       continue;
     }
     let latSum = 0;

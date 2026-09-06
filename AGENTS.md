@@ -126,6 +126,10 @@
   - 开关：顶部工具栏「聚合邻近机位」图标按钮（`clusterOn` 默认开、激活态金色，虚线圈+三点的 SVG），关闭后任何缩放级别逐点渲染。
   - 走查记录：zoom 8/5 下 6 机位聚成单个「6」数字盘（风格与 marker 统一）、zoom 12/13 全部独立、开关两态即时生效、React zoom state 与 map 同步。**环境坑（非应用缺陷）**：IAB 窗口不可见时 Chromium 冻结 `requestAnimationFrame`，Leaflet 所有动画缩放（flyTo/zoomOut 动画路径）停在起点——`setZoom(zoom, {animate:false})` 走同步 `_resetView` 可绕过；`document.hidden` + rAF 探针可实锤定位。
   - 已知取舍：同一坐标完全重叠的机位在最大缩放下仍叠置（不做 spiderfy/弹列表兜底），留待反馈。
+- **聚合触发边界调参（用户反馈：还没缩太小就合并了，触发太快）**（typecheck ✅ · 测试 66/66 ✅ · IAB 实机复验 ✅）：
+  - 三个参数全在 `shared/cluster.ts` 顶部，可继续手调：`UNCLUSTER_ZOOM` 13→**14**（街区级永远独立）、网格 40px→**28px**（`clusterCellSize` 系数 56.25→39.375，需要更近才合并）、新增 `MIN_CLUSTER_SIZE = **3**`（同格 ≥3 个才合并，**两两相邻永不合并**）。
+  - 实测（6 机位 ~15km 分布）：zoom 10–13 全部独立（旧参数 zoom 11 已出现「2」盘、zoom 8 全并），zoom 8 才聚成两个「3」圆盘。
+  - 注意：shared 模块改动 vite 会整页 reload；本轮实测时用户侧的 vite dev 进程曾自行退出（3001 tsx watch 仍在），后台 shell 用 `pnpm exec vite --port 5173 --strictPort` 单独重启即可。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
