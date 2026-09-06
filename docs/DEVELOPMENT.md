@@ -374,6 +374,16 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **视野偏置（软性）**：前端把地图视野随 `/api/geocode?bbox=` 传给服务端，Photon 加 `lat/lon`（视野中心）、Nominatim 加 `viewbox`（不带 `bounded=1`）——只影响排序、不限定范围，保留"故意搜外地同名"的能力；bbox 计入服务端缓存 key。
 - 天地图失败（网络/配额/Key 异常）**静默回退**，用户无感；全链失败才显示"搜索服务暂时不可用"。兜底路径仍是地图直接点选，不阻塞建点。
 
+### 7.9 地图缩放聚合（低缩放级别防标点拥挤）
+
+- **问题**：marker 为 30px 固定像素 divIcon，不随缩放变化；机位多时缩小地图，同城机位在屏幕上挤成一团。
+- **方案**：自研网格聚合，**零新依赖**（评估过 supercluster / leaflet.markercluster，个人量级数据用不上其性能与蜘蛛展开）。缩放 < `UNCLUSTER_ZOOM`（13）时把邻近机位按等度数网格合并为「金色数字圆盘」，点击圆盘 `flyToBounds`（padding 60、maxZoom 18）飞近逐级散开；缩放 ≥ 13 原样逐点渲染，与无聚合时一致。13 与首屏 `FitSpotsOnce` 的 maxZoom 对齐，列表点选 flyTo 15 也在其上——**首屏与选中跳转永远落在无聚合区**。
+- **纯逻辑与渲染分层**：网格分组是纯函数 `shared/cluster.ts`（`clusterSpots`，Vitest 覆盖）——cell 边长 ≈ 56.25/2^zoom 度（约 40 屏幕像素，随 zoom 每级减半），**经度按 cos(lat) 放宽**修正高纬收缩；质心取簇内平均；仅覆盖中国及周边经度范围，不处理跨 180° 经线。渲染在 `MapView` 内的 `SpotLayer` 子组件（持 `useMap`）：`zoomend` 维护 zoom state，`useMemo` 分组，簇渲染 `clusterIcon`（34px 金盘 + 等宽数字，>99 显示 99+）。
+- **回收站双显的表达**：簇内全是未删除 → 金盘；全是已删除 → 暗红盘（同 `.is-deleted` marker）；混合 → 金盘 + 右上红角标（已删除数，`.is-mixed`）。红/金构成由 `deletedCount` 推导。
+- **强制独立（不参与聚合）**：`selectedId`（选中可见）、`movingId`（拖拽草稿）、`restoredIds`（恢复高亮不被吞）先抽出为独立 marker，其余进分组——`soloIds` 集合过滤。
+- **开关**：顶部工具栏「聚合邻近机位」图标按钮（`clusterOn`，默认开，激活态金色）——遵循「全局开关放顶部工具栏」教训；关闭后任何缩放级别都逐点渲染。
+- 已知取舍：同一坐标完全重叠的机位（同一拍摄点多机位）在最大缩放下仍会叠置，本次不做 spiderfy / 弹列表兜底，留待实际反馈。
+
 ---
 
 ## 8. 目录结构
@@ -398,7 +408,8 @@ shutter-map/
 │  ├─ shared/
 │  │  ├─ api.ts               # ★ 接口契约：zod schema + 请求/响应类型（两端唯一依赖）
 │  │  ├─ types.ts             # Spot / Photo / FilterQuery 领域类型
-│  │  └─ filter.ts            # 朝向环形 / 焦段重叠 / 标签匹配（两端复用，Vitest 覆盖）
+│  │  ├─ filter.ts            # 朝向环形 / 焦段重叠 / 标签匹配（两端复用，Vitest 覆盖）
+│  │  └─ cluster.ts           # 地图缩放网格聚合分组（§7.9，Vitest 覆盖）
 │  └─ ...
 ├─ data/                      # 运行时数据（.gitignore）：shuttermap.db + media/
 ├─ index.html

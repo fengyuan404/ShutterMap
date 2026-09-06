@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { SpotDTO } from '../../shared/api';
+import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
+import type { SingleGroup } from '../../shared/cluster';
 import type { MapBounds } from '../lib/search';
 
 export interface FlyTarget {
@@ -41,6 +43,8 @@ interface MapViewProps {
   onLocate: () => void;
   /** 视野变化上报（moveend + 挂载一次）：供搜索做视野内查询/偏置 */
   onBoundsChange?: (bounds: MapBounds) => void;
+  /** 低缩放级别聚合邻近机位（§7.9），默认开启 */
+  cluster?: boolean;
 }
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
@@ -63,6 +67,20 @@ function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIco
     }`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
+  });
+}
+
+/** 聚合圆盘：金色数字盘；整簇已删除变红；金红混合加右上红角标（回收站双显） */
+function clusterIcon(count: number, deletedCount: number): L.DivIcon {
+  const allDeleted = deletedCount === count;
+  const mixed = deletedCount > 0 && !allDeleted;
+  return L.divIcon({
+    className: `spot-cluster${allDeleted ? ' is-deleted' : ''}${mixed ? ' is-mixed' : ''}`,
+    html: `<span class="spot-cluster__disc">${count > 99 ? '99+' : count}</span>${
+      mixed ? `<span class="spot-cluster__badge">${deletedCount}</span>` : ''
+    }`,
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
   });
 }
 
@@ -176,6 +194,97 @@ function MapControls({
   );
 }
 
+/**
+ * 机位标记层（MapContainer 内，持地图实例）：
+ * 低缩放级别把邻近机位聚合为数字圆盘（点击飞近展开），高缩放级别逐点渲染。
+ * 选中 / 移动中 / 刚恢复的机位强制独立，不参与聚合。
+ */
+function SpotLayer({
+  spots,
+  selectedId,
+  movingId,
+  movingPos,
+  restoredIds,
+  cluster,
+  onSelect,
+  onMove,
+}: Pick<
+  MapViewProps,
+  'spots' | 'selectedId' | 'movingId' | 'movingPos' | 'restoredIds' | 'onSelect' | 'onMove'
+> & { cluster: boolean }) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({
+    zoomend: () => setZoom(map.getZoom()),
+  });
+
+  const clustering = cluster && zoom < UNCLUSTER_ZOOM;
+  const soloIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (selectedId != null) ids.add(selectedId);
+    if (movingId != null) ids.add(movingId);
+    restoredIds.forEach((id) => ids.add(id));
+    return ids;
+  }, [selectedId, movingId, restoredIds]);
+
+  const groups = useMemo(() => {
+    if (!clustering) return spots.map((spot) => ({ kind: 'single' as const, spot }));
+    const solo: SingleGroup[] = [];
+    const rest: SpotDTO[] = [];
+    for (const s of spots) {
+      if (soloIds.has(s.id)) solo.push({ kind: 'single', spot: s });
+      else rest.push(s);
+    }
+    return [...solo, ...clusterSpots(rest, zoom)];
+  }, [spots, clustering, zoom, soloIds]);
+
+  return (
+    <>
+      {groups.map((g) =>
+        g.kind === 'single' ? (
+          (() => {
+            const s = g.spot;
+            const pos =
+              movingId === s.id && movingPos
+                ? ([movingPos.lat, movingPos.lng] as [number, number])
+                : ([s.lat, s.lng] as [number, number]);
+            return (
+              <Marker
+                key={s.id}
+                position={pos}
+                icon={spotIcon(s, s.id === selectedId, restoredIds.has(s.id))}
+                zIndexOffset={restoredIds.has(s.id) ? 1000 : 0}
+                draggable={s.id === movingId}
+                eventHandlers={{
+                  click: () => onSelect(s),
+                  dragend: (e) => {
+                    const p = (e.target as L.Marker).getLatLng();
+                    onMove(s.id, p.lat, p.lng);
+                  },
+                }}
+              />
+            );
+          })()
+        ) : (
+          <Marker
+            key={`cluster:${g.cellKey}`}
+            position={[g.lat, g.lng]}
+            icon={clusterIcon(g.spots.length, g.deletedCount)}
+            eventHandlers={{
+              click: () => {
+                map.flyToBounds(
+                  L.latLngBounds(g.spots.map((s) => [s.lat, s.lng] as [number, number])),
+                  { padding: [60, 60], maxZoom: 18 },
+                );
+              },
+            }}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
 export default function MapView({
   spots,
   selectedId,
@@ -194,6 +303,7 @@ export default function MapView({
   onMove,
   onLocate,
   onBoundsChange,
+  cluster = true,
 }: MapViewProps) {
   const moving = movingId != null;
   return (
@@ -256,28 +366,16 @@ export default function MapView({
       <FitSpotsOnce spots={spots} />
       <MapControls onLocate={onLocate} locating={locating} showLocate={!trashMode} />
 
-      {spots.map((s) => {
-        const pos =
-          movingId === s.id && movingPos
-            ? ([movingPos.lat, movingPos.lng] as [number, number])
-            : ([s.lat, s.lng] as [number, number]);
-        return (
-          <Marker
-            key={s.id}
-            position={pos}
-            icon={spotIcon(s, s.id === selectedId, restoredIds.has(s.id))}
-            zIndexOffset={restoredIds.has(s.id) ? 1000 : 0}
-            draggable={s.id === movingId}
-            eventHandlers={{
-              click: () => onSelect(s),
-              dragend: (e) => {
-                const p = (e.target as L.Marker).getLatLng();
-                onMove(s.id, p.lat, p.lng);
-              },
-            }}
-          />
-        );
-      })}
+      <SpotLayer
+        spots={spots}
+        selectedId={selectedId}
+        movingId={movingId}
+        movingPos={movingPos}
+        restoredIds={restoredIds}
+        cluster={cluster}
+        onSelect={onSelect}
+        onMove={onMove}
+      />
     </MapContainer>
   );
 }

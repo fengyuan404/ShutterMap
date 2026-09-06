@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-06（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅，真实 Key 实机走查通过）
+> 最后更新：2026-09-06（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅，实机走查通过）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -42,6 +42,7 @@
 | V2-2 回收站 | 机位软删除/红色标记/批量恢复与彻底删除 | ✅ 已完成 |
 | 天地图底图 | 第三底图：矢量+中文注记（可选档），Key 服务端持有、瓦片模板经 /api/config 下发 | ✅ 已完成 |
 | 天地图搜索 | 搜索改两级：天地图视野内搜索（浏览器直连，0.2°→1.0° 两级外扩）+ 服务端代理视野偏置回退 | ✅ 已完成 |
+| 地图缩放聚合 | 低缩放级别邻近机位合并为金色数字圆盘（自研网格聚合，零新依赖），点击飞近散开，工具栏开关 | ✅ 已完成 |
 | M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（DEVELOPMENT.md §2.2） | ⬜ 按需 |
 
 ### 已完成明细
@@ -117,13 +118,21 @@
   - 接线：MapView 增 `onBoundsChange`（moveend/zoomend + 挂载上报 bbox/zoom，App 存 ref 不触发渲染）；PlaceSearch 改走 searchPlaces 编排（防抖 400ms / AbortController 丢弃迟到结果机制不变）。
   - **行为注记**：搜索跟随地图视野——同城优先；想搜外地先把地图挪过去再搜（视野内搜索直接命中）。未配 Key 部署行为与旧版一致（纯服务端代理，无偏置参数时无偏置）。
   - 文档：DEVELOPMENT.md §7.8 重写两级 provider、§7.1②/§6.1/§2.1/§8 同步；DEPLOYMENT.md §1（浏览器端 Key 为搜索前提）。
+- **地图缩放聚合（用户反馈：缩小地图后机位标点拥挤，全国视角同城挤成一团）**（typecheck ✅ · 测试 65/65 ✅ · IAB 实机走查 ✅）：
+  - 方案取舍：评估 supercluster（+8KB 依赖、渲染仍需自写）与 leaflet.markercluster（+2 依赖、亮绿默认样式需大改），最终**自研网格聚合零新依赖**——个人量级数据（几百点）性能无忧，图标完全复用金色圆盘设计语言。
+  - 纯逻辑与渲染分层：`shared/cluster.ts` 的 `clusterSpots`（`UNCLUSTER_ZOOM=13`、cell ≈ 56.25/2^zoom 度 ≈ 40 屏幕像素随 zoom 减半、**经度按 cos(lat) 放宽修正高纬收缩**、质心取簇内平均、不处理跨 180° 经线）+ 7 条单测；渲染在 `MapView` 新增 `SpotLayer` 子组件（持 `useMap`）——`zoomend` 维护 zoom state，`useMemo` 分组，`clusterIcon` 34px 金盘等宽数字（>99 显示 99+）。
+  - **缩放阈值 13 与 FitSpotsOnce maxZoom 对齐**：首屏 fitBounds 与列表点选 flyTo 15 永远落在无聚合区，选中机位不会藏进簇里。点击圆盘 → `flyToBounds(padding 60, maxZoom 18)` 飞近逐级散开。
+  - 回收站双显表达：全金簇金盘 / 全红簇暗红盘（`.is-deleted`）/ 混合簇金盘 + 右上红角标（已删除数，`.is-mixed`），由 `deletedCount` 推导。**强制独立不参与聚合**：`selectedId` / `movingId`（拖拽草稿）/ `restoredIds`（恢复高亮）先抽出为独立 marker（`soloIds` 集合）。
+  - 开关：顶部工具栏「聚合邻近机位」图标按钮（`clusterOn` 默认开、激活态金色，虚线圈+三点的 SVG），关闭后任何缩放级别逐点渲染。
+  - 走查记录：zoom 8/5 下 6 机位聚成单个「6」数字盘（风格与 marker 统一）、zoom 12/13 全部独立、开关两态即时生效、React zoom state 与 map 同步。**环境坑（非应用缺陷）**：IAB 窗口不可见时 Chromium 冻结 `requestAnimationFrame`，Leaflet 所有动画缩放（flyTo/zoomOut 动画路径）停在起点——`setZoom(zoom, {animate:false})` 走同步 `_resetView` 可绕过；`document.hidden` + rAF 探针可实锤定位。
+  - 已知取舍：同一坐标完全重叠的机位在最大缩放下仍叠置（不做 spiderfy/弹列表兜底），留待反馈。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
 
 - ~~photos 上传冒烟测试偶发失败~~ 已定位修复（V2-2 期间）：nanoid 字母表含 `-`/`_`，测试正则误用 `\w{8}`（约 22% 概率不匹配），并非并发争用；已改为 `[A-Za-z0-9_-]{8}`，三轮全量稳定。**经验：断言 nanoid 时必须用完整字母表。**
 - `tsx watch` 在无 TTY 的沙箱后台 shell 中配合 concurrently 会挂起（真实终端正常）；在本会话验证 dev 时分开起 `tsx watch` 与 `vite` 两个进程即可。
-- IAB 自动化注意点：Playwright `click` 在该内嵌浏览器经常因可操作性检查超时（`fill`/`press` 正常、`cua.click` 坐标点击与页面内 `el.click()` 正常），自动化时优先用后者；后台标签页重新激活时可能整页重载（状态归零），属环境行为非应用缺陷。
+- IAB 自动化注意点：Playwright `click` 在该内嵌浏览器经常因可操作性检查超时（`fill`/`press` 正常、`cua.click` 坐标点击与页面内 `el.click()` 正常），自动化时优先用后者；后台标签页重新激活时可能整页重载（状态归零），属环境行为非应用缺陷。**IAB 窗口被遮挡/最小化时 `document.hidden=true`，Chromium 冻结 rAF——Leaflet 动画缩放（zoomOut/flyTo）全部停在起点且 `zoomend` 不触发，页面看起来"点不动"；判定方法：evaluate 里 rAF 探针 + `map.setZoom(z, {animate:false})`（同步 `_resetView` 路径）绕过动画验证逻辑。**页面内 `el.click()` 对 React 合成事件偶发不触发（同会话同按钮时灵时不灵），关键交互用 `cua.click` 坐标点击。**
 - cmd shell 下 curl 传中文会 GBK 乱码——测试 JSON 接口时用纯 ASCII 数据或写临时文件；cmd 无 `$(...)` 命令替换。
 - Node 25 为非 LTS，better-sqlite3/sharp 依赖预编译绑定（当前 v13.0.3 / v0.33.5 可用）；若日后升级 Node 出问题，优先怀疑原生模块 ABI。
 - react-leaflet 锁 v4（React 18 兼容；v5 需 React 19，升级需连 React 一起升）。
@@ -198,5 +207,6 @@ D:\ShutterMap\
 - **备份**（§7.6）：手动触发（网页按钮 / `pnpm backup`），SQLite `db.backup()` 在线备份 + media 硬链接（跨卷回退拷贝），保留 20 份滚动清理；指纹无变化不重复备份；应急恢复 = 备份整时点拷回 `data/`。误删机位走回收站（V2-2），不走备份。
 - **回收站**（V2-2）：机位删除 = 软删除（`deleted_at` 标记），照片记录与文件保留；恢复 = 清标记；「彻底删除」（purge）才物理清理。回收站接口：`GET /api/spots?deleted=1` + restore/purge。
 - **地名搜索**（§7.8）：两级 provider——天地图视野内搜索为主（浏览器直连，Key 经 /api/config 下发；视野 0.2°→城市级 1.0° 两级外扩），服务端代理 Photon/Nominatim（bbox 软视野偏置，不加 bounded）为回退；搜索跟随地图视野，天地图失败静默降级。
+- **地图缩放聚合**（§7.9）：缩放 <13 时邻近机位按等度数网格（≈40px 屏幕）合并为金色数字圆盘，点击飞近散开；≥13 逐点渲染（与 FitSpotsOnce/选中 flyTo 对齐）。纯函数在 `shared/cluster.ts`，渲染在 MapView 的 SpotLayer；选中/移动中/刚恢复的机位强制独立；工具栏开关默认开。零新依赖。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。

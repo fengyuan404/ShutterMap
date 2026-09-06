@@ -236,3 +236,53 @@ body {
     opacity: 0.5;
   }
 }
+
+/* ---- 聚合圆盘（低缩放级别合并邻近机位，§7.9）：金色数字盘，仪器等宽数字 ---- */
+.spot-cluster {
+  background: none;
+  border: none;
+}
+.spot-cluster__disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background: var(--color-gold);
+  border: 2px solid rgba(12, 10, 9, 0.85);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.spot-cluster:hover .spot-cluster__disc {
+  transform: scale(1.08);
+}
+/* 整簇都是回收站机位：暗红圆盘（与 is-deleted 标记一致） */
+.spot-cluster.is-deleted .spot-cluster__disc {
+  background: #7f1d1d;
+}
+/* 金红混合簇：右上红角标提示簇内含已删除机位 */
+.spot-cluster.is-mixed .spot-cluster__badge {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background: #ef4444;
+  color: #fef2f2;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}

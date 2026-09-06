@@ -58,6 +58,8 @@ export default function App() {
   /** 刚恢复的机位：地图高亮 + 撤销入口 */
   const [recentlyRestoredIds, setRecentlyRestoredIds] = useState<Set<string>>(new Set());
   const [undoIds, setUndoIds] = useState<string[] | null>(null);
+  /** 低缩放级别聚合邻近机位（§7.9），默认开启 */
+  const [clusterOn, setClusterOn] = useState(true);
 
   const trashQuery = useTrashSpots(trashMode);
   const { data: appConfig } = useAppConfig();
@@ -442,6 +444,7 @@ export default function App() {
         locating={locating}
         trashMode={trashMode}
         restoredIds={recentlyRestoredIds}
+        cluster={clusterOn}
         onSelect={(s) => setSelectedId(s.id)}
         onPick={(lat, lng) => {
           if (moving) {
@@ -477,6 +480,25 @@ export default function App() {
         </div>
 
         <div className="pointer-events-auto flex shrink-0 items-start gap-2">
+          <button
+            type="button"
+            onClick={() => setClusterOn((v) => !v)}
+            aria-label="聚合邻近机位"
+            aria-pressed={clusterOn}
+            title={clusterOn ? '聚合邻近机位：开（缩小地图时合并标点）' : '聚合邻近机位：关'}
+            className={`grid h-[30px] w-[30px] place-items-center rounded-lg border backdrop-blur transition-colors ${
+              clusterOn
+                ? 'border-gold/60 bg-gold/15 text-gold'
+                : 'border-line bg-panel/85 text-fog hover:text-chalk'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="9" strokeDasharray="3 2.6" />
+              <circle cx="9.2" cy="9.8" r="1.5" fill="currentColor" stroke="none" />
+              <circle cx="15" cy="9" r="1.5" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="14.8" r="1.5" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
           {trashMode && (
             <button
               type="button"
