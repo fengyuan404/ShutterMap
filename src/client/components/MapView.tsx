@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
+import { destinationPoint } from '../../shared/sun';
 import type { MapBounds } from '../lib/search';
 
 export interface FlyTarget {
@@ -12,6 +13,14 @@ export interface FlyTarget {
   zoom?: number;
   /** 变更序号：同坐标重复 flyTo 也能触发 */
   k: number;
+}
+
+/** 选中机位的日出/日落方位线（App 从选定日期的太阳信息派生） */
+export interface SunLines {
+  lat: number;
+  lng: number;
+  sunriseAzimuth: number;
+  sunsetAzimuth: number;
 }
 
 export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
@@ -47,6 +56,8 @@ interface MapViewProps {
   cluster?: boolean;
   /** 搜索落点图钉：选中搜索结果后飞行的目标位置，短暂高亮（App 侧 10 秒自动清除） */
   searchPin?: { lat: number; lng: number } | null;
+  /** 选中机位的日出/日落方位线；null = 不画 */
+  sunLines?: SunLines | null;
 }
 
 const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近，作为空库默认视野
@@ -295,6 +306,39 @@ function SpotLayer({
   );
 }
 
+/** 方位线长度：视野对角线的 30%，下限 1km（放大到街区级线仍可辨） */
+const sunLineLengthM = (map: L.Map): number =>
+  Math.max(1000, map.getBounds().getNorthWest().distanceTo(map.getBounds().getSouthEast()) * 0.3);
+
+/**
+ * 太阳方位线：选中机位的日出/日落方向虚线（颜色与详情光线区图例一致：日出亮金/日落暗金）。
+ * 线长随视野自适应；interactive=false 不挡点击，overlayPane 天然在 marker 之下。
+ */
+function SunLayer({ lines }: { lines: SunLines }) {
+  const map = useMap();
+  const [lenM, setLenM] = useState(() => sunLineLengthM(map));
+  useMapEvents({
+    moveend: () => setLenM(sunLineLengthM(map)),
+    zoomend: () => setLenM(sunLineLengthM(map)),
+  });
+  const to = (azimuth: number): [number, number] =>
+    destinationPoint(lines.lat, lines.lng, azimuth, lenM);
+  return (
+    <>
+      <Polyline
+        positions={[[lines.lat, lines.lng], to(lines.sunriseAzimuth)]}
+        pathOptions={{ color: '#f5b32b', weight: 2, opacity: 0.9, dashArray: '6 8' }}
+        interactive={false}
+      />
+      <Polyline
+        positions={[[lines.lat, lines.lng], to(lines.sunsetAzimuth)]}
+        pathOptions={{ color: '#b07d14', weight: 2, opacity: 0.9, dashArray: '6 8' }}
+        interactive={false}
+      />
+    </>
+  );
+}
+
 export default function MapView({
   spots,
   selectedId,
@@ -315,6 +359,7 @@ export default function MapView({
   onBoundsChange,
   cluster = true,
   searchPin,
+  sunLines,
 }: MapViewProps) {
   const moving = movingId != null;
   return (
@@ -387,6 +432,9 @@ export default function MapView({
         onSelect={onSelect}
         onMove={onMove}
       />
+
+      {/* 日出/日落方位线：跟随选中机位与选定日期 */}
+      {sunLines && <SunLayer lines={sunLines} />}
 
       {/* 搜索落点图钉：置于机位层之上（zIndexOffset 压过聚合圆盘），不可交互不挡点击 */}
       {searchPin && (

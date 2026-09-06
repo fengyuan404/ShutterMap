@@ -1,4 +1,6 @@
 import type { SpotDTO } from '../../shared/api';
+import { DIRECT_LIGHT_MAX_DIFF, formatHM } from '../../shared/sun';
+import type { BestLight } from '../../shared/sun';
 import { focalText } from './SpotDetail';
 import { sectorOf } from './SpotDetail';
 
@@ -12,10 +14,12 @@ interface SpotCardProps {
   checkable?: boolean;
   checked?: boolean;
   onCheck?: () => void;
+  /** 最佳光线排序开启时的徽标数据（null/undefined 不显示） */
+  bestLight?: BestLight | null;
 }
 
 /** 筛选结果卡片：封面缩略 + 名称 + 朝向/焦段数据窗 + 标签 */
-export default function SpotCard({ spot, selected, onClick, checkable, checked, onCheck }: SpotCardProps) {
+export default function SpotCard({ spot, selected, onClick, checkable, checked, onCheck, bestLight }: SpotCardProps) {
   const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
   return (
     <li>
@@ -81,6 +85,22 @@ export default function SpotCard({ spot, selected, onClick, checkable, checked, 
             </span>
           )}
         </span>
+        {bestLight && bestLight.diff <= DIRECT_LIGHT_MAX_DIFF && (
+          <span
+            className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 font-mono text-[10px] text-gold"
+            title="太阳方位与机位朝向对齐的时刻"
+          >
+            {formatHM(bestLight.time)}
+          </span>
+        )}
+        {bestLight && bestLight.diff > DIRECT_LIGHT_MAX_DIFF && (
+          <span
+            className="shrink-0 rounded border border-line px-1.5 py-0.5 font-mono text-[10px] text-fog"
+            title="选定日期内太阳方位无法与机位朝向对齐"
+          >
+            无直射
+          </span>
+        )}
         {spot.photoCount > 0 && (
           <span className="shrink-0 rounded border border-line px-1.5 py-0.5 font-mono text-[10px] text-fog">
             {spot.photoCount}图

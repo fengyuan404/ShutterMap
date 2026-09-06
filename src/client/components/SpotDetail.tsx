@@ -1,5 +1,15 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { SECTOR_CENTERS, inSector } from '../../shared/filter';
+import {
+  bestLightTime,
+  DIRECT_LIGHT_MAX_DIFF,
+  formatHM,
+  fromDateKey,
+  getSunInfo,
+  toDateKey,
+} from '../../shared/sun';
+import type { SunWindow } from '../../shared/sun';
 import { DIRECTION_SECTORS } from '../../shared/types';
 import type { DirectionSector } from '../../shared/types';
 import type { PhotoDTO, SpotDTO } from '../../shared/api';
@@ -25,10 +35,103 @@ export const focalText = (min: number | null, max: number | null): string => {
   return `${v} mm 定焦`;
 };
 
+/** 方位线小色标：与地图上日出/日落虚线同色，兼作图例 */
+const SunDash = ({ color }: { color: string }) => (
+  <span
+    className="mr-1.5 inline-block w-4 border-t-2 border-dashed align-middle"
+    style={{ borderColor: color }}
+  />
+);
+
+const windowText = (morning: SunWindow | null, evening: SunWindow | null): string => {
+  const parts: string[] = [];
+  if (morning) parts.push(`晨 ${formatHM(morning.start)}–${formatHM(morning.end)}`);
+  if (evening) parts.push(`暮 ${formatHM(evening.start)}–${formatHM(evening.end)}`);
+  return parts.length > 0 ? parts.join(' · ') : '—';
+};
+
+function SunRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <dt className="shrink-0 text-fog">{label}</dt>
+      <dd className="text-right font-mono text-chalk">{children}</dd>
+    </div>
+  );
+}
+
+/** 光线区块：选定日期的日出/日落方位、黄金/蓝调时刻与最佳光线时间（§7.10） */
+function SunSection({
+  spot,
+  sunDate,
+  onSunDateChange,
+}: {
+  spot: SpotDTO;
+  sunDate: string;
+  onSunDateChange: (key: string) => void;
+}) {
+  const date = useMemo(() => fromDateKey(sunDate), [sunDate]);
+  const info = useMemo(() => getSunInfo(spot.lat, spot.lng, date), [spot.lat, spot.lng, date]);
+  const best = useMemo(
+    () => bestLightTime(spot.lat, spot.lng, spot.directionDeg, date),
+    [spot.lat, spot.lng, spot.directionDeg, date],
+  );
+  const azText = (az: number | null): string => {
+    if (az == null) return '—';
+    const sector = sectorOf(az);
+    return `${az}°${sector ? ` ${SECTOR_ZH[sector]}` : ''}`;
+  };
+  const bestDirect = best != null && best.diff <= DIRECT_LIGHT_MAX_DIFF;
+
+  return (
+    <div className="mt-4 rounded-md border border-gold/25 bg-gold/[0.04] p-3">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <span className="font-mono text-[10px] tracking-[0.25em] text-gold">SUN · 光线</span>
+        <input
+          type="date"
+          value={sunDate}
+          onChange={(e) => onSunDateChange(e.target.value || toDateKey(new Date()))}
+          aria-label="光线日期"
+          className="rounded border border-line bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-chalk [color-scheme:dark]"
+        />
+      </div>
+      {info.alwaysUp || info.alwaysDown ? (
+        <p className="text-xs text-fog">
+          {info.alwaysUp ? '极昼：今天太阳整日不落' : '极夜：今天太阳整日不升'}
+        </p>
+      ) : (
+        <dl className="space-y-1.5 text-xs">
+          <SunRow label="日出">
+            <SunDash color="#f5b32b" />
+            {info.sunrise ? `${formatHM(info.sunrise)} · ${azText(info.sunriseAzimuth)}` : '—'}
+          </SunRow>
+          <SunRow label="日落">
+            <SunDash color="#b07d14" />
+            {info.sunset ? `${formatHM(info.sunset)} · ${azText(info.sunsetAzimuth)}` : '—'}
+          </SunRow>
+          <SunRow label="黄金时刻">{windowText(info.goldenMorning, info.goldenEvening)}</SunRow>
+          <SunRow label="蓝调时刻">{windowText(info.blueMorning, info.blueEvening)}</SunRow>
+          {spot.directionDeg != null && best && (
+            <SunRow label="最佳光线">
+              {bestDirect ? (
+                <span className="text-gold">{formatHM(best.time)}（偏 {best.diff.toFixed(1)}°）</span>
+              ) : (
+                <span className="text-fog">无正面直射（最近偏 {Math.round(best.diff)}°）</span>
+              )}
+            </SunRow>
+          )}
+        </dl>
+      )}
+    </div>
+  );
+}
+
 interface SpotDetailProps {
   spot: SpotDTO;
   photos?: PhotoDTO[];
   uploading: boolean;
+  /** 太阳光线选定日期（'YYYY-MM-DD'），与列表最佳光线排序共享 */
+  sunDate: string;
+  onSunDateChange: (key: string) => void;
   onEdit: () => void;
   onDelete: () => void;
   onRestore?: () => void;
@@ -47,6 +150,8 @@ export default function SpotDetail({
   spot,
   photos,
   uploading,
+  sunDate,
+  onSunDateChange,
   onEdit,
   onDelete,
   onRestore,
@@ -131,6 +236,9 @@ export default function SpotDetail({
             {spot.notes}
           </p>
         )}
+
+        {/* 已删除机位不显示光线区（回收站语义是清理，不是拍摄计划） */}
+        {!deleted && <SunSection spot={spot} sunDate={sunDate} onSunDateChange={onSunDateChange} />}
 
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">

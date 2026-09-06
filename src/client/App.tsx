@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './components/MapView';
-import type { BaseLayer, FlyTarget } from './components/MapView';
 import PlaceSearch from './components/PlaceSearch';
 import SpotForm, { type SpotFormDraft } from './components/SpotForm';
 import SpotDetail from './components/SpotDetail';
@@ -11,10 +10,13 @@ import BackupManager from './components/BackupManager';
 import UpdatePrompt from './components/UpdatePrompt';
 import SvgFilters from './components/SvgFilters';
 import { spotMatchesQuery } from '../shared/filter';
+import { bestLightTime, fromDateKey, getSunInfo, sortByBestLight, toDateKey } from '../shared/sun';
+import type { BestLight } from '../shared/sun';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import { useAppConfig } from './hooks/useConfig';
 import type { MapBounds } from './lib/search';
+import type { BaseLayer, FlyTarget, SunLines } from './components/MapView';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery } from '../shared/types';
 
@@ -62,6 +64,10 @@ export default function App() {
   const [clusterOn, setClusterOn] = useState(true);
   /** 搜索落点图钉：选中候选后飞行定位的目标标记，10 秒自动消失 */
   const [searchPin, setSearchPin] = useState<{ lat: number; lng: number } | null>(null);
+  /** 太阳光线选定日期（'YYYY-MM-DD'）：详情光线面板与列表最佳光线排序共享 */
+  const [sunDateKey, setSunDateKey] = useState(() => toDateKey(new Date()));
+  /** 列表按"最佳光线时间"排序（回收站模式入口隐藏且自动失效） */
+  const [sortByLight, setSortByLight] = useState(false);
 
   const trashQuery = useTrashSpots(trashMode);
   const { data: appConfig } = useAppConfig();
@@ -118,6 +124,31 @@ export default function App() {
     [mapSpots, filter, hasFilter],
   );
   const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
+
+  const sunDate = useMemo(() => fromDateKey(sunDateKey), [sunDateKey]);
+  /** 最佳光线（太阳方位对齐机位朝向的时刻）：排序开启时对当前列表逐机位计算 */
+  const bestLightById = useMemo(() => {
+    if (!sortByLight || trashMode) return null;
+    const map = new Map<string, BestLight | null>();
+    for (const s of filtered) map.set(s.id, bestLightTime(s.lat, s.lng, s.directionDeg, sunDate));
+    return map;
+  }, [sortByLight, trashMode, filtered, sunDate]);
+  const listedSpots = useMemo(
+    () => (bestLightById ? sortByBestLight(filtered, bestLightById) : filtered),
+    [filtered, bestLightById],
+  );
+  /** 选中机位的日出/日落方位线：移动中或已删除机位不画 */
+  const sunLines = useMemo<SunLines | null>(() => {
+    if (!selected || moving || selected.deletedAt != null) return null;
+    const info = getSunInfo(selected.lat, selected.lng, sunDate);
+    if (info.sunriseAzimuth == null || info.sunsetAzimuth == null) return null;
+    return {
+      lat: selected.lat,
+      lng: selected.lng,
+      sunriseAzimuth: info.sunriseAzimuth,
+      sunsetAzimuth: info.sunsetAzimuth,
+    };
+  }, [selected, moving, sunDate]);
 
   const photosQuery = useSpotPhotos(selected?.id ?? null);
   const photoMuts = usePhotoMutations(selected?.id ?? null);
@@ -351,6 +382,20 @@ export default function App() {
                 筛选
               </button>
             )}
+            {!trashMode && (
+              <button
+                type="button"
+                onClick={() => setSortByLight((v) => !v)}
+                title="按选定日期太阳方位与机位朝向对齐的时刻排序，早→晚即一天的拍摄路线"
+                className={`ml-2 transition-colors ${
+                  sortByLight ? 'text-gold' : 'text-fog hover:text-chalk'
+                }`}
+              >
+                {sortByLight
+                  ? `最佳光线排序 · ${sunDateKey === toDateKey(new Date()) ? '今天' : sunDateKey.slice(5)}`
+                  : '按最佳光线排序'}
+              </button>
+            )}
           </p>
 
           {trashMode && filtered.length > 0 && (
@@ -411,7 +456,7 @@ export default function App() {
           )}
 
           <ul className="flex flex-col gap-1.5">
-            {filtered.map((s) => (
+            {listedSpots.map((s) => (
               <SpotCard
                 key={s.id}
                 spot={s}
@@ -424,6 +469,7 @@ export default function App() {
                 checkable={trashMode}
                 checked={checkedIds.has(s.id)}
                 onCheck={() => toggleChecked(s.id)}
+                bestLight={bestLightById?.get(s.id) ?? null}
               />
             ))}
           </ul>
@@ -473,6 +519,7 @@ export default function App() {
           mapBoundsRef.current = b;
         }}
         searchPin={searchPin}
+        sunLines={sunLines}
       />
 
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
@@ -613,6 +660,8 @@ export default function App() {
             spot={selected}
             photos={photos}
             uploading={photoMuts.upload.isPending}
+            sunDate={sunDateKey}
+            onSunDateChange={setSunDateKey}
             onClose={() => setSelectedId(null)}
             onEdit={() => {
               setFormDraft(null);
