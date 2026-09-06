@@ -9,6 +9,7 @@ import FilterBar from './components/FilterBar';
 import SpotCard from './components/SpotCard';
 import BackupManager from './components/BackupManager';
 import UpdatePrompt from './components/UpdatePrompt';
+import SvgFilters from './components/SvgFilters';
 import { spotMatchesQuery } from '../shared/filter';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
@@ -423,6 +424,8 @@ export default function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
+      {/* 全局 SVG 滤镜定义（天地图定向压紫等，供 CSS filter url(#) 引用） */}
+      <SvgFilters />
       <MapView
         spots={filteredMap}
         selectedId={selectedId}

@@ -103,6 +103,11 @@
   - PWA：SW runtimeCaching **刻意不加 tianditu 域名**（其瓦片条款禁止持久缓存/批量下载），vite.config.ts 留注释防误加；离线弱网由 OSM/Esri 缓存承担。
   - 走查记录：假 Key 下请求正确打到 t0–t7（vec+cva 双层都在发），瓦片 403 不渲染但 UI 稳定不崩；真实 Key（用户提供）下出图成功，村庄/大厦/公园/道路编号等注记明显比 OSM 全，压暗与 attribution 正常，切回 OSM/卫星无回归。
   - 文档：DEVELOPMENT.md（§2.1/§2.3/§4/§6.1/§7.1/§7.5/§8/§10）与 DEPLOYMENT.md §1（`SHUTTERMAP_TIANDITU_KEY`、白名单须含实际访问源否则 403）已同步。
+- **天地图路网定向压紫 + TileLayer key 修复（用户反馈）**（typecheck ✅ · 测试 51/51 ✅ · build ✅ · IAB 实机走查 ✅）：
+  - 需求：天地图高速紫太抢眼、路网显宽。可行性实测：宽度是栅格像素不可改；全局 CSS 降饱和被用户否决（整体变灰不好看）；canvas 逐像素不可行（DataServer 无 CORS 头，ACAO=null 实测，真实浏览器跨域画布污染）。
+  - 落地方案：**SVG 色相带定向滤镜**——`SvgFilters.tsx` 定义 `<filter id="tdt-calm">`（hueRotate -270° 把紫带转到红轴 → 红优势度软遮罩 → 带内 saturate 0.25 → 与原图合成），`.tile-tdt { filter: brightness(.82) contrast(1.05) saturate(.85) url(#tdt-calm) }`。实测橙路/绿地/水系/红界/棕标全部原样，只压紫；旧 Safari 降级=恢复原紫不损坏。微调：带内力度=saturate 值，带宽=遮罩系数行，带中心=hueRotate 角度。
+  - **TileLayer key 修复**：四层加显式 key（osm/esri/tdt-vec/tdt-cva）。同位置复用 + setUrl 补丁更新会导致 ①attribution 残留（"©天地图 + Tiles © Esri" 并存，用户截图复现）②快速切换瓦片淡入竞态（opacity 卡 0 整图黑屏，IAB 复现）。修复后七连切换 attribution 逐步干净、稳定后 0 张 opacity=0。**教训：同位置 TileLayer 必须加 key 强制重挂，禁止依赖 setUrl 属性更新。**
+  - 文档：DEVELOPMENT.md §2.1 已同步。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债

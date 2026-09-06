@@ -112,6 +112,10 @@ body {
 .tile-dim {
   filter: brightness(0.82) contrast(1.05) saturate(0.85);
 }
+/* 天地图底图：压暗基调 + 定向压紫（SVG 滤镜只降高速紫色带饱和度，其余色相不动；配方见 SvgFilters.tsx） */
+.tile-tdt {
+  filter: brightness(0.82) contrast(1.05) saturate(0.85) url(#tdt-calm);
+}
 .leaflet-control-attribution {
   background: rgba(12, 10, 9, 0.75);
   color: #78716c;

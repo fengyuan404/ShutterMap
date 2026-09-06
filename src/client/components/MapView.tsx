@@ -181,8 +181,11 @@ export default function MapView({
       attributionControl
       className={`h-full w-full${placing ? ' placing' : ''}${moving ? ' moving' : ''}`}
     >
+      {/* 四层显式 key：切换必须卸载重挂。同位置 TileLayer 若复用实例走 setUrl 补丁更新，
+          会导致 attribution 残留与瓦片淡入竞态（2026-09 踩坑，见 AGENTS.md） */}
       {layer === 'standard' ? (
         <TileLayer
+          key="osm"
           className="tile-dim"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 贡献者'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -190,6 +193,7 @@ export default function MapView({
         />
       ) : layer === 'satellite' ? (
         <TileLayer
+          key="esri"
           className="tile-sat"
           attribution="Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics"
           url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
@@ -200,7 +204,8 @@ export default function MapView({
         // 矢量底图 vec_w + 中文注记 cva_w 两层叠加（注记层解决小区名等显示不全）
         <>
           <TileLayer
-            className="tile-dim"
+            key="tdt-vec"
+            className="tile-tdt"
             attribution='&copy; <a href="https://www.tianditu.gov.cn/">天地图</a>'
             url={tianditu.vecUrl}
             subdomains="01234567"
@@ -208,7 +213,8 @@ export default function MapView({
             maxZoom={19}
           />
           <TileLayer
-            className="tile-dim"
+            key="tdt-cva"
+            className="tile-tdt"
             url={tianditu.cvaUrl}
             subdomains="01234567"
             maxNativeZoom={18}
