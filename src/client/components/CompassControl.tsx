@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { compassAngleFromVector } from '../../shared/compass';
 import { SECTOR_CENTERS, inSector } from '../../shared/filter';
 import { DIRECTION_SECTORS } from '../../shared/types';
 import type { DirectionSector } from '../../shared/types';
@@ -28,7 +29,7 @@ export default function CompassControl({ value, onChange }: CompassControlProps)
     const rect = svgRef.current!.getBoundingClientRect();
     const dx = e.clientX - (rect.left + rect.width / 2);
     const dy = e.clientY - (rect.top + rect.height / 2);
-    return Math.round((Math.atan2(dx, -dy) * 180) / Math.PI) % 360;
+    return compassAngleFromVector(dx, dy);
   };
 
   const ticks = [];

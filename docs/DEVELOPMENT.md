@@ -319,6 +319,7 @@ export interface GeocodeResult { name: string; lat: number; lng: number; region?
 ### 7.2 朝向的存储与筛选
 
 - 存储 0–359°整数，marker 用 SVG 箭头 + CSS `rotate()` 呈现。
+- **输入端归一化（2026-09 踩坑）**：罗盘拨盘的「屏幕向量 → 罗盘角」换算抽在 `shared/compass.ts`（`compassAngleFromVector` / `normalizeBearing`）。`Math.atan2` 返回 (-180, 180] 且 JS `%` 保留被除数符号（`-102 % 360 === -102`），西半圈（180°–360°）拖拽必得负角——必须「先 +360 再取模」归一化到 0–359 再入库，否则原样进 POST 被 `directionDeg min(0)` 契约拒绝，表现为保存报「入参校验失败」。marker 的 CSS `rotate()` 对负角视觉等价，拖拽时界面看不出异常，问题只在保存时暴露。
 - 八方位扇区：N = [337.5°, 22.5°)，NE = [22.5°, 67.5°)……筛选时做**环形区间**判断：
 
 ```ts
