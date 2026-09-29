@@ -80,9 +80,8 @@ export const PhotoUpdateInput = z.object({
 export type PhotoUpdateInput = z.infer<typeof PhotoUpdateInput>;
 
 /**
- * 契约补充（开发期决策，DEVELOPMENT.md §6.1 未列出）：
  * GET /api/spots/:id/photos → PhotoDTO[]（按创建时间倒序）。
- * §6.1 只有上传端点；没有列表端点则刷新后无法展示机位样张，故补充之。
+ * 开发期补充的列表端点（原 §6.1 只有上传端点；现已登记进 §6.1 端点总览）。
  */
 
 // ---------------------------------------------------------------------------
@@ -145,7 +144,7 @@ export interface ImportResult {
 }
 
 // ---------------------------------------------------------------------------
-// 运行时配置（契约补充：GET /api/config，DEVELOPMENT.md §6.1 未列出）
+// 运行时配置（GET /api/config，已登记 §6.1 端点总览；背景见 §7.1/§7.8）
 // 天地图 Key 只存服务端（SHUTTERMAP_TIANDITU_KEY），此处下发的是已拼好 tk 的
 // 瓦片 URL 模板（{s}/{x}/{y}/{z} 由 Leaflet 填充），Key 不进前端构建产物；
 // null = 服务端未配置，前端隐藏天地图图层入口。

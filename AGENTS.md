@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-19（MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅，实机走查通过）
+> 最后更新：2026-09-29（里程碑状态同 2026-09-19：MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅。本次：两份文档全量审计校准，无功能变更，测试 105/105 ✅）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -60,7 +60,7 @@
   - 测试：`filter.test.ts` + `spots.test.ts`（契约冒烟：正例 + 400/404 反例，临时目录隔离）。
 - **M1 地图核心**（typecheck ✅ · 测试 29/29 ✅ · 浏览器实测：建点/表单/marker/详情/搜索/双底图 ✅）：
   - 服务端：`services/geocoder.ts`（Photon 为主、Nominatim 备；LRU 500 条 TTL 24h；统一 UA + 1.1s 限速；fetch 可注入）+ `/api/geocode`、`/api/geocode/reverse` 路由 + 6 条单测（映射/缓存/回退/失败文案/限速）。
-  - 客户端：`MapView`（OSM 标准——瓦片 CSS 压暗 / Esri 卫星切换，attribution 保留；放置模式 crosshair；选中飞行 FlyTo；首数据 FitBounds）、`SpotMarker`（金色圆盘 divIcon + 朝向箭头 rotate + 选中取景环，可拖拽 → PATCH 坐标）、`PlaceSearch`（400ms 防抖、候选下拉、Enter 选首个、失败给地图点选兜底提示）、`SpotForm`（名称可空/罗盘拨盘拖拽 + 八方位快捷/焦段区间 + 定焦开关/标签 chips + datalist 建议/备注）、`CompassControl`（SVG 拨盘 atan2 取角 + pointer capture）、`SpotDetail`（字段 + 编辑/两步确认删除）、`Modal`（Esc 关闭）、`useSpots`/`useSpotMutations`（TanStack Query 失效刷新）。
+  - 客户端：`MapView`（OSM 标准——瓦片 CSS 压暗 / Esri 卫星切换，attribution 保留；放置模式 crosshair；选中飞行 FlyTo；首数据 FitBounds）、地图 marker（金色圆盘 divIcon + 朝向箭头 rotate + 选中取景环；渲染内联于 MapView 非独立组件，拖拽语义后由「标记防误拖」改造接管，见下文明细）、`PlaceSearch`（400ms 防抖、候选下拉、Enter 选首个、失败给地图点选兜底提示）、`SpotForm`（名称可空/罗盘拨盘拖拽 + 八方位快捷/焦段区间 + 定焦开关/标签 chips + datalist 建议/备注）、`CompassControl`（SVG 拨盘 atan2 取角 + pointer capture）、`SpotDetail`（字段 + 编辑/两步确认删除）、`Modal`（Esc 关闭）、`useSpots`/`useSpotMutations`（TanStack Query 失效刷新）。
   - 视觉（frontend-design skill 方向）：暗石色工作台 + 黄金时刻琥珀唯一强调色；签名元素"取景器 L 形角线"（面板/主按钮/选中环）；仪器数字等宽字体；`prefers-reduced-motion` 降级。
 - **M2 样张与 EXIF**（typecheck ✅ · 测试 39/39 ✅ · 浏览器实测：上传→网格→大图浮层 ✅）：
   - 服务端：`services/images.ts`（sharp 三档：originals 原样（`SHUTTERMAP_KEEP_ORIGINALS=false` 可关）/ web ≤2048 q80 / thumbs ≤480 q75，`.rotate()` 吃 EXIF 方向，`{yyyyMM}/{id}` 落盘，解码失败抛 `UnsupportedImageError`→400）；`services/exif.ts`（exifr 只取拍摄参数，**不读 GPS**，失败优雅降级为空）；`routes/photos.ts`（上传 multipart `files[]` 类型白名单 + ≤50MB→413 + 单批 ≤30 张 + 失败回滚已落盘文件；首张自动成封面；PATCH caption/isCover 同步 `spots.cover_photo_id`；DELETE 连带清三档文件）。
@@ -158,6 +158,7 @@
   - 修法：角度换算抽成纯逻辑 `shared/compass.ts`（`normalizeBearing` 四舍五入后先 +360 再取模归一化到 0–359；`compassAngleFromVector` 屏幕向量→罗盘角），CompassControl 改调用之；+7 条单测（西半圈四象限、-180 边界、正北贴线归 0/359、用户实测 -102→258 回归案例）。下游本就环形安全（`sun.ts` 自带同款归一化、`filter.ts` `angleDiff` 环形判断），洞只在输入端，单点修复；零接口变更。
   - 走查记录（生产服务 + `SHUTTERMAP_DATA_DIR` 指向临时目录隔离，真实 data/ 未动）：拨盘沿圆弧 90°→258° 拖拽，读数 258°（修复前同路径 -102°），保存成功，`GET /api/spots` 落库 `directionDeg: 258`。
   - 文档：DEVELOPMENT.md §7.2 已同步。
+- **文档全量审计校准（2026-09-29，用户发起）**：两份文档与代码逐项对照修正——DEVELOPMENT.md 清除头部「设计定稿，待开发」过期状态、§8 目录按实际源码重列（删去不存在的 SpotMarker/PhotoUploader/useFilter/useGeocode/useGeolocation，补 App.tsx/compass.ts/health.ts/backup.ts，去掉空的 pages/）、§3 技术栈补 suncalc/workbox-window 并把地理编码行改为天地图主源两级、§4 架构图端点/服务名修正（补 /api/config 与 /api/backups，geocode.ts→geocoder.ts，补 backup.ts）、§6.2 摘录补 AppConfigDTO/BackupInfo/BackupResult 与 SpotDTO.deletedAt、§2.2 队列补天地图影像档/HEIC 候选并标注 GeoJSON 未实现、§9 M5+ 标记已交付项；AGENTS.md 本身：§6 速览补全 shared 模块、M1 明细 marker 描述与实际代码组织对齐、§7 聚合速记参数补调参后的 14/28px/最少 3 个。src/shared/api.ts 两处「§6.1 未列出」注释已过时（文档实际已列出）一并修正。无功能变更，测试 105/105 ✅。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -220,9 +221,9 @@ D:\ShutterMap\
 ├─ docs/DEVELOPMENT.md        # 设计唯一依据
 ├─ index.html                 # Vite 入口
 ├─ src/
-│  ├─ client/                 # React SPA（components / hooks / lib / pages）
+│  ├─ client/                 # React SPA（App.tsx + components / hooks / lib）
 │  ├─ server/                 # Hono（index.ts 入口、routes/、services/、db.ts）
-│  └─ shared/                 # ★ api.ts 契约（两端唯一依赖）、types.ts、filter.ts
+│  └─ shared/                 # ★ api.ts 契约（两端唯一依赖）、types.ts、filter/compass/cluster/sun/fov.ts
 ├─ data/                      # 运行时数据（不入库）
 └─ vite.config.ts
 ```
@@ -239,7 +240,7 @@ D:\ShutterMap\
 - **备份**（§7.6）：手动触发（网页按钮 / `pnpm backup`），SQLite `db.backup()` 在线备份 + media 硬链接（跨卷回退拷贝），保留 20 份滚动清理；指纹无变化不重复备份；应急恢复 = 备份整时点拷回 `data/`。误删机位走回收站（V2-2），不走备份。
 - **回收站**（V2-2）：机位删除 = 软删除（`deleted_at` 标记），照片记录与文件保留；恢复 = 清标记；「彻底删除」（purge）才物理清理。回收站接口：`GET /api/spots?deleted=1` + restore/purge。
 - **地名搜索**（§7.8）：两级 provider——天地图视野内搜索为主（浏览器直连，Key 经 /api/config 下发；视野 0.2°→城市级 1.0° 两级外扩），服务端代理 Photon/Nominatim（bbox 软视野偏置，不加 bounded）为回退；搜索跟随地图视野，天地图失败静默降级。结果带可选 region 行政区（天地图需 show:2），选中候选飞行后放 10 秒落点图钉。
-- **地图缩放聚合**（§7.9）：缩放 <13 时邻近机位按等度数网格（≈40px 屏幕）合并为金色数字圆盘，点击飞近散开；≥13 逐点渲染（与 FitSpotsOnce/选中 flyTo 对齐）。纯函数在 `shared/cluster.ts`，渲染在 MapView 的 SpotLayer；选中/移动中/刚恢复的机位强制独立；工具栏开关默认开。零新依赖。
+- **地图缩放聚合**（§7.9）：缩放 <14 时邻近机位按等度数网格（≈28px 屏幕，同格 ≥3 个才合并、两两相邻永不合并）合并为金色数字圆盘，点击飞近散开；≥14 逐点渲染（与 FitSpotsOnce/选中 flyTo 对齐）。纯函数在 `shared/cluster.ts`，渲染在 MapView 的 SpotLayer；选中/移动中/刚恢复的机位强制独立；工具栏开关默认开。零新依赖。
 - **太阳方位/黄金时刻**（§7.10）：suncalc v2（方位角即罗盘制，与朝向同制零换算）；黄金口径 = 太阳 -4°~+6°、蓝调 = -6°~-4°（-4° 点经 addTime 注册）；最佳光线 = 日出→日落太阳方位与朝向最小夹角时刻（>45° 判无直射，排序沉底）；选定日期 App 级共享（详情光线面板 ↔ 列表排序）；地图方位虚线仅选中机位显示、随视野自适应；零接口变更。
 - **FOV 锥形可视化**（§7.11）：全画幅水平视场 2·atan(36/2f)（`FULL_FRAME_SENSOR_WIDTH_MM` 常量，多画幅只改这里）；仅选中机位显示、与太阳线同显；焦段区间两端为详情内可勾选项（默认最长焦端，双选嵌套叠加：广角虚线浅填充/长焦实线深填充）；锥长随视野自适应，纯函数 `shared/fov.ts` 复用 `destinationPoint`；不含遮挡/垂直视野，UI 常驻全画幅标注；零接口变更。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。

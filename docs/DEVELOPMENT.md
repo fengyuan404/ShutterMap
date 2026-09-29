@@ -2,9 +2,9 @@
 
 > 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
 
-- 仓库/包名：`shutter-map`
-- 版本：v0.2（规划稿，本次修订：移除 EXIF GPS 导入、新增地点搜索、固化前后端接口契约）
-- 文档状态：设计定稿，待开发
+- 仓库/包名：`shutter-map`（版本随 package.json）
+- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥等迭代均已交付（实现明细见 AGENTS.md §3）
+- 文档状态：设计定稿并随代码同步维护（2026-09-29 全量审计校准；未实现项均在文中显式标注，如 §2.2 GeoJSON）
 
 ---
 
@@ -68,9 +68,11 @@
 | --- | --- | --- |
 | **太阳方位/黄金时刻（2026-09 已交付，见 §7.10）** | 选定日期展示日出日落方位线、黄金时刻/蓝调时刻，机位按"最佳光线时间"排序提示 | suncalc（已用 v2） |
 | **视场角（FOV）锥形可视化（2026-09 已交付，见 §7.11）** | 从机位沿朝向画出视野扇形，张角由焦段推算（全画幅水平视场 ≈ 2·atan(36/2f)，24mm≈74°、70mm≈29°、200mm≈10°），直观看出"这个机位能框到什么"；焦段区间两端在详情内可勾选叠加 | Leaflet SVG 覆盖物（react-leaflet Polygon，零新依赖） |
-| 备份/迁移 | GeoJSON 导出导入（含备注等扩展字段）；`data/` 目录整目录拷贝即全量备份 | — |
-| 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友） | — |
-| 结构化"最佳时机"字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
+| GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由待实现；`data/` 目录整目录拷贝即全量备份 | — |
+| 天地图影像档 | img_w + cia_w：带中文注记的卫星图，底图注记粒度天花板的补位方案；接入成本与矢量档相同（§7.1） | — |
+| 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
+| 结构化“最佳时机”字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
+| HEIC 服务端转码评估 | 浏览器 canvas 或 libheif（§7.4）；相机直出 HEIC 才有实际需求 | — |
 
 ### 2.3 明确预留的设计
 
@@ -90,13 +92,14 @@
 | 地图 | Leaflet + react-leaflet | 轻量稳定、移动端手势好、瓦片图层切换简单；无需矢量瓦片服务 |
 | 样式/UI | Tailwind CSS | 快速出响应式布局；组件不多，不引重型 UI 库 |
 | 数据请求 | TanStack Query | 缓存/失效管理，筛选联动简洁 |
-| PWA | vite-plugin-pwa（Workbox） | app shell 预缓存 + 瓦片/图片运行时缓存 |
+| PWA | vite-plugin-pwa（Workbox）+ workbox-window | app shell 预缓存 + 瓦片/图片运行时缓存；`'prompt'` 更新提示条的运行时依赖（§7.5） |
 | 后端 | Node.js ≥ 20 + Hono | 极轻、TS 原生、内置 multipart/静态托管能力与内存内测试请求 |
 | 数据库 | SQLite（better-sqlite3） | 单文件零运维，`data/` 目录拷贝即备份；单人场景并发无压力 |
 | 图片处理 | sharp | 生成 WebP 三档缩放，Windows/NAS 安装无烦恼 |
 | EXIF 解析 | exifr | 仅读取拍摄参数（焦段/镜头/光圈快门 ISO/拍摄时间），不做 GPS 导入 |
+| 太阳计算 | suncalc v2 | 罗盘制方位角与朝向存储同制零换算、自带 TS 类型（§7.10） |
 | 参数校验 | zod | **接口契约的一部分**（见 §6.2），与 TS 类型联动 |
-| 地理编码 | Nominatim / Photon（后端代理） | 免 Key 免费地名搜索，配合瓦片源零配置（见 §7.8） |
+| 地名搜索 | 天地图（浏览器直连，主）+ Photon / Nominatim（后端代理，备） | 中文 POI 覆盖远好于 OSM 系；代理层保留统一 UA/限速/缓存/可替换（见 §7.8） |
 | 测试 | Vitest | 重点覆盖筛选匹配逻辑与**接口契约冒烟测试**（见 §6.4） |
 | 进程守护 | Windows 任务计划/nssm；NAS 用 Docker Compose | 单进程，挂了自动拉起 |
 
@@ -111,9 +114,9 @@
 │                                                                                    │
 │  静态托管 dist/ (React SPA + PWA)      /media/{originals,web,thumbs}/  静态图片      │
 │                                                                                    │
-│  /api/spots  /api/photos  /api/geocode  /api/export  /api/health                   │
+│  /api/spots  /api/photos  /api/geocode  /api/config  /api/backups  /api/health     │
 │        │                                                                           │
-│  services: exif.ts (exifr) ── images.ts (sharp 三档压缩) ── geocode.ts (代理+缓存)   │
+│  services: exif.ts (exifr) ── images.ts (sharp 三档压缩) ── geocoder.ts ── backup.ts │
 │        │                                                                           │
 │  db.ts (better-sqlite3) ──► data/shuttermap.db          ◄── 单文件数据库            │
 └────────────────────────────────────────────────────────────────────────────────────┘
@@ -121,15 +124,16 @@
             │ http://pc:5173 (局域网)                 │ Tailscale（外网，手机直连）
      桌面浏览器                                 手机浏览器 / PWA
 
-外部服务（浏览器直连瓦片；地名搜索由服务端代理转发）：
+外部服务（瓦片与天地图搜索浏览器直连；Photon/Nominatim 搜索经服务端代理）：
   OSM 标准瓦片 / Esri World Imagery 卫星瓦片（免费，无需 Key）
   天地图矢量+注记瓦片（可选；Key 服务端持有，模板经 /api/config 下发）
-  Photon / Nominatim 地名搜索（免费，无需 Key，服务端代理并缓存）
+  天地图地名搜索 V2.0（浏览器直连，Key 经 /api/config 下发，主源，§7.8）
+  Photon / Nominatim 地名搜索（免费，无需 Key，服务端代理并缓存，回退源）
 ```
 
 数据流要点：
 - 筛选在**前端**执行（机位量级为个人几百个，一次全量拉取 + 内存过滤最简单且即时联动）；服务端保留相同筛选参数能力（`shared/filter.ts` 两端复用），为 V2 数据量增长留后路。
-- 图片由浏览器直连本服务 `/media/` 读取；瓦片由浏览器直连 OSM/Esri/天地图 CDN；**地名搜索经服务端代理**（遵守上游使用政策 + 缓存，见 §7.8）。
+- 图片由浏览器直连本服务 `/media/` 读取；瓦片与天地图搜索由浏览器直连；**Photon/Nominatim 搜索经服务端代理**（遵守上游使用政策 + 缓存，见 §7.8）。
 
 ---
 
@@ -263,10 +267,22 @@ export interface SpotDTO extends Omit<SpotCreateInput, never> {
   coverPhotoId: string | null;
   coverThumbUrl: string | null;
   photoCount: number;
+  deletedAt: string | null;   // 软删除标记（回收站）；null=未删除
   createdAt: string; updatedAt: string;
 }
 
 export interface GeocodeResult { name: string; lat: number; lng: number; region?: string; }
+
+// 运行时配置（§6.1 GET /api/config）：天地图 Key 只存服务端，模板/搜索 base URL 已拼好 tk 下发
+export interface AppConfigDTO {
+  tiandituVecUrl: string | null;    // 矢量底图瓦片模板（T=vec_w）
+  tiandituCvaUrl: string | null;    // 中文注记瓦片模板（T=cva_w）
+  tiandituSearchUrl: string | null; // 搜索接口 base URL（浏览器直连，§7.8）
+}
+
+// 备份（§6.1 GET/POST /api/backups）
+export interface BackupInfo { name: string; createdAt: string; sizeBytes: number; spotCount: number; }
+export interface BackupResult { changed: boolean; name?: string; createdAt?: string; sizeBytes?: number; spotCount?: number; }
 ```
 
 示例——`POST /api/spots`：
@@ -429,21 +445,24 @@ shutter-map/
 │  └─ DEVELOPMENT.md          # 本文档
 ├─ src/
 │  ├─ client/                 # React SPA
-│  │  ├─ components/          # MapView / SpotMarker / SpotForm / PlaceSearch / FilterBar / SpotCard / PhotoUploader ...
-│  │  ├─ hooks/               # useSpots / useFilter / useGeocode / useGeolocation
+│  │  ├─ App.tsx              # 应用外壳：布局/筛选状态/地图-列表联动编排
+│  │  ├─ components/          # MapView（marker/聚合/太阳线/FOV 渲染均内联为其子层）/ SpotForm / SpotDetail /
+│  │  │                       #   SpotCard / FilterBar / PlaceSearch / CompassControl / PhotoViewer /
+│  │  │                       #   BackupManager / Modal / SvgFilters / UpdatePrompt
+│  │  ├─ hooks/               # useSpots / usePhotos / useConfig
 │  │  ├─ lib/api.ts           # api.get/post/... 泛型封装，绑定 shared/api.ts 契约
-│  │  ├─ lib/search.ts         # 搜索编排：天地图视野内搜索（直连）→ 服务端代理回退（§7.8）
-│  │  ├─ pages/
+│  │  ├─ lib/search.ts        # 搜索编排：天地图视野内搜索（直连）→ 服务端代理回退（§7.8）
 │  │  └─ main.tsx
 │  ├─ server/
 │  │  ├─ index.ts             # Hono 入口：/api + 静态 dist + /media
-│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts
-│  │  ├─ services/            # exif.ts / images.ts / geocoder.ts（视野偏置代理，§7.8 回退源）
+│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts / health.ts
+│  │  ├─ services/            # images.ts / exif.ts / geocoder.ts（视野偏置代理，§7.8 回退源）/ backup.ts（在线备份）
 │  │  └─ db.ts                # better-sqlite3 初始化 + migration
 │  ├─ shared/
 │  │  ├─ api.ts               # ★ 接口契约：zod schema + 请求/响应类型（两端唯一依赖）
 │  │  ├─ types.ts             # Spot / Photo / FilterQuery 领域类型
 │  │  ├─ filter.ts            # 朝向环形 / 焦段重叠 / 标签匹配（两端复用，Vitest 覆盖）
+│  │  ├─ compass.ts           # 罗盘角归一化 / 屏幕向量→罗盘角（§7.2，Vitest 覆盖）
 │  │  ├─ cluster.ts           # 地图缩放网格聚合分组（§7.9，Vitest 覆盖）
 │  │  ├─ sun.ts               # 太阳方位/黄金时刻纯逻辑（§7.10，Vitest 覆盖）
 │  │  └─ fov.ts               # FOV 取景锥纯逻辑（§7.11，Vitest 覆盖）
@@ -466,7 +485,7 @@ shutter-map/
 | M2 样张与 EXIF | 多图上传、焦段预填、sharp 三档压缩、封面管理 | 1–2 天 |
 | M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | 1 天 |
 | M4 移动端与交付 | 响应式 + 底部抽屉、PWA、Geolocation 一键建点、Tailscale 接入文档 | 1 天 |
-| M5+ 迭代 | 太阳方位/黄金时刻、FOV 锥、分享链接（见 §2.2） | 按需 |
+| M5+ 迭代 | 太阳方位/黄金时刻 ✅、FOV 锥 ✅（§7.10/§7.11）；分享链接等按需（见 §2.2） | 按需 |
 
 每个里程碑的验收里都包含：`pnpm typecheck` 通过 + 接口冒烟测试通过（§6.4），保证前后端始终联通。
 
