@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-29（里程碑状态同 2026-09-19：MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅。本次：两份文档全量审计校准 + 登记四项新功能进 §4 当前任务队列（①多方位 ②FOV 锥长 ③拍摄状态 ④参考线，用户定稿顺序），测试 105/105 ✅）
+> 最后更新：2026-09-29（里程碑状态：MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅；**机位多方位 ✅**（四项队列①）。测试 116/116 ✅）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -46,7 +46,8 @@
 | 搜索体验打磨 | 候选行带行政区（region 字段，天地图 show:2）辅助分辨同名；选中后飞行落点加 10 秒脉冲图钉 | ✅ 已完成 |
 | 太阳方位/黄金时刻 | 详情「光线」面板（日期选择 + 日出日落方位 + 黄金/蓝调 + 最佳光线）、地图日出日落方位虚线、列表按最佳光线排序（suncalc v2，零接口变更） | ✅ 已完成 |
 | FOV 锥形可视化 | 选中机位沿朝向画全画幅水平视场扇形；焦段区间两端在详情内可勾选（默认最长焦端，双选嵌套叠加：广角虚线浅/长焦实线深），与太阳线同显，零接口变更 | ✅ 已完成 |
-| M5+ 迭代 | 分享链接、结构化最佳时机等（DEVELOPMENT.md §2.2；太阳方位/黄金时刻、FOV 锥已交付） | ⬜ 按需 |
+| 机位多方位（队列①） | 朝向单值→数组（上限 8）：契约 `directionsDeg` + DB JSON 列迁移 + 筛选任一方位命中 + 最佳光线任一朝向对准 + marker 扇形箭头 + FOV 每向一锥 + 表单多方位 chips | ✅ 已完成 |
+| M5+ 迭代 | 分享链接、结构化最佳时机等（DEVELOPMENT.md §2.2；太阳方位/黄金时刻、FOV 锥、多方位已交付） | ⬜ 按需 |
 
 ### 已完成明细
 
@@ -158,6 +159,14 @@
   - 修法：角度换算抽成纯逻辑 `shared/compass.ts`（`normalizeBearing` 四舍五入后先 +360 再取模归一化到 0–359；`compassAngleFromVector` 屏幕向量→罗盘角），CompassControl 改调用之；+7 条单测（西半圈四象限、-180 边界、正北贴线归 0/359、用户实测 -102→258 回归案例）。下游本就环形安全（`sun.ts` 自带同款归一化、`filter.ts` `angleDiff` 环形判断），洞只在输入端，单点修复；零接口变更。
   - 走查记录（生产服务 + `SHUTTERMAP_DATA_DIR` 指向临时目录隔离，真实 data/ 未动）：拨盘沿圆弧 90°→258° 拖拽，读数 258°（修复前同路径 -102°），保存成功，`GET /api/spots` 落库 `directionDeg: 258`。
   - 文档：DEVELOPMENT.md §7.2 已同步。
+- **机位多方位（四项队列①，2026-09-29 用户拍板：任一朝向算最佳光线 / marker 扇形箭头 / 上限 8）**（typecheck ✅ · 测试 116/116 ✅ · build ✅ · IAB 实机走查 ✅）：
+  - 契约先行：`directionDeg: number|null` → `directionsDeg: number[]`（`z.array(int 0–359).max(8).optional()`，**空数组=未记录**）；`shared/types.ts` Spot / `shared/api.ts` schema+SpotDTO 同步。**DB**：加列 `directions_deg TEXT NOT NULL DEFAULT '[]'` 存 JSON（沿用 deleted_at 的 PRAGMA+ALTER 模式），**幂等回填** `direction_deg IS NOT NULL AND directions_deg='[]'` → `json_array(direction_deg)`（老单值=数组唯一元素）；`direction_deg` 列保留为遗留不再读写（无破坏性迁移）。
+  - shared 纯逻辑：`compass.ts` 加 `normalizeDirectionsDeg`（逐个归一化 0–359 + 去重 + 保序最多 8 个，两端共用）+ `MAX_DIRECTIONS=8`；`filter.ts` 朝向筛选改「**任一朝向命中任一所选扇区**」（空数组不命中）；`sun.ts` 的 `bestLightTime` 改收数组（逐时刻取各朝向夹角最小值再全程最优，**任一朝向对准太阳即算**，两方位质量接近时先到者胜）。
+  - 服务端：POST/PATCH 入库前过 `normalizeDirectionsDeg`（服务端兜底归一化），PATCH `directionsDeg` → `directions_deg` JSON.stringify；`mappers.ts` JSON 容错解析（脏数据降级空数组）。
+  - 客户端：SpotForm 朝向区改多方位——拨盘编辑当前选中方位、chips（点击切换选中 / ×移除）、「＋加一个朝向」复制当前方位为新条目再拨开成扇形、上限 8 隐藏按钮；CompassControl 加可选 `arrows`（其余方位画弱化扇形箭头）；SpotDetail 朝向行多值展示（每枚箭头+度数+方位汉字）、SUN 面板逐方位最佳光线行（`最佳·90°`，单方位仍显示「最佳光线」）；SpotCard 多箭头多度数串；MapView `spotIcon` 扇形箭头（SVG `rotate(a 12 12)` per 朝向）、`FovCone.headingsDeg[]` **每向一锥**（焦段勾选对各朝向统一生效）、SpotFormDraft 跟随。
+  - 测试：compass +4（多方位归一化/去重/上限/非数值跳过）、filter +1（任一命中含环形边界）、sun +2（多方位全程最优不劣于单方位、含空数组 null 态）、spots.test 契约跟随（POST 数组归一化、缺省空数组、400 反例 [360]/9 个、PATCH 数组改写与清空、GET dirSectors 任一命中）+ **老库迁移专项**（手造老 schema 库 → openDatabase 后单值 258→[258]、NULL→[]）。
+  - 走查记录（生产服务 3006 端口 + `SHUTTERMAP_DATA_DIR` 临时目录隔离，真实 data/ 未动；预注入老单值库实测迁移）：老库 legacy01(265)→`[265]`、legacy02(NULL)→`[]` ✅；marker 扇形箭头 DOM 断言（双方位 2 组 rotate、单方位 1 组、无朝向 0 组）✅；详情双方位「90°东 265°西」+ 逐方位最佳光线（90°→06:08 清晨、265°→17:45 偏 0.0° 傍晚，物理正确）✅；FOV 默认 2 锥（每向 × 默认 70mm）、勾 24mm 后 4 锥（2 实线 0.2 长焦 + 2 虚线 0.1 广角嵌套）✅；表单「＋加一个朝向→北快捷→保存」API 落库 `[90,265,0]` ✅；筛选东/西/北任一命中语义（API + UI「命中 1 / 共 3」）✅；最佳光线排序双方位卡片 17:45 徽标、无朝向沉底 ✅；手机视口底板三箭头 wrap 正常 ✅。
+  - 文档：DEVELOPMENT.md（§2.1/§2.2/§5/§6.2/§7.2/§7.11/§8）已同步。
 - **文档全量审计校准（2026-09-29，用户发起）**：两份文档与代码逐项对照修正——DEVELOPMENT.md 清除头部「设计定稿，待开发」过期状态、§8 目录按实际源码重列（删去不存在的 SpotMarker/PhotoUploader/useFilter/useGeocode/useGeolocation，补 App.tsx/compass.ts/health.ts/backup.ts，去掉空的 pages/）、§3 技术栈补 suncalc/workbox-window 并把地理编码行改为天地图主源两级、§4 架构图端点/服务名修正（补 /api/config 与 /api/backups，geocode.ts→geocoder.ts，补 backup.ts）、§6.2 摘录补 AppConfigDTO/BackupInfo/BackupResult 与 SpotDTO.deletedAt、§2.2 队列补天地图影像档/HEIC 候选并标注 GeoJSON 未实现、§9 M5+ 标记已交付项；AGENTS.md 本身：§6 速览补全 shared 模块、M1 明细 marker 描述与实际代码组织对齐、§7 聚合速记参数补调参后的 14/28px/最少 3 个。src/shared/api.ts 两处「§6.1 未列出」注释已过时（文档实际已列出）一并修正。无功能变更，测试 105/105 ✅。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
@@ -182,7 +191,7 @@
 
 > 流程：每项 = 一个独立提交；开工前先向用户出实施计划（契约改动清单 / DB 迁移方式 / 涉及文件 / 测试更新点 / 实机走查步骤），标「拍板」的决策点经用户确认后才动手；实现遵守铁律 3/5/6，完成经真实浏览器走查验收后提交并同步两份文档，再进入下一项。
 
-- [ ] **① 机位多方位**：一个机位可记录多个拍摄朝向。契约 `directionDeg: number|null` → `directionsDeg: number[]`（空数组=未记录，先改 shared/api.ts）；DB 加列存 JSON + 老数据迁移（老单值 → 数组首元素，沿用 deleted_at 的 PRAGMA+ALTER 模式）；`shared/filter.ts` 朝向筛选改「任一方位命中」、`shared/sun.ts` 的 `bestLightTime` 改收数组；客户端全链路跟随（SpotForm 罗盘拨一次加一个 + chips 增删、SpotCard/SpotDetail 展示、MapView marker、FovLayer 每向一锥且焦段勾选统一生效、App）；现有断言单值 directionDeg 的测试全部跟随。**拍板项**：最佳光线=任一朝向对准太阳即算（推荐）｜marker 画全部箭头呈扇形（推荐）｜方位上限 8（推荐）。
+- [x] **① 机位多方位**：一个机位可记录多个拍摄朝向。契约 `directionDeg: number|null` → `directionsDeg: number[]`（空数组=未记录，先改 shared/api.ts）；DB 加列存 JSON + 老数据迁移（老单值 → 数组首元素，沿用 deleted_at 的 PRAGMA+ALTER 模式）；`shared/filter.ts` 朝向筛选改「任一方位命中」、`shared/sun.ts` 的 `bestLightTime` 改收数组；客户端全链路跟随（SpotForm 罗盘拨一次加一个 + chips 增删、SpotCard/SpotDetail 展示、MapView marker、FovLayer 每向一锥且焦段勾选统一生效、App）；现有断言单值 directionDeg 的测试全部跟随。**拍板项**：最佳光线=任一朝向对准太阳即算（推荐）｜marker 画全部箭头呈扇形（推荐）｜方位上限 8（推荐）。——**2026-09-29 已交付**（拍板项全按推荐落地，见 §3 明细与 DEVELOPMENT.md §7.2）。
 - [ ] **② FOV 锥长自定义**：锥长改为机位属性 `fovLengthM`（nullable，单位米，null=默认值），**固定不随地图缩放变化**——用户明确要求砍掉现有「随视野自适应」行为（届时改写 §7.11 锥半径规则）；详情 FovSection 加数值输入 + 快捷档。**拍板项**：默认 500m（推荐）｜每机位字段而非全局设置（推荐，不同机位有效视距天然不同）。
 - [ ] **③ 机位拍摄状态三态**：`visitStatus: 'unvisited' | 'visited' | 'shot'`（未去/去过未出片/已出片），解决「机位多了做拍摄计划不知选谁」；DB 列默认 unvisited 零迁移；FilterBar 三态单选组 + 详情一键切换 + 卡片徽标；**状态一律手动标记，绝不从样张数量推导**（样张可能是参考图）；地图 marker 不动（已金/红/绿三重语义，防过载）。**拍板项**：顶部统计行「未去 X · 去过未出片 Y · 已出片 Z」要不要（推荐要，成本低）。
 - [ ] **④ 地图参考线工具**：三点一线定位辅助——工具栏开关 → 地图点两点成虚线、两端点可拖微调、线中点显示罗盘方位角（可反查朝向录入对错）；**会话级不落库、零契约**；扩展项「第二条线 + 两线交点高亮 + 交点一键建机位」（两直线求交纯函数进 shared/）。**拍板项**：交点建点首版做不做（推荐做，这才是三点一线的完整闭环）。
@@ -243,7 +252,7 @@ D:\ShutterMap\
 
 - **契约对齐机制**（§6.4）：类型集中在 `src/shared/api.ts`；Hono `app.request()` 内存冒烟测试；前端禁止手写假数据；dev 由 Vite 代理联调。
 - **坐标**（§7.1）：全链路 WGS-84，无偏移转换；OSM/Esri 瓦片与 Photon/Nominatim 均为 WGS-84。天地图 CGCS2000 与 WGS-84 厘米级一致（实测 marker 零偏移），零转换接入；Key 只存服务端（`SHUTTERMAP_TIANDITU_KEY`），瓦片模板经 `GET /api/config` 下发，SW 不缓存天地图瓦片（条款约束）。
-- **朝向**（§7.2）：存 0–359 整数，八方位各 45° 扇区，筛选用环形区间（见 `shared/filter.ts` 的 `angleDiff/inSector`）。
+- **朝向**（§7.2）：**多方位**（队列①）——`directionsDeg: number[]` 存 JSON（空数组=未记录，去重上限 8，`shared/compass.ts` 的 `normalizeDirectionsDeg` 两端共用归一化）；八方位各 45° 扇区，筛选「任一朝向命中任一所选扇区」、最佳光线「任一朝向对准太阳即算」（见 `shared/filter.ts` 的 `angleDiff/inSector`）；marker 扇形箭头、FOV 每向一锥。
 - **焦段**（§7.3）：机位存区间 [min,max]，查询按容差展开为区间，**两区间有交集即命中**；快捷档：广角≤35 / 标准24–70 / 长焦≥70 / 超长焦≥200。
 - **图片管线**（§7.4）：三档 `originals/web(≤2048 WebP)/thumbs(≤480 WebP)`，按 `data/media/{档位}/{yyyyMM}/{id}.webp` 组织，库内存相对路径；EXIF 只读拍摄参数，**不读 GPS**。
 - **备份**（§7.6）：手动触发（网页按钮 / `pnpm backup`），SQLite `db.backup()` 在线备份 + media 硬链接（跨卷回退拷贝），保留 20 份滚动清理；指纹无变化不重复备份；应急恢复 = 备份整时点拷回 `data/`。误删机位走回收站（V2-2），不走备份。

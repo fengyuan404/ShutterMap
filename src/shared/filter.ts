@@ -62,7 +62,7 @@ export const rangesOverlap = (
 
 export type FilterableSpot = Pick<
   Spot,
-  'name' | 'notes' | 'tags' | 'directionDeg' | 'focalMin' | 'focalMax'
+  'name' | 'notes' | 'tags' | 'directionsDeg' | 'focalMin' | 'focalMax'
 >;
 
 /** 机位是否命中筛选条件；未设置的条件全部忽略，命中的条件之间 AND */
@@ -74,8 +74,10 @@ export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): bool
     }
   }
   if (query.directionSectors?.length) {
-    if (spot.directionDeg == null) return false;
-    const hit = query.directionSectors.some((s) => inSector(spot.directionDeg as number, SECTOR_CENTERS[s]));
+    // 多方位（队列①）：机位任一朝向命中任一所选扇区即算命中；空数组=未记录不命中
+    const hit = spot.directionsDeg.some((dir) =>
+      query.directionSectors!.some((s) => inSector(dir, SECTOR_CENTERS[s])),
+    );
     if (!hit) return false;
   }
   if (query.focal != null) {

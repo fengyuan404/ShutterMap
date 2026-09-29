@@ -20,7 +20,6 @@ interface SpotCardProps {
 
 /** 筛选结果卡片：封面缩略 + 名称 + 朝向/焦段数据窗 + 标签 */
 export default function SpotCard({ spot, selected, onClick, checkable, checked, onCheck, bestLight }: SpotCardProps) {
-  const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
   return (
     <li>
       <button
@@ -66,14 +65,19 @@ export default function SpotCard({ spot, selected, onClick, checkable, checked, 
         )}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-chalk">{spot.name || '未命名机位'}</span>
-          <span className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-fog">
-            {spot.directionDeg != null ? (
-              <>
-                <svg viewBox="0 0 24 24" className="h-3 w-3 shrink-0" style={{ transform: `rotate(${spot.directionDeg}deg)` }}>
-                  <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
-                </svg>
-                {spot.directionDeg}°{sector && SECTOR_ZH[sector]}
-              </>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-fog">
+            {spot.directionsDeg.length > 0 ? (
+              spot.directionsDeg.map((d) => {
+                const sec = sectorOf(d);
+                return (
+                  <span key={d} className="flex items-center gap-1">
+                    <svg viewBox="0 0 24 24" className="h-3 w-3 shrink-0" style={{ transform: `rotate(${d}deg)` }}>
+                      <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
+                    </svg>
+                    {d}°{sec && SECTOR_ZH[sec]}
+                  </span>
+                );
+              })
             ) : (
               '朝向未记录'
             )}

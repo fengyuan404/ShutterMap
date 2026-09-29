@@ -13,7 +13,7 @@ const spot = (over: Partial<FilterableSpot> = {}): FilterableSpot => ({
   name: '',
   notes: '',
   tags: [],
-  directionDeg: null,
+  directionsDeg: [],
   focalMin: null,
   focalMax: null,
   ...over,
@@ -92,9 +92,19 @@ describe('标签 / 关键词 / 组合', () => {
   });
 
   it('多条件 AND，且未记录朝向不命中朝向筛选', () => {
-    const s = spot({ name: '机位A', directionDeg: 270, focalMin: 70, focalMax: 200, tags: ['日落'] });
+    const s = spot({ name: '机位A', directionsDeg: [270], focalMin: 70, focalMax: 200, tags: ['日落'] });
     expect(spotMatchesQuery(s, { q: '机位', directionSectors: ['W'], focalBand: 'tele', tags: ['日落'] })).toBe(true);
     expect(spotMatchesQuery(s, { directionSectors: ['W'], tags: ['日出'] })).toBe(false);
-    expect(spotMatchesQuery(spot({ directionDeg: null }), { directionSectors: ['N'] })).toBe(false);
+    expect(spotMatchesQuery(spot({ directionsDeg: [] }), { directionSectors: ['N'] })).toBe(false);
+  });
+
+  it('多方位（队列①）：任一朝向命中任一所选扇区即算命中', () => {
+    const s = spot({ directionsDeg: [90, 270] }); // 东 + 西
+    expect(spotMatchesQuery(s, { directionSectors: ['E'] })).toBe(true);
+    expect(spotMatchesQuery(s, { directionSectors: ['W'] })).toBe(true);
+    expect(spotMatchesQuery(s, { directionSectors: ['E', 'W'] })).toBe(true);
+    expect(spotMatchesQuery(s, { directionSectors: ['N'] })).toBe(false);
+    // 环形边界：350° 落 N 扇区
+    expect(spotMatchesQuery(spot({ directionsDeg: [90, 350] }), { directionSectors: ['N'] })).toBe(true);
   });
 });

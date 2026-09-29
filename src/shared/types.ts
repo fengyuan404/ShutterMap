@@ -9,8 +9,8 @@ export interface Spot {
   name: string;
   lat: number;
   lng: number;
-  /** 朝向 0-359，正北=0 顺时针；null=未记录 */
-  directionDeg: number | null;
+  /** 拍摄朝向（可多个，扇形）：每项 0-359、正北=0 顺时针；空数组=未记录 */
+  directionsDeg: number[];
   /** mm；定焦则 min=max */
   focalMin: number | null;
   focalMax: number | null;

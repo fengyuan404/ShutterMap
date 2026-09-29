@@ -131,16 +131,17 @@ function SunSection({
 }) {
   const date = useMemo(() => fromDateKey(sunDate), [sunDate]);
   const info = useMemo(() => getSunInfo(spot.lat, spot.lng, date), [spot.lat, spot.lng, date]);
-  const best = useMemo(
-    () => bestLightTime(spot.lat, spot.lng, spot.directionDeg, date),
-    [spot.lat, spot.lng, spot.directionDeg, date],
+  // 多方位（队列①）：逐方位算最佳光线（单元素数组 = 该方位单独对齐）
+  const bests = useMemo(
+    () =>
+      spot.directionsDeg.map((d) => ({ d, best: bestLightTime(spot.lat, spot.lng, [d], date) })),
+    [spot.lat, spot.lng, spot.directionsDeg, date],
   );
   const azText = (az: number | null): string => {
     if (az == null) return '—';
     const sector = sectorOf(az);
     return `${az}°${sector ? ` ${SECTOR_ZH[sector]}` : ''}`;
   };
-  const bestDirect = best != null && best.diff <= DIRECT_LIGHT_MAX_DIFF;
 
   return (
     <div className="mt-4 rounded-md border border-gold/25 bg-gold/[0.04] p-3">
@@ -170,14 +171,16 @@ function SunSection({
           </SunRow>
           <SunRow label="黄金时刻">{windowText(info.goldenMorning, info.goldenEvening)}</SunRow>
           <SunRow label="蓝调时刻">{windowText(info.blueMorning, info.blueEvening)}</SunRow>
-          {spot.directionDeg != null && best && (
-            <SunRow label="最佳光线">
-              {bestDirect ? (
-                <span className="text-gold">{formatHM(best.time)}（偏 {best.diff.toFixed(1)}°）</span>
-              ) : (
-                <span className="text-fog">无正面直射（最近偏 {Math.round(best.diff)}°）</span>
-              )}
-            </SunRow>
+          {bests.map(({ d, best }) =>
+            best ? (
+              <SunRow key={d} label={bests.length > 1 ? `最佳·${d}°` : '最佳光线'}>
+                {best.diff <= DIRECT_LIGHT_MAX_DIFF ? (
+                  <span className="text-gold">{formatHM(best.time)}（偏 {best.diff.toFixed(1)}°）</span>
+                ) : (
+                  <span className="text-fog">无正面直射（最近偏 {Math.round(best.diff)}°）</span>
+                )}
+              </SunRow>
+            ) : null,
           )}
         </dl>
       )}
@@ -230,7 +233,6 @@ export default function SpotDetail({
 }: SpotDetailProps) {
   const [confirming, setConfirming] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const sector = spot.directionDeg != null ? sectorOf(spot.directionDeg) : null;
   const deleted = spot.deletedAt != null;
 
   return (
@@ -263,15 +265,20 @@ export default function SpotDetail({
       <div className="flex-1 overflow-y-auto px-4 py-4 text-sm">
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3">
           <dt className="text-xs text-fog">朝向</dt>
-          <dd className="flex items-center gap-2 text-chalk">
-            {spot.directionDeg != null ? (
-              <>
-                <svg viewBox="0 0 24 24" className="h-4 w-4" style={{ transform: `rotate(${spot.directionDeg}deg)` }}>
-                  <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
-                </svg>
-                <span className="font-mono">{spot.directionDeg}°</span>
-                {sector && <span className="text-fog">{SECTOR_ZH[sector]}</span>}
-              </>
+          <dd className="flex flex-wrap items-center gap-x-3 gap-y-1 text-chalk">
+            {spot.directionsDeg.length > 0 ? (
+              spot.directionsDeg.map((d) => {
+                const sec = sectorOf(d);
+                return (
+                  <span key={d} className="flex items-center gap-1.5">
+                    <svg viewBox="0 0 24 24" className="h-4 w-4" style={{ transform: `rotate(${d}deg)` }}>
+                      <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
+                    </svg>
+                    <span className="font-mono">{d}°</span>
+                    {sec && <span className="text-fog">{SECTOR_ZH[sec]}</span>}
+                  </span>
+                );
+              })
             ) : (
               <span className="text-fog">未记录</span>
             )}
@@ -306,7 +313,7 @@ export default function SpotDetail({
         )}
 
         {/* FOV 与光线均为选中态的"拍摄方案"信息，回收站已删除机位不显示 */}
-        {!deleted && spot.directionDeg != null && fovOptions.length > 0 && (
+        {!deleted && spot.directionsDeg.length > 0 && fovOptions.length > 0 && (
           <FovSection options={fovOptions} checked={fovFocals} onToggle={onToggleFocal} />
         )}
         {!deleted && <SunSection spot={spot} sunDate={sunDate} onSunDateChange={onSunDateChange} />}

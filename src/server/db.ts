@@ -71,4 +71,15 @@ function migrate(db: Database.Database): void {
   if (!spotCols.some((c) => c.name === 'deleted_at')) {
     db.exec('ALTER TABLE spots ADD COLUMN deleted_at TEXT');
   }
+
+  // 老库升级（队列① 多方位）：朝向单值 → JSON 数组列。
+  // direction_deg 列保留为遗留不再读写（无破坏性迁移）；老单值迁移为「数组的唯一元素」。
+  if (!spotCols.some((c) => c.name === 'directions_deg')) {
+    db.exec("ALTER TABLE spots ADD COLUMN directions_deg TEXT NOT NULL DEFAULT '[]'");
+  }
+  // 幂等回填：只补「有老单值但数组还空」的行（JSON1 由 better-sqlite3 内置提供）
+  db.exec(`
+    UPDATE spots SET directions_deg = json_array(direction_deg)
+    WHERE direction_deg IS NOT NULL AND directions_deg = '[]'
+  `);
 }

@@ -133,7 +133,7 @@ export default function App() {
   const bestLightById = useMemo(() => {
     if (!sortByLight || trashMode) return null;
     const map = new Map<string, BestLight | null>();
-    for (const s of filtered) map.set(s.id, bestLightTime(s.lat, s.lng, s.directionDeg, sunDate));
+    for (const s of filtered) map.set(s.id, bestLightTime(s.lat, s.lng, s.directionsDeg, sunDate));
     return map;
   }, [sortByLight, trashMode, filtered, sunDate]);
   const listedSpots = useMemo(
@@ -170,14 +170,14 @@ export default function App() {
         prev ?? (fovOptions.length > 0 ? [fovOptions[fovOptions.length - 1]] : []);
       return base.includes(focal) ? base.filter((f) => f !== focal) : [...base, focal];
     });
-  /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需朝向与勾选焦段 */
+  /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需至少一个朝向与勾选焦段；每向一锥 */
   const fovCone = useMemo<FovCone | null>(() => {
     if (!selected || moving || selected.deletedAt != null) return null;
-    if (selected.directionDeg == null || effectiveFovFocals.length === 0) return null;
+    if (selected.directionsDeg.length === 0 || effectiveFovFocals.length === 0) return null;
     return {
       lat: selected.lat,
       lng: selected.lng,
-      headingDeg: selected.directionDeg,
+      headingsDeg: selected.directionsDeg,
       focals: effectiveFovFocals,
     };
   }, [selected, moving, effectiveFovFocals]);

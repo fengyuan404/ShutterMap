@@ -99,24 +99,33 @@ const FINE_STEP_MS = 60_000;
 
 /**
  * 机位的"最佳光线时间"：太阳方位与机位朝向对齐（夹角最小）的时刻。
+ * 多方位（队列①，拍板：任一朝向对准即算）：逐时刻取「各朝向夹角的最小值」，全程最优即返回；
+ * 两个朝向对齐质量接近时，扫掠天然先到（更早）的那个胜出。
  * 日出→日落先 10 分钟步进粗扫、再对最小点邻域 1 分钟细化（约百次纯计算/机位，个人量级无压力）。
- * 未记录朝向或极昼/极夜（太阳不沿常规日弧扫掠）返回 null。
+ * 未记录朝向（空数组）或极昼/极夜（太阳不沿常规日弧扫掠）返回 null。
  */
 export function bestLightTime(
   lat: number,
   lng: number,
-  directionDeg: number | null | undefined,
+  directionsDeg: readonly number[] | null | undefined,
   date: Date,
 ): BestLight | null {
-  if (directionDeg == null) return null;
+  if (!directionsDeg || directionsDeg.length === 0) return null;
   const t = getTimes(noonOf(date), lat, lng);
   if (!t.sunrise || !t.sunset) return null;
-  const heading = ((directionDeg % 360) + 360) % 360;
+  // 与 filter.ts 的 angleDiff 等价的环形最小夹角（多方位取各朝向最小）
+  const headings = directionsDeg.map((d) => ((d % 360) + 360) % 360);
+  const diffAt = (at: Date): number => {
+    const az = getPosition(at, lat, lng).azimuth;
+    let min = 361;
+    for (const h of headings) min = Math.min(min, angleDiff(az, h));
+    return min;
+  };
   const scan = (from: number, to: number, step: number) => {
     let bestMs = from;
     let bestDiff = 361;
     for (let ms = from; ms <= to; ms += step) {
-      const diff = angleDiff(getPosition(new Date(ms), lat, lng).azimuth, heading);
+      const diff = diffAt(new Date(ms));
       if (diff < bestDiff) {
         bestDiff = diff;
         bestMs = ms;

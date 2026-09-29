@@ -18,7 +18,8 @@ export interface SpotRow {
   name: string;
   lat: number;
   lng: number;
-  direction_deg: number | null;
+  /** JSON number[]（多方位，队列①）；遗留列 direction_deg 不再映射 */
+  directions_deg: string;
   focal_min: number | null;
   focal_max: number | null;
   tags: string;
@@ -48,6 +49,17 @@ export interface PhotoRow {
   created_at: string;
 }
 
+/** JSON 容错解析：directions_deg 异常（手改库/老版本脏数据）一律降级为空数组=未记录 */
+const parseDirectionsDeg = (raw: string | null | undefined): number[] => {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    if (!Array.isArray(v)) return [];
+    return v.filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+  } catch {
+    return [];
+  }
+};
+
 /** DB 行 → SpotDTO（§6.3：图片字段返回完整相对 URL） */
 export function toSpotDTO(row: SpotListRow): SpotDTO {
   return {
@@ -55,7 +67,7 @@ export function toSpotDTO(row: SpotListRow): SpotDTO {
     name: row.name,
     lat: row.lat,
     lng: row.lng,
-    directionDeg: row.direction_deg,
+    directionsDeg: parseDirectionsDeg(row.directions_deg),
     focalMin: row.focal_min,
     focalMax: row.focal_max,
     tags: JSON.parse(row.tags) as string[],

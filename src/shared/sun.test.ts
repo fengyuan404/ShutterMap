@@ -69,35 +69,56 @@ describe('getSunInfo 北京 2026-09-06', () => {
 
 describe('bestLightTime（最佳光线时间）', () => {
   it('朝向 265°：傍晚太阳对齐，约 17:07 UTC+8、偏差 <3°', () => {
-    const b = bestLightTime(BJ.lat, BJ.lng, 265, SEP6);
+    const b = bestLightTime(BJ.lat, BJ.lng, [265], SEP6);
     expect(b).not.toBeNull();
     expectUtcBetween(b!.time, '09:00', '09:15');
     expect(b!.diff).toBeLessThan(3);
   });
 
   it('朝向 90°：清晨太阳对齐（先于正午）', () => {
-    const b = bestLightTime(BJ.lat, BJ.lng, 90, SEP6);
+    const b = bestLightTime(BJ.lat, BJ.lng, [90], SEP6);
     expect(b).not.toBeNull();
     expectUtcBetween(b!.time, '22:40', '22:56'); // 前一 UTC 日 ≈ 06:47 UTC+8
     expect(b!.diff).toBeLessThan(3);
   });
 
   it('朝向 180°：正午附近对齐', () => {
-    const b = bestLightTime(BJ.lat, BJ.lng, 180, SEP6);
+    const b = bestLightTime(BJ.lat, BJ.lng, [180], SEP6);
     expect(b).not.toBeNull();
     expectUtcBetween(b!.time, '04:05', '04:20'); // 太阳正午 ≈ 04:12Z
     expect(b!.diff).toBeLessThan(3);
   });
 
   it('朝北 10°：北京 9 月无正面直射（最小偏差远超阈值）', () => {
-    const b = bestLightTime(BJ.lat, BJ.lng, 10, SEP6);
+    const b = bestLightTime(BJ.lat, BJ.lng, [10], SEP6);
     expect(b).not.toBeNull();
     expect(b!.diff).toBeGreaterThan(60);
     expect(b!.diff).toBeGreaterThan(DIRECT_LIGHT_MAX_DIFF);
   });
 
-  it('未记录朝向返回 null', () => {
+  it('未记录朝向（null / 空数组）返回 null', () => {
     expect(bestLightTime(BJ.lat, BJ.lng, null, SEP6)).toBeNull();
+    expect(bestLightTime(BJ.lat, BJ.lng, [], SEP6)).toBeNull();
+  });
+
+  it('多方位（队列①）：取各朝向夹角最小值的全程最优（任一朝向对准即算）', () => {
+    const east = bestLightTime(BJ.lat, BJ.lng, [90], SEP6)!;
+    const west = bestLightTime(BJ.lat, BJ.lng, [265], SEP6)!;
+    const both = bestLightTime(BJ.lat, BJ.lng, [90, 265], SEP6)!;
+    // 结果不劣于任一单方位
+    expect(both.diff).toBeLessThanOrEqual(east.diff + 1e-9);
+    expect(both.diff).toBeLessThanOrEqual(west.diff + 1e-9);
+    expect(both.diff).toBeLessThan(3);
+    // 且时间落在两个对齐时刻之一（质量接近时先到者胜）
+    const ms = both.time.getTime();
+    const near = (t: Date) => Math.abs(ms - t.getTime()) < 2 * 60_000;
+    expect(near(east.time) || near(west.time)).toBe(true);
+  });
+
+  it('多方位含未记录朝向时仍按有效方位计算', () => {
+    const b = bestLightTime(BJ.lat, BJ.lng, [10, 265], SEP6);
+    expect(b).not.toBeNull();
+    expect(b!.diff).toBeLessThan(3);
   });
 });
 
@@ -115,20 +136,20 @@ describe('极昼容错（斯瓦尔巴 78.2°N 夏至）', () => {
   });
 
   it('bestLightTime 返回 null', () => {
-    expect(bestLightTime(78.2, 15.6, 180, polarDate)).toBeNull();
+    expect(bestLightTime(78.2, 15.6, [180], polarDate)).toBeNull();
   });
 });
 
 describe('sortByBestLight', () => {
   const spots = [
-    { id: 'a', directionDeg: 265 as number | null }, // ≈ 17:07
-    { id: 'b', directionDeg: 90 as number | null }, // ≈ 06:47
-    { id: 'c', directionDeg: 180 as number | null }, // ≈ 12:17
-    { id: 'd', directionDeg: null as number | null }, // 未记录 → 沉底
-    { id: 'e', directionDeg: 10 as number | null }, // 无直射 → 沉底
+    { id: 'a', directionsDeg: [265] }, // ≈ 17:07
+    { id: 'b', directionsDeg: [90] }, // ≈ 06:47
+    { id: 'c', directionsDeg: [180] }, // ≈ 12:17
+    { id: 'd', directionsDeg: [] }, // 未记录 → 沉底
+    { id: 'e', directionsDeg: [10] }, // 无直射 → 沉底
   ];
   const bestById = new Map(
-    spots.map((s) => [s.id, bestLightTime(BJ.lat, BJ.lng, s.directionDeg, SEP6)]),
+    spots.map((s) => [s.id, bestLightTime(BJ.lat, BJ.lng, s.directionsDeg, SEP6)]),
   );
 
   it('有直射的按最佳光线时刻升序，无直射/无朝向沉底且保持原相对顺序', () => {

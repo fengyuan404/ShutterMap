@@ -5,6 +5,7 @@ import { nanoid } from 'nanoid';
 import path from 'node:path';
 import { unlink } from 'node:fs/promises';
 import { SpotCreateInput, SpotUpdateInput, parseSpotsQuery } from '../../shared/api';
+import { normalizeDirectionsDeg } from '../../shared/compass';
 import type { AppDeps, SpotListRow, SpotRow } from '../mappers';
 import { toSpotDTO } from '../mappers';
 import { inBbox, spotMatchesQuery } from '../../shared/filter';
@@ -47,8 +48,8 @@ export function spotRoutes(deps: AppDeps) {
     WHERE s.id = ?
   `);
   const insertStmt = db.prepare(`
-    INSERT INTO spots (id, name, lat, lng, direction_deg, focal_min, focal_max, tags, notes, created_at, updated_at)
-    VALUES (@id, @name, @lat, @lng, @directionDeg, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
+    INSERT INTO spots (id, name, lat, lng, directions_deg, focal_min, focal_max, tags, notes, created_at, updated_at)
+    VALUES (@id, @name, @lat, @lng, @directionsDeg, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
   `);
   const spotPhotosStmt = db.prepare(
     'SELECT id, file_original, file_web, file_thumb FROM photos WHERE spot_id = ?',
@@ -76,7 +77,7 @@ export function spotRoutes(deps: AppDeps) {
             name: r.name,
             notes: r.notes,
             tags: JSON.parse(r.tags) as string[],
-            directionDeg: r.direction_deg,
+            directionsDeg: JSON.parse(r.directions_deg) as number[],
             focalMin: r.focal_min,
             focalMax: r.focal_max,
           },
@@ -99,7 +100,8 @@ export function spotRoutes(deps: AppDeps) {
       name: s.name,
       lat: s.lat,
       lng: s.lng,
-      direction_deg: s.directionDeg ?? null,
+      // 多方位存 JSON（遗留列 direction_deg 不再写入）
+      directions_deg: JSON.stringify(normalizeDirectionsDeg(s.directionsDeg ?? [])),
       focal_min: s.focalMin ?? null,
       focal_max: s.focalMax ?? null,
       tags: JSON.stringify(s.tags ?? []),
@@ -114,7 +116,7 @@ export function spotRoutes(deps: AppDeps) {
       name: spot.name,
       lat: spot.lat,
       lng: spot.lng,
-      directionDeg: spot.direction_deg,
+      directionsDeg: spot.directions_deg,
       focalMin: spot.focal_min,
       focalMax: spot.focal_max,
       tags: spot.tags,
@@ -154,7 +156,7 @@ export function spotRoutes(deps: AppDeps) {
       ['name', 'name', (v) => v],
       ['lat', 'lat', (v) => v],
       ['lng', 'lng', (v) => v],
-      ['directionDeg', 'direction_deg', (v) => v],
+      ['directionsDeg', 'directions_deg', (v) => JSON.stringify(normalizeDirectionsDeg((v as unknown[]) ?? []))],
       ['focalMin', 'focal_min', (v) => v],
       ['focalMax', 'focal_max', (v) => v],
       ['tags', 'tags', (v) => JSON.stringify(v)],

@@ -19,7 +19,8 @@ export const SpotCreateInput = z.object({
   name: z.string().max(120).default(''),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
-  directionDeg: z.number().int().min(0).max(359).nullable().optional(),
+  // 多方位（队列①）：空数组=未记录；去重后最多 8 个（MAX_DIRECTIONS，shared/compass.ts 归一化）
+  directionsDeg: z.array(z.number().int().min(0).max(359)).max(8).optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -38,7 +39,7 @@ export interface SpotDTO {
   name: string;
   lat: number;
   lng: number;
-  directionDeg: number | null;
+  directionsDeg: number[];
   focalMin: number | null;
   focalMax: number | null;
   tags: string[];

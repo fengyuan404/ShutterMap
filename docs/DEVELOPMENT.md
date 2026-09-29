@@ -42,7 +42,7 @@
 - 机位标记：标记点带朝向箭头（按朝向角度旋转）；点击查看详情；**位置不可直接拖动**——调整位置须在编辑表单点「更改位置」进入移动模式（拖动标记或点击地图取点，底部横幅实时显示草稿坐标），「确定」才落库、「取消」保持原位；防止手误拖动导致机位坐标永久偏移。
 
 **机位数据（Spot）**
-- 字段：名称、经纬度、朝向（0–359°，罗盘控件 + 八方位快捷）、焦段范围（min–max，定焦则填同一值）、标签（自由多标签）、备注（支持多行）、封面样张。
+- 字段：名称、经纬度、朝向（**可记多个**，每项 0–359°，罗盘控件 + 八方位快捷 + chips 增删）、焦段范围（min–max，定焦则填同一值）、标签（自由多标签）、备注（支持多行）、封面样张。
 - 机位的增删改查。
 
 **样张（Photo）**
@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | **太阳方位/黄金时刻（2026-09 已交付，见 §7.10）** | 选定日期展示日出日落方位线、黄金时刻/蓝调时刻，机位按"最佳光线时间"排序提示 | suncalc（已用 v2） |
 | **视场角（FOV）锥形可视化（2026-09 已交付，见 §7.11）** | 从机位沿朝向画出视野扇形，张角由焦段推算（全画幅水平视场 ≈ 2·atan(36/2f)，24mm≈74°、70mm≈29°、200mm≈10°），直观看出"这个机位能框到什么"；焦段区间两端在详情内可勾选叠加 | Leaflet SVG 覆盖物（react-leaflet Polygon，零新依赖） |
-| **机位多方位（2026-09 排期，队列①，见 AGENTS.md §4）** | 一个机位记录多个拍摄朝向：契约 `directionDeg` → `directionsDeg: number[]`（空数组=未记录）+ DB 迁移；朝向筛选改「任一方位命中」、最佳光线按任一朝向计算；marker 扇形多箭头、FOV 锥每向一锥 | — |
+| **机位多方位（2026-09 已交付，见 §7.2）** | 一个机位记录多个拍摄朝向：契约 `directionDeg` → `directionsDeg: number[]`（空数组=未记录）+ DB 迁移；朝向筛选改「任一方位命中」、最佳光线按任一朝向计算；marker 扇形多箭头、FOV 锥每向一锥 | — |
 | **FOV 锥长自定义（2026-09 排期，队列②）** | 锥长改机位属性 `fovLengthM`（米，null=默认），**固定不随地图缩放变化**，取代 §7.11 现「随视野自适应」规则；详情内数值输入 + 快捷档 | — |
 | **机位拍摄状态三态（2026-09 排期，队列③）** | `visitStatus`：未去/去过未出片/已出片，**手动标记、不从样张推导**；筛选单选组 + 详情一键切换 + 卡片徽标，供拍摄计划筛「没去过的」 | — |
 | **地图参考线工具（2026-09 排期，队列④）** | 两点连线显示罗盘方位角、端点可拖微调，三点一线定位机位；会话级不落库、零契约；可扩展两线交点一键建机位 | — |
@@ -150,7 +150,7 @@ CREATE TABLE spots (
   name          TEXT NOT NULL,                 -- 允许空串，展示为"未命名机位"
   lat           REAL NOT NULL,                 -- WGS-84
   lng           REAL NOT NULL,                 -- WGS-84
-  direction_deg INTEGER,                       -- 朝向 0-359，正北=0 顺时针；NULL=未记录
+  directions_deg TEXT NOT NULL DEFAULT '[]',   -- 朝向数组 JSON（多方位，空数组=未记录）；遗留列 direction_deg 保留不再读写
   focal_min     INTEGER,                       -- mm；定焦则 min=max
   focal_max     INTEGER,
   tags          TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
@@ -183,7 +183,7 @@ TS 共享类型（`src/shared/types.ts`）：
 ```ts
 interface Spot {
   id: string; name: string; lat: number; lng: number;
-  directionDeg: number | null;
+  directionsDeg: number[];   // 拍摄朝向数组（多方位）；空数组=未记录
   focalMin: number | null; focalMax: number | null;
   tags: string[]; notes: string;
   coverPhotoId: string | null;
@@ -242,7 +242,8 @@ export const SpotCreateInput = z.object({
   name: z.string().max(120).default(''),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
-  directionDeg: z.number().int().min(0).max(359).nullable().optional(),
+  // 多方位（队列①）：空数组=未记录；归一化去重后最多 8 个（MAX_DIRECTIONS，shared/compass.ts 两端共用）
+  directionsDeg: z.array(z.number().int().min(0).max(359)).max(8).optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -294,12 +295,12 @@ export interface BackupResult { changed: boolean; name?: string; createdAt?: str
 ```jsonc
 // 请求体
 { "name": "国贸桥东南角天桥", "lat": 39.9087, "lng": 116.4612,
-  "directionDeg": 265, "focalMin": 70, "focalMax": 200,
+  "directionsDeg": [265], "focalMin": 70, "focalMax": 200,
   "tags": ["城市", "日落", "机位·天桥"], "notes": "蓝调时刻车流最佳，需早到占位" }
 
 // 201 响应
 { "id": "V1StGXR8", "name": "国贸桥东南角天桥", "lat": 39.9087, "lng": 116.4612,
-  "directionDeg": 265, "focalMin": 70, "focalMax": 200,
+  "directionsDeg": [265], "focalMin": 70, "focalMax": 200,
   "tags": ["城市", "日落", "机位·天桥"], "notes": "蓝调时刻车流最佳，需早到占位",
   "coverPhotoId": null, "coverThumbUrl": null, "photoCount": 0,
   "createdAt": "2026-09-02T12:00:00.000Z", "updatedAt": "2026-09-02T12:00:00.000Z" }
@@ -336,11 +337,11 @@ export interface BackupResult { changed: boolean; name?: string; createdAt?: str
 - **天地图矢量+注记已接入**（2026-09，`_w` 系列球面墨卡托切片，与 Leaflet 默认 CRS 一致，零投影改造）；接入高德/百度则必须做 GCJ-02/BD-09 ↔ WGS-84 转换（底图显示转换、存储仍是 WGS-84），图层结构已按 provider 预留。
 - **天地图 Key 安全提醒**：Key 分「浏览器端/服务端」权限类型且接口强校验（2026-09 实测：浏览器端 Key 调搜索接口时，服务端发起的请求一律 403「权限类型错误」——早前"一个 Key 通用、不分端"的记载已过时，以实测为准）。约定：① Key 一律经环境变量注入（`SHUTTERMAP_TIANDITU_KEY`，空串视为未配置），不硬编码、不提交进 git；② 一切模板经 `GET /api/config` 下发：瓦片模板由服务端拼好；搜索接口因强制浏览器访问，下发的是 base URL（含 tk）由浏览器直连（§7.8）；③ Key 必然出现在前端网络请求中，属浏览器端 Key 的正常形态，靠白名单 + 配额控制——**Key 需为「浏览器端」类型并把实际访问源（localhost、Tailscale 主机名/IP）加入白名单，否则瓦片 403**；④ 其瓦片与搜索条款禁止持久缓存/批量下载——Workbox 运行时缓存对 tianditu 域名族保持关闭（vite.config.ts 的 `map-tiles` 正则刻意不含，勿加）。
 
-### 7.2 朝向的存储与筛选
+### 7.2 朝向（多方位）的存储与筛选
 
-- 存储 0–359°整数，marker 用 SVG 箭头 + CSS `rotate()` 呈现。
-- **输入端归一化（2026-09 踩坑）**：罗盘拨盘的「屏幕向量 → 罗盘角」换算抽在 `shared/compass.ts`（`compassAngleFromVector` / `normalizeBearing`）。`Math.atan2` 返回 (-180, 180] 且 JS `%` 保留被除数符号（`-102 % 360 === -102`），西半圈（180°–360°）拖拽必得负角——必须「先 +360 再取模」归一化到 0–359 再入库，否则原样进 POST 被 `directionDeg min(0)` 契约拒绝，表现为保存报「入参校验失败」。marker 的 CSS `rotate()` 对负角视觉等价，拖拽时界面看不出异常，问题只在保存时暴露。
-- 八方位扇区：N = [337.5°, 22.5°)，NE = [22.5°, 67.5°)……筛选时做**环形区间**判断：
+- **多方位存储（队列①）**：一个机位可记录多个拍摄朝向——契约 `directionsDeg: number[]`（每项 0–359°整数，空数组=未记录，去重后最多 `MAX_DIRECTIONS = 8` 个、保录入顺序）；DB 加列 `directions_deg TEXT NOT NULL DEFAULT '[]'` 存 JSON（`direction_deg` 遗留列保留不再读写；迁移沿用 deleted_at 的 PRAGMA+ALTER 模式：`direction_deg IS NOT NULL AND directions_deg='[]'` → `json_array(direction_deg)` 幂等回填，老单值=数组唯一元素）。marker 用 SVG 扇形多箭头呈现（每向一枚 `rotate(a 12 12)`）。
+- **输入端归一化（2026-09 踩坑，多方位沿用）**：罗盘拨盘的「屏幕向量 → 罗盘角」换算抽在 `shared/compass.ts`（`compassAngleFromVector` / `normalizeBearing`，多方位批量入口 `normalizeDirectionsDeg`：逐个归一化 + 去重 + 保序截断到 8）。`Math.atan2` 返回 (-180, 180] 且 JS `%` 保留被除数符号（`-102 % 360 === -102`），西半圈（180°–360°）拖拽必得负角——必须「先 +360 再取模」归一化到 0–359 再入库，否则原样进 POST 被契约 `min(0)` 拒绝，表现为保存报「入参校验失败」。marker 的 CSS `rotate()` 对负角视觉等价，拖拽时界面看不出异常，问题只在保存时暴露。
+- 八方位扇区：N = [337.5°, 22.5°)，NE = [22.5°, 67.5°)……筛选时做**环形区间**判断，多方位机位为「**任一朝向命中任一所选扇区**」（空数组不命中）：
 
 ```ts
 // shared/filter.ts
@@ -433,10 +434,10 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 
 - **作用与口径**：从机位沿朝向画全画幅水平视场扇形，直观看出"这个机位能框到什么"。张角 = **2·atan(36/2f)**（`FULL_FRAME_SENSOR_WIDTH_MM = 36` 常量，日后支持 APS-C 等多画幅只改这里）；24mm≈74°、70mm≈29°、200mm≈10°。**不含遮挡、垂直视野与竖拍差异**——是选点参考不是取景预览；UI 在区块标题右侧常驻「全画幅 36mm」标注，选项 hover 提示「全画幅水平视场 ≈ N°」。
 - **纯逻辑 `shared/fov.ts`**（Vitest 覆盖）：`horizontalFovDeg`（公式锚点 24/70/200mm）；`fovFocalOptions`（复用 filter.ts 的 `spotFocalRange` 归一化——定焦/只录一端视为单值、大小端录反归序，返回去重升序 1-2 个焦段，未记录 → []）；`fovConePoints`（圆心 + 16 段弧的 Polygon 点列，复用 sun.ts 的 `destinationPoint` 球面正解，朝向跨 0° 天然可用，单测含大圆路径向正东纬度微降与 350° 跨北扫掠的断言）。
-- **交互（用户定稿）**：仅选中机位显示，与太阳方位线同显（锥 + 两条线 + marker = 完整"拍摄方案"）；详情「FOV · 取景范围」区块列出焦段区间两端的**可勾选选项**（checkbox 语义，单选只画该焦段、同选双锥叠加），**默认勾选最长焦端**（最窄、最能代表机位特色视角），切换选中机位自动重置；朝向或焦段任一未记录不显示区块。滑动焦段改锥留待后续反馈。
-- **双锥区分**：同机位两锥必然同心嵌套（同圆心、朝向为共同角平分线）——广角端**虚线描边 + fillOpacity 0.10**、长焦端**实线 + 0.20**（重叠区自然加深形成层次），定焦/单值 0.16；颜色统一金色 `#f5b32b` 不引入新色相；详情选项自带小扇形图例（虚线弧/实线弧）与地图描边一一对应。
+- **交互（用户定稿）**：仅选中机位显示，与太阳方位线同显（锥 + 两条线 + marker = 完整"拍摄方案"）；详情「FOV · 取景范围」区块列出焦段区间两端的**可勾选选项**（checkbox 语义，单选只画该焦段、同选双锥叠加），**默认勾选最长焦端**（最窄、最能代表机位特色视角），切换选中机位自动重置；朝向未记录（空数组）或焦段未记录不显示区块。滑动焦段改锥留待后续反馈。
+- **双锥区分**：同机位同朝向的两锥必然同心嵌套（同圆心、该朝向为共同角平分线；多方位机位每个朝向各一组嵌套锥）——广角端**虚线描边 + fillOpacity 0.10**、长焦端**实线 + 0.20**（重叠区自然加深形成层次），定焦/单值 0.16；颜色统一金色 `#f5b32b` 不引入新色相；详情选项自带小扇形图例（虚线弧/实线弧）与地图描边一一对应。
 - **渲染**：MapView `FovLayer` 子组件（react-leaflet `Polygon`，`interactive=false` 不挡点击，overlayPane 天然在 marker 之下）；锥半径 = 视野对角线 30%（下限 1km），与太阳线共用 `viewDiagonalM` 帮手，moveend/zoomend 自适应；gating 与 `sunLines` 完全一致（详情关闭/移动中/已删除机位不画）。
-- **零接口变更**、零新依赖（数据全部来自已有 SpotDTO 的 focalMin/focalMax/directionDeg）。
+- **零新增依赖**（数据全部来自已有 SpotDTO 的 focalMin/focalMax/directionsDeg；多方位机位每个朝向各画一组锥，焦段勾选对各朝向统一生效）。
 - 走查记录（IAB，郑州机位）：45°东北 24–70 默认 70mm 窄锥（29°）、180°南机位正南锥，方向与张角均正确；勾 24mm 双锥嵌套虚实与深浅层次清晰（SVG fill 计数随勾选 2→1→0）；无焦段机位不显示区块；切机位勾选重置默认；关闭详情锥消失；手机底板内 chips 布局正常。
 
 ---
@@ -466,7 +467,7 @@ shutter-map/
 │  │  ├─ api.ts               # ★ 接口契约：zod schema + 请求/响应类型（两端唯一依赖）
 │  │  ├─ types.ts             # Spot / Photo / FilterQuery 领域类型
 │  │  ├─ filter.ts            # 朝向环形 / 焦段重叠 / 标签匹配（两端复用，Vitest 覆盖）
-│  │  ├─ compass.ts           # 罗盘角归一化 / 屏幕向量→罗盘角（§7.2，Vitest 覆盖）
+│  │  ├─ compass.ts           # 罗盘角归一化 / 屏幕向量→罗盘角 / 多方位批量归一化（§7.2，Vitest 覆盖）
 │  │  ├─ cluster.ts           # 地图缩放网格聚合分组（§7.9，Vitest 覆盖）
 │  │  ├─ sun.ts               # 太阳方位/黄金时刻纯逻辑（§7.10，Vitest 覆盖）
 │  │  └─ fov.ts               # FOV 取景锥纯逻辑（§7.11，Vitest 覆盖）

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
+import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -61,7 +62,7 @@ describe('POST /api/spots', () => {
   it('正例：201，返回 SpotDTO 结构', async () => {
     const spot = await createSpot({
       name: '国贸桥东南角天桥',
-      directionDeg: 265,
+      directionsDeg: [265],
       focalMin: 70,
       focalMax: 200,
       tags: ['城市', '日落'],
@@ -70,7 +71,7 @@ describe('POST /api/spots', () => {
     expect(spot.id).toHaveLength(8);
     expect(spot).toMatchObject({
       name: '国贸桥东南角天桥',
-      directionDeg: 265,
+      directionsDeg: [265],
       focalMin: 70,
       focalMax: 200,
       tags: ['城市', '日落'],
@@ -79,6 +80,16 @@ describe('POST /api/spots', () => {
       photoCount: 0,
     });
     expect(new Date(spot.createdAt).toISOString()).toBe(spot.createdAt);
+  });
+
+  it('多方位：多值 + 服务端归一化（去重、顺序保持）', async () => {
+    const spot = await createSpot({ name: '东西双向', directionsDeg: [90, 90, 265] });
+    expect(spot.directionsDeg).toEqual([90, 265]);
+  });
+
+  it('directionsDeg 缺省 → 空数组（未记录）', async () => {
+    const spot = await createSpot({ name: '未记朝向' });
+    expect(spot.directionsDeg).toEqual([]);
   });
 
   it('name 缺省 → 空串（展示为未命名机位）', async () => {
@@ -93,6 +104,16 @@ describe('POST /api/spots', () => {
     expect(typeof body.error).toBe('string');
   });
 
+  it('反例：朝向数组越界值 / 超 8 个 → 400', async () => {
+    const over = await app.request('/api/spots', json({ lat: 1, lng: 1, directionsDeg: [360] }));
+    expect(over.status).toBe(400);
+    const nine = await app.request(
+      '/api/spots',
+      json({ lat: 1, lng: 1, directionsDeg: [0, 45, 90, 135, 180, 225, 270, 315, 33] }),
+    );
+    expect(nine.status).toBe(400);
+  });
+
   it('反例：非 JSON body → 400', async () => {
     const res = await app.request('/api/spots', {
       method: 'POST',
@@ -104,18 +125,24 @@ describe('POST /api/spots', () => {
 });
 
 describe('GET /api/spots', () => {
-  it('返回列表且筛选参数生效（dirSectors 环形）', async () => {
+  it('返回列表且筛选参数生效（dirSectors 环形 + 多方位任一命中）', async () => {
     const before = (await (await app.request('/api/spots')).json()) as SpotDTO[];
-    const west = await createSpot({ name: '环形西侧', directionDeg: 350 });
-    await createSpot({ name: '环形东侧', directionDeg: 90 });
+    const west = await createSpot({ name: '环形西侧', directionsDeg: [350] });
+    await createSpot({ name: '环形东侧', directionsDeg: [90] });
+    const dual = await createSpot({ name: '东西双向', directionsDeg: [90, 265] });
 
     const all = (await (await app.request('/api/spots')).json()) as SpotDTO[];
-    expect(all.length).toBe(before.length + 2);
+    expect(all.length).toBe(before.length + 3);
 
     // 350° 落在 N 扇区（337.5–22.5）
     const north = (await (await app.request('/api/spots?dirSectors=N')).json()) as SpotDTO[];
     expect(north.some((s) => s.id === west.id)).toBe(true);
     expect(north.some((s) => s.name === '环形东侧')).toBe(false);
+
+    // 多方位：东西双向对 W 筛选任一方位命中
+    const westOnly = (await (await app.request('/api/spots?dirSectors=W')).json()) as SpotDTO[];
+    expect(westOnly.some((s) => s.id === dual.id)).toBe(true);
+    expect(westOnly.some((s) => s.name === '环形东侧')).toBe(false);
 
     const filtered = (await (await app.request('/api/spots?q=环形东侧')).json()) as SpotDTO[];
     expect(filtered).toHaveLength(1);
@@ -124,24 +151,33 @@ describe('GET /api/spots', () => {
 });
 
 describe('PATCH /api/spots/:id', () => {
-  it('正例：部分字段更新', async () => {
+  it('正例：部分字段更新（含多方位改写）', async () => {
     const spot = await createSpot();
     const res = await app.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ directionDeg: 10, tags: ['日出'] }),
+      body: JSON.stringify({ directionsDeg: [10, 200], tags: ['日出'] }),
       headers: { 'content-type': 'application/json' },
     });
     expect(res.status).toBe(200);
     const updated = (await res.json()) as SpotDTO;
-    expect(updated).toMatchObject({ directionDeg: 10, tags: ['日出'], name: '测试机位' });
+    expect(updated).toMatchObject({ directionsDeg: [10, 200], tags: ['日出'], name: '测试机位' });
     expect(updated.updatedAt >= spot.updatedAt).toBe(true);
+
+    // 清空朝向 = 空数组
+    const clear = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ directionsDeg: [] }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(clear.status).toBe(200);
+    expect(((await clear.json()) as SpotDTO).directionsDeg).toEqual([]);
   });
 
   it('反例：朝向越界 → 400', async () => {
     const spot = await createSpot();
     const res = await app.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ directionDeg: 360 }),
+      body: JSON.stringify({ directionsDeg: [360] }),
       headers: { 'content-type': 'application/json' },
     });
     expect(res.status).toBe(400);
@@ -253,5 +289,56 @@ describe('回收站（软删除，契约 §6.1 V2-2）', () => {
       body: new FormData(),
     });
     expect(up.status).toBe(404);
+  });
+});
+
+describe('多方位 DB 迁移（队列①）', () => {
+  it('老库单值 direction_deg 升级后迁移为数组唯一元素', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'shuttermap-mig-'));
+    let legacy: Database.Database | null = null;
+    try {
+      // 手工造一个不含 directions_deg/deleted_at 的老 schema 库
+      legacy = new Database(path.join(dir, 'shuttermap.db'));
+      legacy.exec(`
+        CREATE TABLE spots (
+          id            TEXT PRIMARY KEY,
+          name          TEXT NOT NULL,
+          lat           REAL NOT NULL,
+          lng           REAL NOT NULL,
+          direction_deg INTEGER,
+          focal_min     INTEGER,
+          focal_max     INTEGER,
+          tags          TEXT NOT NULL DEFAULT '[]',
+          notes         TEXT NOT NULL DEFAULT '',
+          cover_photo_id TEXT,
+          created_at    TEXT NOT NULL,
+          updated_at    TEXT NOT NULL
+        );
+      `);
+      legacy
+        .prepare(
+          `INSERT INTO spots (id, name, lat, lng, direction_deg, focal_min, focal_max, tags, notes, created_at, updated_at)
+           VALUES ('legacy01', '老机位', 39.9, 116.4, 258, 70, 200, '[]', '', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+        )
+        .run();
+      legacy.prepare(
+        `INSERT INTO spots (id, name, lat, lng, direction_deg, tags, notes, created_at, updated_at)
+         VALUES ('legacy02', '无朝向老机位', 39.8, 116.3, NULL, '[]', '', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      ).run();
+      legacy.close();
+      legacy = null;
+
+      // openDatabase 触发迁移：加列 + 幂等回填
+      const migrated = openDatabase(dir);
+      const rows = migrated
+        .prepare('SELECT id, directions_deg FROM spots ORDER BY id')
+        .all() as Array<{ id: string; directions_deg: string }>;
+      expect(JSON.parse(rows.find((r) => r.id === 'legacy01')!.directions_deg)).toEqual([258]);
+      expect(JSON.parse(rows.find((r) => r.id === 'legacy02')!.directions_deg)).toEqual([]);
+      migrated.close();
+    } finally {
+      legacy?.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
   });
 });

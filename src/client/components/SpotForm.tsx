@@ -1,12 +1,26 @@
 import { useMemo, useState } from 'react';
 import Modal from './Modal';
 import CompassControl from './CompassControl';
+import { MAX_DIRECTIONS, normalizeDirectionsDeg } from '../../shared/compass';
+import { sectorOf } from './SpotDetail';
 import type { SpotCreateInput, SpotDTO } from '../../shared/api';
+import type { DirectionSector } from '../../shared/types';
+
+const SECTOR_ZH: Record<DirectionSector, string> = {
+  N: '北',
+  NE: '东北',
+  E: '东',
+  SE: '东南',
+  S: '南',
+  SW: '西南',
+  W: '西',
+  NW: '西北',
+};
 
 /** 表单未保存内容的快照：进入"更改位置"移动模式前暂存，返回时恢复 */
 export interface SpotFormDraft {
   name: string;
-  directionDeg: number | null;
+  directionsDeg: number[];
   focalMin: string;
   focalMax: string;
   isFixed: boolean;
@@ -47,9 +61,11 @@ export default function SpotForm({
   onRelocate,
 }: SpotFormProps) {
   const [name, setName] = useState(draft?.name ?? spot?.name ?? '');
-  const [directionDeg, setDirectionDeg] = useState<number | null>(
-    draft?.directionDeg ?? spot?.directionDeg ?? null,
+  // 多方位（队列①）：拨盘编辑当前选中方位，chips 增删；最多 MAX_DIRECTIONS 个
+  const [directions, setDirections] = useState<number[]>(
+    draft?.directionsDeg ?? spot?.directionsDeg ?? [],
   );
+  const [selIdx, setSelIdx] = useState(0);
   const [focalMin, setFocalMin] = useState(
     draft?.focalMin ?? (spot?.focalMin != null ? String(spot.focalMin) : ''),
   );
@@ -68,6 +84,34 @@ export default function SpotForm({
     [suggestions, tags],
   );
 
+  const sel = Math.min(selIdx, Math.max(directions.length - 1, 0));
+  const activeDirection = directions.length > 0 ? directions[sel] : null;
+
+  /** 拨盘/八方位快捷：编辑选中方位；清除 = 移除选中方位（唯一时清空） */
+  const setDirection = (v: number | null) => {
+    if (v == null) {
+      setDirections(directions.filter((_, i) => i !== sel));
+      setSelIdx(Math.max(sel - 1, 0));
+    } else if (directions.length === 0) {
+      setDirections([v]);
+      setSelIdx(0);
+    } else {
+      setDirections(directions.map((d, i) => (i === sel ? v : d)));
+    }
+  };
+
+  /** 复制当前方位为新条目再拨开（扇形扩展）；上限 MAX_DIRECTIONS */
+  const addDirection = () => {
+    if (directions.length >= MAX_DIRECTIONS) return;
+    setDirections([...directions, activeDirection ?? 0]);
+    setSelIdx(directions.length);
+  };
+
+  const removeDirection = (idx: number) => {
+    setDirections(directions.filter((_, i) => i !== idx));
+    setSelIdx(Math.max(Math.min(selIdx, directions.length - 2), 0));
+  };
+
   const addTag = (raw: string) => {
     const t = raw.trim().replace(/,+$/, '');
     if (t && !tags.includes(t) && tags.length < 20) setTags([...tags, t]);
@@ -83,7 +127,7 @@ export default function SpotForm({
       name: name.trim().slice(0, 120),
       lat: target.lat,
       lng: target.lng,
-      directionDeg,
+      directionsDeg: normalizeDirectionsDeg(directions),
       focalMin: lo,
       focalMax: hi,
       tags: tags.length ? tags : undefined,
@@ -117,8 +161,54 @@ export default function SpotForm({
         </label>
 
         <div className="rounded-md border border-line bg-white/[0.02] p-3">
-          <span className="mb-1 block text-xs text-fog">朝向（镜头指向，正北为 0°）</span>
-          <CompassControl value={directionDeg} onChange={setDirectionDeg} />
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-xs text-fog">朝向（镜头指向，正北为 0°，可记多个）</span>
+            {directions.length > 0 && directions.length < MAX_DIRECTIONS && (
+              <button
+                type="button"
+                onClick={addDirection}
+                title="复制当前朝向为新条目，再拨盘转开形成扇形"
+                className="shrink-0 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold transition-colors hover:border-gold"
+              >
+                ＋ 加一个朝向
+              </button>
+            )}
+          </div>
+          <CompassControl value={activeDirection} arrows={directions} onChange={setDirection} />
+          {directions.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {directions.map((d, i) => {
+                const sec = sectorOf(d);
+                return (
+                  <span
+                    key={`${d}-${i}`}
+                    className={`flex items-center overflow-hidden rounded-full border font-mono text-[11px] transition-colors ${
+                      i === sel
+                        ? 'border-gold/60 bg-gold/15 text-gold'
+                        : 'border-line text-fog hover:border-fog/40'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelIdx(i)}
+                      title="选中后用拨盘调整"
+                      className="py-0.5 pl-2.5 pr-1"
+                    >
+                      {d}°{sec ? ` ${SECTOR_ZH[sec]}` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeDirection(i)}
+                      aria-label={`移除朝向 ${d}°`}
+                      className="py-0.5 pl-0.5 pr-2 text-fog transition-colors hover:text-red-300"
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div>
@@ -240,7 +330,15 @@ export default function SpotForm({
             <button
               type="button"
               onClick={() =>
-                onRelocate({ name, directionDeg, focalMin, focalMax, isFixed, tags, notes })
+                onRelocate({
+                  name,
+                  directionsDeg: normalizeDirectionsDeg(directions),
+                  focalMin,
+                  focalMax,
+                  isFixed,
+                  tags,
+                  notes,
+                })
               }
               className="shrink-0 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold transition-colors hover:border-gold"
             >

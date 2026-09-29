@@ -17,11 +17,13 @@ const SECTOR_ZH: Record<DirectionSector, string> = {
 
 interface CompassControlProps {
   value: number | null;
+  /** 其余已录方位（多朝向扇形显示为弱化箭头，主箭头 = value）；单方位场景可省略 */
+  arrows?: number[];
   onChange: (v: number | null) => void;
 }
 
-/** 罗盘朝向控件：可拖拽拨盘 + 八方位快捷 + 度数数据窗（§7.2） */
-export default function CompassControl({ value, onChange }: CompassControlProps) {
+/** 罗盘朝向控件：可拖拽拨盘 + 八方位快捷 + 度数数据窗（§7.2）；多方位时主箭头外画弱化扇形（队列①） */
+export default function CompassControl({ value, arrows, onChange }: CompassControlProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -97,6 +99,13 @@ export default function CompassControl({ value, onChange }: CompassControlProps)
             </text>
           );
         })}
+        {(arrows ?? [])
+          .filter((a) => a !== value)
+          .map((a) => (
+            <g key={a} transform={`rotate(${a} 64 64)`} opacity={0.35}>
+              <path d="M64 26 L69.5 72 L64 66.5 L58.5 72 Z" fill="var(--color-gold)" />
+            </g>
+          ))}
         {value != null && (
           <g transform={`rotate(${value} 64 64)`} className="drop-shadow">
             <path d="M64 22 L70 74 L64 68 L58 74 Z" fill="var(--color-gold)" />

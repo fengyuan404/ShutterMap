@@ -24,12 +24,13 @@ export interface SunLines {
   sunsetAzimuth: number;
 }
 
-/** 选中机位的 FOV 取景锥参数（App 从勾选焦段派生，§7.11） */
+/** 选中机位的 FOV 取景锥参数（App 从勾选焦段派生，§7.11；多方位每向一锥） */
 export interface FovCone {
   lat: number;
   lng: number;
-  headingDeg: number;
-  /** 勾选的焦段（1-2 个，全画幅水平视场） */
+  /** 各拍摄朝向（0-359），每个朝向画一组锥 */
+  headingsDeg: number[];
+  /** 勾选的焦段（1-2 个，全画幅水平视场，各朝向统一生效） */
   focals: number[];
 }
 
@@ -80,10 +81,18 @@ const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近�
  */
 function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIcon {
   const deleted = spot.deletedAt != null;
+  // 多方位（队列①）：全部箭头呈扇形（SVG transform="rotate(a cx cy)"，无 CSS 依赖）
+  const arrows = (fill: string) =>
+    spot.directionsDeg
+      .map(
+        (d) =>
+          `<g transform="rotate(${d} 12 12)"><path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="${fill}"/></g>`,
+      )
+      .join('');
   const inner = deleted
     ? `<svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8" stroke="#fecaca" stroke-width="2.4" stroke-linecap="round"/></svg>`
-    : spot.directionDeg != null
-      ? `<svg viewBox="0 0 24 24" style="transform:rotate(${spot.directionDeg}deg)"><path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="#0c0a09"/></svg>`
+    : spot.directionsDeg.length > 0
+      ? `<svg viewBox="0 0 24 24">${arrows('#0c0a09')}</svg>`
       : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
   return L.divIcon({
     className: `spot-marker${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,
@@ -359,8 +368,9 @@ function SunLayer({ lines }: { lines: SunLines }) {
 
 /**
  * FOV 取景锥层：选中机位按勾选焦段画全画幅水平视场扇形（§7.11）。
+ * 多方位（队列①）：每个朝向一组锥，焦段勾选对各朝向统一生效。
  * 双焦段时嵌套区分：广角端虚线浅填充、长焦端实线深填充（重叠区自然加深）；定焦/单值折中。
- * 锥半径随视野自适应；interactive=false 不挡点击，overlayPane 天然在 marker 之下。
+ * 锥长固定（见功能②）；interactive=false 不挡点击，overlayPane 天然在 marker 之下。
  */
 function FovLayer({ cone }: { cone: FovCone }) {
   const map = useMap();
@@ -372,29 +382,31 @@ function FovLayer({ cone }: { cone: FovCone }) {
   const focals = [...cone.focals].sort((a, b) => a - b);
   return (
     <>
-      {focals.map((focal) => {
-        const widest = focals.length > 1 && focal === focals[0];
-        return (
-          <Polygon
-            key={focal}
-            positions={fovConePoints(
-              cone.lat,
-              cone.lng,
-              cone.headingDeg,
-              horizontalFovDeg(focal),
-              radiusM,
-            )}
-            pathOptions={{
-              color: '#f5b32b',
-              weight: 1.5,
-              opacity: 0.9,
-              fillOpacity: widest ? 0.1 : focals.length > 1 ? 0.2 : 0.16,
-              dashArray: widest ? '5 6' : undefined,
-            }}
-            interactive={false}
-          />
-        );
-      })}
+      {cone.headingsDeg.flatMap((heading) =>
+        focals.map((focal) => {
+          const widest = focals.length > 1 && focal === focals[0];
+          return (
+            <Polygon
+              key={`${heading}:${focal}`}
+              positions={fovConePoints(
+                cone.lat,
+                cone.lng,
+                heading,
+                horizontalFovDeg(focal),
+                radiusM,
+              )}
+              pathOptions={{
+                color: '#f5b32b',
+                weight: 1.5,
+                opacity: 0.9,
+                fillOpacity: widest ? 0.1 : focals.length > 1 ? 0.2 : 0.16,
+                dashArray: widest ? '5 6' : undefined,
+              }}
+              interactive={false}
+            />
+          );
+        }),
+      )}
     </>
   );
 }
