@@ -20,6 +20,8 @@ export interface SpotRow {
   lng: number;
   /** JSON number[]（多方位，队列①）；遗留列 direction_deg 不再映射 */
   directions_deg: string;
+  /** FOV 锥长（米，队列②）；NULL=默认（DEFAULT_FOV_LENGTH_M） */
+  fov_length_m: number | null;
   focal_min: number | null;
   focal_max: number | null;
   tags: string;
@@ -68,6 +70,7 @@ export function toSpotDTO(row: SpotListRow): SpotDTO {
     lat: row.lat,
     lng: row.lng,
     directionsDeg: parseDirectionsDeg(row.directions_deg),
+    fovLengthM: row.fov_length_m,
     focalMin: row.focal_min,
     focalMax: row.focal_max,
     tags: JSON.parse(row.tags) as string[],

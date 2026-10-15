@@ -32,6 +32,8 @@ export interface FovCone {
   headingsDeg: number[];
   /** 勾选的焦段（1-2 个，全画幅水平视场，各朝向统一生效） */
   focals: number[];
+  /** 锥长（米，队列②：机位属性，已解析为有效值；固定不随地图缩放） */
+  lengthM: number;
 }
 
 export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
@@ -334,9 +336,6 @@ const viewDiagonalM = (map: L.Map): number =>
 /** 太阳方位线长度：视野对角线的 30%，下限 1km（放大到街区级线仍可辨） */
 const sunLineLengthM = (map: L.Map): number => Math.max(1000, viewDiagonalM(map) * 0.3);
 
-/** FOV 锥半径：与太阳线同基准，两层标注视觉尺度一致 */
-const fovRadiusM = (map: L.Map): number => Math.max(1000, viewDiagonalM(map) * 0.3);
-
 /**
  * 太阳方位线：选中机位的日出/日落方向虚线（颜色与详情光线区图例一致：日出亮金/日落暗金）。
  * 线长随视野自适应；interactive=false 不挡点击，overlayPane 天然在 marker 之下。
@@ -369,16 +368,11 @@ function SunLayer({ lines }: { lines: SunLines }) {
 /**
  * FOV 取景锥层：选中机位按勾选焦段画全画幅水平视场扇形（§7.11）。
  * 多方位（队列①）：每个朝向一组锥，焦段勾选对各朝向统一生效。
+ * 锥长（队列②）：机位属性 fovLengthM（默认 500m），固定不随地图缩放（取代旧「随视野自适应」）。
  * 双焦段时嵌套区分：广角端虚线浅填充、长焦端实线深填充（重叠区自然加深）；定焦/单值折中。
- * 锥长固定（见功能②）；interactive=false 不挡点击，overlayPane 天然在 marker 之下。
+ * interactive=false 不挡点击，overlayPane 天然在 marker 之下。
  */
 function FovLayer({ cone }: { cone: FovCone }) {
-  const map = useMap();
-  const [radiusM, setRadiusM] = useState(() => fovRadiusM(map));
-  useMapEvents({
-    moveend: () => setRadiusM(fovRadiusM(map)),
-    zoomend: () => setRadiusM(fovRadiusM(map)),
-  });
   const focals = [...cone.focals].sort((a, b) => a - b);
   return (
     <>
@@ -393,7 +387,7 @@ function FovLayer({ cone }: { cone: FovCone }) {
                 cone.lng,
                 heading,
                 horizontalFovDeg(focal),
-                radiusM,
+                cone.lengthM,
               )}
               pathOptions={{
                 color: '#f5b32b',

@@ -10,7 +10,7 @@ import BackupManager from './components/BackupManager';
 import UpdatePrompt from './components/UpdatePrompt';
 import SvgFilters from './components/SvgFilters';
 import { spotMatchesQuery } from '../shared/filter';
-import { fovFocalOptions } from '../shared/fov';
+import { fovFocalOptions, resolveFovLengthM } from '../shared/fov';
 import { bestLightTime, fromDateKey, getSunInfo, sortByBestLight, toDateKey } from '../shared/sun';
 import type { BestLight } from '../shared/sun';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
@@ -170,7 +170,14 @@ export default function App() {
         prev ?? (fovOptions.length > 0 ? [fovOptions[fovOptions.length - 1]] : []);
       return base.includes(focal) ? base.filter((f) => f !== focal) : [...base, focal];
     });
-  /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需至少一个朝向与勾选焦段；每向一锥 */
+
+  /** FOV 锥长（队列②）：详情内直改即时 PATCH 落库（null=重置为默认 500m） */
+  const updateFovLength = (m: number | null) => {
+    if (!selected) return;
+    update.mutate({ id: selected.id, patch: { fovLengthM: m } }, { onError: flashError });
+  };
+  /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需至少一个朝向与勾选焦段；每向一锥；
+   *  锥长为机位属性（队列②），null 解析为默认 500m，固定不随地图缩放 */
   const fovCone = useMemo<FovCone | null>(() => {
     if (!selected || moving || selected.deletedAt != null) return null;
     if (selected.directionsDeg.length === 0 || effectiveFovFocals.length === 0) return null;
@@ -179,6 +186,7 @@ export default function App() {
       lng: selected.lng,
       headingsDeg: selected.directionsDeg,
       focals: effectiveFovFocals,
+      lengthM: resolveFovLengthM(selected.fovLengthM),
     };
   }, [selected, moving, effectiveFovFocals]);
 
@@ -699,6 +707,8 @@ export default function App() {
             fovOptions={fovOptions}
             fovFocals={effectiveFovFocals}
             onToggleFocal={toggleFovFocal}
+            fovLengthM={resolveFovLengthM(selected.fovLengthM)}
+            onFovLengthChange={updateFovLength}
             sunDate={sunDateKey}
             onSunDateChange={setSunDateKey}
             onClose={() => setSelectedId(null)}

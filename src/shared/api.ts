@@ -3,6 +3,7 @@
  * zod schema 即运行时校验，z.infer 即编译期类型；接口变更必须先改这里。
  */
 import { z } from 'zod';
+import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M } from './fov';
 import { DIRECTION_SECTORS } from './types';
 import type { DirectionSector, FilterQuery, PhotoExif } from './types';
 
@@ -21,6 +22,8 @@ export const SpotCreateInput = z.object({
   lng: z.number().min(-180).max(180),
   // 多方位（队列①）：空数组=未记录；去重后最多 8 个（MAX_DIRECTIONS，shared/compass.ts 归一化）
   directionsDeg: z.array(z.number().int().min(0).max(359)).max(8).optional(),
+  // FOV 锥长（队列②，用户拍板：默认 500m + 每机位字段，固定不随地图缩放）；null=显式重置为默认
+  fovLengthM: z.number().int().min(MIN_FOV_LENGTH_M).max(MAX_FOV_LENGTH_M).nullable().optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -40,6 +43,8 @@ export interface SpotDTO {
   lat: number;
   lng: number;
   directionsDeg: number[];
+  /** FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放 */
+  fovLengthM: number | null;
   focalMin: number | null;
   focalMax: number | null;
   tags: string[];

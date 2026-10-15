@@ -69,7 +69,7 @@
 | **太阳方位/黄金时刻（2026-09 已交付，见 §7.10）** | 选定日期展示日出日落方位线、黄金时刻/蓝调时刻，机位按"最佳光线时间"排序提示 | suncalc（已用 v2） |
 | **视场角（FOV）锥形可视化（2026-09 已交付，见 §7.11）** | 从机位沿朝向画出视野扇形，张角由焦段推算（全画幅水平视场 ≈ 2·atan(36/2f)，24mm≈74°、70mm≈29°、200mm≈10°），直观看出"这个机位能框到什么"；焦段区间两端在详情内可勾选叠加 | Leaflet SVG 覆盖物（react-leaflet Polygon，零新依赖） |
 | **机位多方位（2026-09 已交付，见 §7.2）** | 一个机位记录多个拍摄朝向：契约 `directionDeg` → `directionsDeg: number[]`（空数组=未记录）+ DB 迁移；朝向筛选改「任一方位命中」、最佳光线按任一朝向计算；marker 扇形多箭头、FOV 锥每向一锥 | — |
-| **FOV 锥长自定义（2026-09 排期，队列②）** | 锥长改机位属性 `fovLengthM`（米，null=默认），**固定不随地图缩放变化**，取代 §7.11 现「随视野自适应」规则；详情内数值输入 + 快捷档 | — |
+| **FOV 锥长自定义（2026-09 已交付，见 §7.11）** | 锥长改机位属性 `fovLengthM`（米，null=默认 500m），**固定不随地图缩放变化**，取代原「随视野自适应」规则；详情内数值输入 + 快捷档（100m/200m/500m/1km/2km） | — |
 | **机位拍摄状态三态（2026-09 排期，队列③）** | `visitStatus`：未去/去过未出片/已出片，**手动标记、不从样张推导**；筛选单选组 + 详情一键切换 + 卡片徽标，供拍摄计划筛「没去过的」 | — |
 | **地图参考线工具（2026-09 排期，队列④）** | 两点连线显示罗盘方位角、端点可拖微调，三点一线定位机位；会话级不落库、零契约；可扩展两线交点一键建机位 | — |
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由待实现；`data/` 目录整目录拷贝即全量备份 | — |
@@ -151,6 +151,7 @@ CREATE TABLE spots (
   lat           REAL NOT NULL,                 -- WGS-84
   lng           REAL NOT NULL,                 -- WGS-84
   directions_deg TEXT NOT NULL DEFAULT '[]',   -- 朝向数组 JSON（多方位，空数组=未记录）；遗留列 direction_deg 保留不再读写
+  fov_length_m  INTEGER,                       -- FOV 锥长（米，队列②）；NULL=默认 DEFAULT_FOV_LENGTH_M
   focal_min     INTEGER,                       -- mm；定焦则 min=max
   focal_max     INTEGER,
   tags          TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
@@ -184,6 +185,7 @@ TS 共享类型（`src/shared/types.ts`）：
 interface Spot {
   id: string; name: string; lat: number; lng: number;
   directionsDeg: number[];   // 拍摄朝向数组（多方位）；空数组=未记录
+  fovLengthM: number | null; // FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放
   focalMin: number | null; focalMax: number | null;
   tags: string[]; notes: string;
   coverPhotoId: string | null;
@@ -244,6 +246,8 @@ export const SpotCreateInput = z.object({
   lng: z.number().min(-180).max(180),
   // 多方位（队列①）：空数组=未记录；归一化去重后最多 8 个（MAX_DIRECTIONS，shared/compass.ts 两端共用）
   directionsDeg: z.array(z.number().int().min(0).max(359)).max(8).optional(),
+  // FOV 锥长（队列②，拍板：默认 500m + 每机位字段，固定不随地图缩放）；null=显式重置为默认
+  fovLengthM: z.number().int().min(MIN_FOV_LENGTH_M).max(MAX_FOV_LENGTH_M).nullable().optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -436,9 +440,10 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **纯逻辑 `shared/fov.ts`**（Vitest 覆盖）：`horizontalFovDeg`（公式锚点 24/70/200mm）；`fovFocalOptions`（复用 filter.ts 的 `spotFocalRange` 归一化——定焦/只录一端视为单值、大小端录反归序，返回去重升序 1-2 个焦段，未记录 → []）；`fovConePoints`（圆心 + 16 段弧的 Polygon 点列，复用 sun.ts 的 `destinationPoint` 球面正解，朝向跨 0° 天然可用，单测含大圆路径向正东纬度微降与 350° 跨北扫掠的断言）。
 - **交互（用户定稿）**：仅选中机位显示，与太阳方位线同显（锥 + 两条线 + marker = 完整"拍摄方案"）；详情「FOV · 取景范围」区块列出焦段区间两端的**可勾选选项**（checkbox 语义，单选只画该焦段、同选双锥叠加），**默认勾选最长焦端**（最窄、最能代表机位特色视角），切换选中机位自动重置；朝向未记录（空数组）或焦段未记录不显示区块。滑动焦段改锥留待后续反馈。
 - **双锥区分**：同机位同朝向的两锥必然同心嵌套（同圆心、该朝向为共同角平分线；多方位机位每个朝向各一组嵌套锥）——广角端**虚线描边 + fillOpacity 0.10**、长焦端**实线 + 0.20**（重叠区自然加深形成层次），定焦/单值 0.16；颜色统一金色 `#f5b32b` 不引入新色相；详情选项自带小扇形图例（虚线弧/实线弧）与地图描边一一对应。
-- **渲染**：MapView `FovLayer` 子组件（react-leaflet `Polygon`，`interactive=false` 不挡点击，overlayPane 天然在 marker 之下）；锥半径 = 视野对角线 30%（下限 1km），与太阳线共用 `viewDiagonalM` 帮手，moveend/zoomend 自适应；gating 与 `sunLines` 完全一致（详情关闭/移动中/已删除机位不画）。
-- **零新增依赖**（数据全部来自已有 SpotDTO 的 focalMin/focalMax/directionsDeg；多方位机位每个朝向各画一组锥，焦段勾选对各朝向统一生效）。
+- **渲染**：MapView `FovLayer` 子组件（react-leaflet `Polygon`，`interactive=false` 不挡点击，overlayPane 天然在 marker 之下）；**锥长 = 机位属性 `fovLengthM`（队列②，拍板：默认 500m、契约 10m–10km、每机位字段而非全局设置），固定不随地图缩放**——`shared/fov.ts` 的 `resolveFovLengthM` 归一（null/脏值→默认，越界 clamp），FovLayer 无任何地图依赖状态（取代原「视野对角线 30% 自适应」规则；太阳方位线仍随视野自适应）；详情 FovSection 提供数值输入（失焦/回车提交，越界回退）+ 快捷档（100m/200m/500m/1km/2km，直改即时 PATCH）；gating 与 `sunLines` 完全一致（详情关闭/移动中/已删除机位不画）。
+- **零新增依赖**（数据全部来自已有 SpotDTO 的 focalMin/focalMax/directionsDeg/fovLengthM；多方位机位每个朝向各画一组锥，焦段勾选与锥长对各朝向统一生效）。
 - 走查记录（IAB，郑州机位）：45°东北 24–70 默认 70mm 窄锥（29°）、180°南机位正南锥，方向与张角均正确；勾 24mm 双锥嵌套虚实与深浅层次清晰（SVG fill 计数随勾选 2→1→0）；无焦段机位不显示区块；切机位勾选重置默认；关闭详情锥消失；手机底板内 chips 布局正常。
+- 锥长走查记录（队列②，IAB + API 双轨）：默认态 input=500、5 档齐全、双方位 2 锥；点 200m 档 → input 200 + PATCH 落库 + 锥 bbox 8px→3px（精确比例 0.4）；刷新后仍 200（持久化）；数值输入 800 blur 提交 → API 800；点 500m 档恢复 → API 500。**固定不随缩放的双层数值证据**：200m 锥在 zoom 13 实测 bbox 3px（理论 3.2）、zoom 14 实测 6px（理论 6.4，逐级翻倍）——旧自适应规则（视野对角线 30%、下限 1km）在这两级都会是数百像素，实测推翻。**走查环境坑**：IAB 窗口被遮挡时 `document.hidden=true` 冻结 rAF，Leaflet 动画缩放停摆（滚轮缩放超时、按钮放大无效）——固定长度断言改用两档静态实测完成。**既有缺陷（非本次引入，登记待打磨）**：自定义缩放按钮未做 `stopPropagation`，点击会冒泡为地图空白点击 → 取消当前选中（详情/锥消失）；本次以「放大后重新选中」绕行。
 
 ---
 

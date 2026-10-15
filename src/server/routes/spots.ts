@@ -48,8 +48,8 @@ export function spotRoutes(deps: AppDeps) {
     WHERE s.id = ?
   `);
   const insertStmt = db.prepare(`
-    INSERT INTO spots (id, name, lat, lng, directions_deg, focal_min, focal_max, tags, notes, created_at, updated_at)
-    VALUES (@id, @name, @lat, @lng, @directionsDeg, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
+    INSERT INTO spots (id, name, lat, lng, directions_deg, fov_length_m, focal_min, focal_max, tags, notes, created_at, updated_at)
+    VALUES (@id, @name, @lat, @lng, @directionsDeg, @fovLengthM, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
   `);
   const spotPhotosStmt = db.prepare(
     'SELECT id, file_original, file_web, file_thumb FROM photos WHERE spot_id = ?',
@@ -102,6 +102,7 @@ export function spotRoutes(deps: AppDeps) {
       lng: s.lng,
       // 多方位存 JSON（遗留列 direction_deg 不再写入）
       directions_deg: JSON.stringify(normalizeDirectionsDeg(s.directionsDeg ?? [])),
+      fov_length_m: s.fovLengthM ?? null,
       focal_min: s.focalMin ?? null,
       focal_max: s.focalMax ?? null,
       tags: JSON.stringify(s.tags ?? []),
@@ -117,6 +118,7 @@ export function spotRoutes(deps: AppDeps) {
       lat: spot.lat,
       lng: spot.lng,
       directionsDeg: spot.directions_deg,
+      fovLengthM: spot.fov_length_m,
       focalMin: spot.focal_min,
       focalMax: spot.focal_max,
       tags: spot.tags,
@@ -157,6 +159,7 @@ export function spotRoutes(deps: AppDeps) {
       ['lat', 'lat', (v) => v],
       ['lng', 'lng', (v) => v],
       ['directionsDeg', 'directions_deg', (v) => JSON.stringify(normalizeDirectionsDeg((v as unknown[]) ?? []))],
+      ['fovLengthM', 'fov_length_m', (v) => v],
       ['focalMin', 'focal_min', (v) => v],
       ['focalMax', 'focal_max', (v) => v],
       ['tags', 'tags', (v) => JSON.stringify(v)],

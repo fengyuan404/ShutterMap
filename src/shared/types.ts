@@ -11,6 +11,8 @@ export interface Spot {
   lng: number;
   /** 拍摄朝向（可多个，扇形）：每项 0-359、正北=0 顺时针；空数组=未记录 */
   directionsDeg: number[];
+  /** FOV 锥长（米，队列②）：null=默认（DEFAULT_FOV_LENGTH_M），固定不随地图缩放 */
+  fovLengthM: number | null;
   /** mm；定焦则 min=max */
   focalMin: number | null;
   focalMax: number | null;

@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-09-29（里程碑状态：MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅；**机位多方位 ✅**（四项队列①）。测试 116/116 ✅）
+> 最后更新：2026-10-15（里程碑状态：MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅；机位多方位 ✅（四项队列①）；**FOV 锥长自定义 ✅**（四项队列②）。测试 122/122 ✅）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -47,6 +47,7 @@
 | 太阳方位/黄金时刻 | 详情「光线」面板（日期选择 + 日出日落方位 + 黄金/蓝调 + 最佳光线）、地图日出日落方位虚线、列表按最佳光线排序（suncalc v2，零接口变更） | ✅ 已完成 |
 | FOV 锥形可视化 | 选中机位沿朝向画全画幅水平视场扇形；焦段区间两端在详情内可勾选（默认最长焦端，双选嵌套叠加：广角虚线浅/长焦实线深），与太阳线同显，零接口变更 | ✅ 已完成 |
 | 机位多方位（队列①） | 朝向单值→数组（上限 8）：契约 `directionsDeg` + DB JSON 列迁移 + 筛选任一方位命中 + 最佳光线任一朝向对准 + marker 扇形箭头 + FOV 每向一锥 + 表单多方位 chips | ✅ 已完成 |
+| FOV 锥长自定义（队列②） | 锥长改机位属性 `fovLengthM`（默认 500m、契约 10m–10km、null=默认）：固定不随地图缩放（砍掉视野自适应），详情数值输入 + 快捷档直改即时 PATCH | ✅ 已完成 |
 | M5+ 迭代 | 分享链接、结构化最佳时机等（DEVELOPMENT.md §2.2；太阳方位/黄金时刻、FOV 锥、多方位已交付） | ⬜ 按需 |
 
 ### 已完成明细
@@ -167,13 +168,21 @@
   - 测试：compass +4（多方位归一化/去重/上限/非数值跳过）、filter +1（任一命中含环形边界）、sun +2（多方位全程最优不劣于单方位、含空数组 null 态）、spots.test 契约跟随（POST 数组归一化、缺省空数组、400 反例 [360]/9 个、PATCH 数组改写与清空、GET dirSectors 任一命中）+ **老库迁移专项**（手造老 schema 库 → openDatabase 后单值 258→[258]、NULL→[]）。
   - 走查记录（生产服务 3006 端口 + `SHUTTERMAP_DATA_DIR` 临时目录隔离，真实 data/ 未动；预注入老单值库实测迁移）：老库 legacy01(265)→`[265]`、legacy02(NULL)→`[]` ✅；marker 扇形箭头 DOM 断言（双方位 2 组 rotate、单方位 1 组、无朝向 0 组）✅；详情双方位「90°东 265°西」+ 逐方位最佳光线（90°→06:08 清晨、265°→17:45 偏 0.0° 傍晚，物理正确）✅；FOV 默认 2 锥（每向 × 默认 70mm）、勾 24mm 后 4 锥（2 实线 0.2 长焦 + 2 虚线 0.1 广角嵌套）✅；表单「＋加一个朝向→北快捷→保存」API 落库 `[90,265,0]` ✅；筛选东/西/北任一命中语义（API + UI「命中 1 / 共 3」）✅；最佳光线排序双方位卡片 17:45 徽标、无朝向沉底 ✅；手机视口底板三箭头 wrap 正常 ✅。
   - 文档：DEVELOPMENT.md（§2.1/§2.2/§5/§6.2/§7.2/§7.11/§8）已同步。
+- **FOV 锥长自定义（四项队列②，2026-09-29 用户拍板：默认 500m + 每机位字段；「固定不随缩放」是用户核心诉求）**（typecheck ✅ · 测试 122/122 ✅ · build ✅ · IAB+API 实机走查 ✅）：
+  - 契约先行：`fovLengthM: z.number().int().min(10).max(10_000).nullable().optional()`（SpotCreateInput + SpotDTO + shared/types.ts Spot）；`shared/fov.ts` 加 `DEFAULT_FOV_LENGTH_M=500 / MIN=10 / MAX=10_000` + `resolveFovLengthM`（null/脏值→默认、越界 clamp 渲染防御）+3 条单测。
+  - DB：加列 `fov_length_m INTEGER`（NULL=默认、无回填；PRAGMA+ALTER 模式第三用）。
+  - 服务端：INSERT/PATCH 跟随（PATCH null=重置默认）；契约冒烟 +3（POST 正例/缺省 null、400 反例 5/20000、PATCH 1200 与置 null）。
+  - 客户端：**FovLayer 砍掉 useMap/radiusM 视野自适应状态，直接用 `cone.lengthM`**（`fovRadiusM` 帮手删除）；`FovCone.lengthM` 由 App 经 `resolveFovLengthM` 派生；SpotDetail FovSection 新增「锥长」行——数值输入（失焦/回车提交、越界回退）+ 快捷档 100m/200m/500m/1km/2km（激活态高亮），**直改即时 PATCH**（App `updateFovLength`，PATCH null 可重置默认）；FovSection 显示条件不变（有朝向且有焦段）。
+  - 走查记录（生产服务 3006 + 临时目录；IAB 窗口被遮挡 `document.hidden=true` 冻结 rAF，断言全程 DOM+API 双轨）：默认态 input=500、5 档齐全、双方位 2 锥；200m 档 → bbox 8px→3px（比例精确 0.4）+ API 落库；刷新持久化仍 200；数值 800 blur 提交 → API 800；500m 档恢复 → API 500。**固定不随缩放的双层数值证据**：200m 锥 zoom 13 实测 bbox 3px（理论 3.2）、zoom 14 实测 6px（理论 6.4，逐级翻倍）——旧自适应（对角线 30% 下限 1km）应为数百像素。
+  - **走查中发现既有缺陷（非本次引入，登记 §4 待打磨）**：自定义缩放按钮未 stopPropagation，点击冒泡为地图空白点击取消选中——以「放大后重新选中」绕行。
+  - 文档：DEVELOPMENT.md（§2.2/§5/§6.2/§7.11）已同步。
 - **文档全量审计校准（2026-09-29，用户发起）**：两份文档与代码逐项对照修正——DEVELOPMENT.md 清除头部「设计定稿，待开发」过期状态、§8 目录按实际源码重列（删去不存在的 SpotMarker/PhotoUploader/useFilter/useGeocode/useGeolocation，补 App.tsx/compass.ts/health.ts/backup.ts，去掉空的 pages/）、§3 技术栈补 suncalc/workbox-window 并把地理编码行改为天地图主源两级、§4 架构图端点/服务名修正（补 /api/config 与 /api/backups，geocode.ts→geocoder.ts，补 backup.ts）、§6.2 摘录补 AppConfigDTO/BackupInfo/BackupResult 与 SpotDTO.deletedAt、§2.2 队列补天地图影像档/HEIC 候选并标注 GeoJSON 未实现、§9 M5+ 标记已交付项；AGENTS.md 本身：§6 速览补全 shared 模块、M1 明细 marker 描述与实际代码组织对齐、§7 聚合速记参数补调参后的 14/28px/最少 3 个。src/shared/api.ts 两处「§6.1 未列出」注释已过时（文档实际已列出）一并修正。无功能变更，测试 105/105 ✅。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
 
 - ~~photos 上传冒烟测试偶发失败~~ 已定位修复（V2-2 期间）：nanoid 字母表含 `-`/`_`，测试正则误用 `\w{8}`（约 22% 概率不匹配），并非并发争用；已改为 `[A-Za-z0-9_-]{8}`，三轮全量稳定。**经验：断言 nanoid 时必须用完整字母表。**
-- `tsx watch` 在无 TTY 的沙箱后台 shell 中配合 concurrently 会挂起（真实终端正常）；在本会话验证 dev 时分开起 `tsx watch` 与 `vite` 两个进程即可。
+- **tsx watch 在 concurrently 下启动即停摆（2026-10-15 实锤并已绕开）**：`tsx watch` 4.23.13 被 concurrently 9.2.4 包住时，其受管子进程在执行任何业务代码前就静默停摆（零输出、零 socket、CPU 近零），API 半边永远起不来而 vite 正常——**真实 PowerShell 终端同样复现，旧记载「仅无 TTY 沙箱会挂、真实终端正常」已作废**。逐层对照实验锁定病灶：纯 tsx / 裸 tsx watch / `pnpm dev:server` 单独跑全部正常，唯 `pnpm dev`（concurrently 全链路）复现；lockfile 未变，触发点是工具链/环境漂移而非仓库改动。绕开：`dev:server` 已改为 `node --import tsx --watch src/server/index.ts`（Node 原生 watch + tsx loader，保留改代码自动重启），`pnpm dev` 全链路实测恢复。排障套路：隔离数据目录 + 独立端口（`SHUTTERMAP_DATA_DIR` + `PORT`）逐层起服务对照。
 - IAB 自动化注意点：Playwright `click` 在该内嵌浏览器经常因可操作性检查超时（`fill`/`press` 正常、`cua.click` 坐标点击与页面内 `el.click()` 正常），自动化时优先用后者；后台标签页重新激活时可能整页重载（状态归零），属环境行为非应用缺陷。**IAB 窗口被遮挡/最小化时 `document.hidden=true`，Chromium 冻结 rAF——Leaflet 动画缩放（zoomOut/flyTo）全部停在起点且 `zoomend` 不触发，页面看起来"点不动"；判定方法：evaluate 里 rAF 探针 + `map.setZoom(z, {animate:false})`（同步 `_resetView` 路径）绕过动画验证逻辑。**页面内 `el.click()` 对 React 合成事件偶发不触发（同会话同按钮时灵时不灵），关键交互用 `cua.click` 坐标点击。**
 - cmd shell 下 curl 传中文会 GBK 乱码——测试 JSON 接口时用纯 ASCII 数据或写临时文件；cmd 无 `$(...)` 命令替换。
 - Node 25 为非 LTS，better-sqlite3/sharp 依赖预编译绑定（当前 v13.0.3 / v0.33.5 可用）；若日后升级 Node 出问题，优先怀疑原生模块 ABI。
@@ -192,7 +201,7 @@
 > 流程：每项 = 一个独立提交；开工前先向用户出实施计划（契约改动清单 / DB 迁移方式 / 涉及文件 / 测试更新点 / 实机走查步骤），标「拍板」的决策点经用户确认后才动手；实现遵守铁律 3/5/6，完成经真实浏览器走查验收后提交并同步两份文档，再进入下一项。
 
 - [x] **① 机位多方位**：一个机位可记录多个拍摄朝向。契约 `directionDeg: number|null` → `directionsDeg: number[]`（空数组=未记录，先改 shared/api.ts）；DB 加列存 JSON + 老数据迁移（老单值 → 数组首元素，沿用 deleted_at 的 PRAGMA+ALTER 模式）；`shared/filter.ts` 朝向筛选改「任一方位命中」、`shared/sun.ts` 的 `bestLightTime` 改收数组；客户端全链路跟随（SpotForm 罗盘拨一次加一个 + chips 增删、SpotCard/SpotDetail 展示、MapView marker、FovLayer 每向一锥且焦段勾选统一生效、App）；现有断言单值 directionDeg 的测试全部跟随。**拍板项**：最佳光线=任一朝向对准太阳即算（推荐）｜marker 画全部箭头呈扇形（推荐）｜方位上限 8（推荐）。——**2026-09-29 已交付**（拍板项全按推荐落地，见 §3 明细与 DEVELOPMENT.md §7.2）。
-- [ ] **② FOV 锥长自定义**：锥长改为机位属性 `fovLengthM`（nullable，单位米，null=默认值），**固定不随地图缩放变化**——用户明确要求砍掉现有「随视野自适应」行为（届时改写 §7.11 锥半径规则）；详情 FovSection 加数值输入 + 快捷档。**拍板项**：默认 500m（推荐）｜每机位字段而非全局设置（推荐，不同机位有效视距天然不同）。
+- [x] **② FOV 锥长自定义**：锥长改为机位属性 `fovLengthM`（nullable，单位米，null=默认值），**固定不随地图缩放变化**——用户明确要求砍掉现有「随视野自适应」行为（届时改写 §7.11 锥半径规则）；详情 FovSection 加数值输入 + 快捷档。**拍板项**：默认 500m（推荐）｜每机位字段而非全局设置（推荐，不同机位有效视距天然不同）。——**2026-10-15 已交付**（拍板项全按推荐落地，见 §3 明细与 DEVELOPMENT.md §7.11）。
 - [ ] **③ 机位拍摄状态三态**：`visitStatus: 'unvisited' | 'visited' | 'shot'`（未去/去过未出片/已出片），解决「机位多了做拍摄计划不知选谁」；DB 列默认 unvisited 零迁移；FilterBar 三态单选组 + 详情一键切换 + 卡片徽标；**状态一律手动标记，绝不从样张数量推导**（样张可能是参考图）；地图 marker 不动（已金/红/绿三重语义，防过载）。**拍板项**：顶部统计行「未去 X · 去过未出片 Y · 已出片 Z」要不要（推荐要，成本低）。
 - [ ] **④ 地图参考线工具**：三点一线定位辅助——工具栏开关 → 地图点两点成虚线、两端点可拖微调、线中点显示罗盘方位角（可反查朝向录入对错）；**会话级不落库、零契约**；扩展项「第二条线 + 两线交点高亮 + 交点一键建机位」（两直线求交纯函数进 shared/）。**拍板项**：交点建点首版做不做（推荐做，这才是三点一线的完整闭环）。
 
@@ -212,6 +221,7 @@
 - [ ] 地图视野无"回到我的机位"总览按钮（FitBounds 只在首次数据到达时触发）。
 - [ ] SpotCard/详情无"距离我多远"（可配合 Geolocation 计算）。
 - [ ] 上传无逐张进度条（当前整批 loading 态），大图批量上传体验可再细化。
+- [ ] 自定义缩放按钮未做 `stopPropagation`（队列② 走查发现，2026-10-15 登记）：点击「放大/缩小/定位」会冒泡为地图空白点击 → 取消当前选中（详情/FOV 锥消失）；修复方向：MapControls 容器加 `L.DomEvent.disableClickPropagation`。
 
 ---
 
@@ -220,7 +230,7 @@
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm install` | 安装依赖（Windows x64 下 better-sqlite3/sharp 有预编译包） |
-| `pnpm dev` | 同时启动：Hono API `http://localhost:3001`（tsx watch）+ Vite `http://localhost:5173`（/api、/media 自动代理） |
+| `pnpm dev` | 同时启动：Hono API `http://localhost:3001`（Node 原生 watch + tsx loader，改代码自动重启）+ Vite `http://localhost:5173`（/api、/media 自动代理） |
 | `pnpm typecheck` | TypeScript 全量严格类型检查（**提交闸门**） |
 | `pnpm test` | Vitest：shared 纯逻辑单测 + 接口契约冒烟测试（**提交闸门**） |
 | `pnpm build` | 构建前端产物到 `dist/` |
@@ -260,6 +270,6 @@ D:\ShutterMap\
 - **地名搜索**（§7.8）：两级 provider——天地图视野内搜索为主（浏览器直连，Key 经 /api/config 下发；视野 0.2°→城市级 1.0° 两级外扩），服务端代理 Photon/Nominatim（bbox 软视野偏置，不加 bounded）为回退；搜索跟随地图视野，天地图失败静默降级。结果带可选 region 行政区（天地图需 show:2），选中候选飞行后放 10 秒落点图钉。
 - **地图缩放聚合**（§7.9）：缩放 <14 时邻近机位按等度数网格（≈28px 屏幕，同格 ≥3 个才合并、两两相邻永不合并）合并为金色数字圆盘，点击飞近散开；≥14 逐点渲染（与 FitSpotsOnce/选中 flyTo 对齐）。纯函数在 `shared/cluster.ts`，渲染在 MapView 的 SpotLayer；选中/移动中/刚恢复的机位强制独立；工具栏开关默认开。零新依赖。
 - **太阳方位/黄金时刻**（§7.10）：suncalc v2（方位角即罗盘制，与朝向同制零换算）；黄金口径 = 太阳 -4°~+6°、蓝调 = -6°~-4°（-4° 点经 addTime 注册）；最佳光线 = 日出→日落太阳方位与朝向最小夹角时刻（>45° 判无直射，排序沉底）；选定日期 App 级共享（详情光线面板 ↔ 列表排序）；地图方位虚线仅选中机位显示、随视野自适应；零接口变更。
-- **FOV 锥形可视化**（§7.11）：全画幅水平视场 2·atan(36/2f)（`FULL_FRAME_SENSOR_WIDTH_MM` 常量，多画幅只改这里）；仅选中机位显示、与太阳线同显；焦段区间两端为详情内可勾选项（默认最长焦端，双选嵌套叠加：广角虚线浅填充/长焦实线深填充）；锥长随视野自适应，纯函数 `shared/fov.ts` 复用 `destinationPoint`；不含遮挡/垂直视野，UI 常驻全画幅标注；零接口变更。
+- **FOV 锥形可视化**（§7.11）：全画幅水平视场 2·atan(36/2f)（`FULL_FRAME_SENSOR_WIDTH_MM` 常量，多画幅只改这里）；仅选中机位显示、与太阳线同显；焦段区间两端为详情内可勾选项（默认最长焦端，双选嵌套叠加：广角虚线浅填充/长焦实线深填充）；**锥长 = 机位属性 `fovLengthM`（队列②：默认 500m、契约 10m–10km、详情数值输入+快捷档即时 PATCH），固定不随地图缩放**；纯函数 `shared/fov.ts` 复用 `destinationPoint`；不含遮挡/垂直视野，UI 常驻全画幅标注。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。

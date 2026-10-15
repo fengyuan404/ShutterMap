@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { fovConePoints, fovFocalOptions, horizontalFovDeg } from './fov';
+import {
+  DEFAULT_FOV_LENGTH_M,
+  MAX_FOV_LENGTH_M,
+  MIN_FOV_LENGTH_M,
+  fovConePoints,
+  fovFocalOptions,
+  horizontalFovDeg,
+  resolveFovLengthM,
+} from './fov';
 
 describe('horizontalFovDeg（全画幅公式锚点，DEVELOPMENT.md §2.2）', () => {
   it.each([
@@ -79,5 +87,25 @@ describe('fovConePoints', () => {
     expect(startLng).toBeLessThan(midLng);
     expect(midLng).toBeLessThan(116.4); // 350° 在北偏西
     expect(endLng).toBeGreaterThan(116.4); // 5° 在北偏东
+  });
+});
+
+describe('resolveFovLengthM（队列②：锥长归一）', () => {
+  it('null / undefined / 非有限值 → 默认 500m', () => {
+    expect(resolveFovLengthM(null)).toBe(DEFAULT_FOV_LENGTH_M);
+    expect(resolveFovLengthM(undefined)).toBe(DEFAULT_FOV_LENGTH_M);
+    expect(resolveFovLengthM(Number.NaN)).toBe(DEFAULT_FOV_LENGTH_M);
+  });
+
+  it('合法值原样透传（含上下限边界）', () => {
+    expect(resolveFovLengthM(800)).toBe(800);
+    expect(resolveFovLengthM(MIN_FOV_LENGTH_M)).toBe(MIN_FOV_LENGTH_M);
+    expect(resolveFovLengthM(MAX_FOV_LENGTH_M)).toBe(MAX_FOV_LENGTH_M);
+  });
+
+  it('越界 clamp（脏数据防御，不崩 UI）', () => {
+    expect(resolveFovLengthM(5)).toBe(MIN_FOV_LENGTH_M);
+    expect(resolveFovLengthM(20_000)).toBe(MAX_FOV_LENGTH_M);
+    expect(resolveFovLengthM(-100)).toBe(MIN_FOV_LENGTH_M);
   });
 });

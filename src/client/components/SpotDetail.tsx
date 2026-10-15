@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SECTOR_CENTERS, inSector } from '../../shared/filter';
-import { horizontalFovDeg } from '../../shared/fov';
+import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M, horizontalFovDeg } from '../../shared/fov';
 import {
   bestLightTime,
   DIRECT_LIGHT_MAX_DIFF,
@@ -51,16 +51,38 @@ const FovFan = ({ dashed }: { dashed: boolean }) => (
   </svg>
 );
 
-/** FOV 取景范围区块：勾选焦段 → 地图叠加全画幅水平视场扇形（§7.11；滑动焦段留待后续反馈） */
+/** 锥长快捷档（队列②拍板：默认 500m，不同机位有效视距不同） */
+const FOV_LENGTH_PRESETS = [100, 200, 500, 1000, 2000];
+const fovLengthLabel = (m: number): string => (m >= 1000 ? `${m / 1000}km` : `${m}m`);
+
+/** FOV 取景范围区块：勾选焦段 → 地图叠加全画幅水平视场扇形（§7.11）；
+ *  锥长为机位属性（队列②）：数值输入（失焦/回车提交）+ 快捷档，固定不随地图缩放 */
 function FovSection({
   options,
   checked,
   onToggle,
+  fovLengthM,
+  onLengthChange,
 }: {
   options: number[];
   checked: number[];
   onToggle: (focal: number) => void;
+  /** 当前生效锥长（已解析默认值） */
+  fovLengthM: number;
+  onLengthChange: (m: number) => void;
 }) {
+  const [lenInput, setLenInput] = useState(String(fovLengthM));
+  // 外部改动（含保存往返后的 refetch）同步回输入框
+  useEffect(() => setLenInput(String(fovLengthM)), [fovLengthM]);
+  const commitLength = () => {
+    const v = Math.round(Number(lenInput));
+    if (!Number.isFinite(v) || v < MIN_FOV_LENGTH_M || v > MAX_FOV_LENGTH_M) {
+      setLenInput(String(fovLengthM));
+      return;
+    }
+    if (v !== fovLengthM) onLengthChange(v);
+  };
+
   return (
     <div className="mt-4 rounded-md border border-gold/25 bg-gold/[0.04] p-3">
       <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -90,6 +112,43 @@ function FovSection({
             </button>
           );
         })}
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span
+          className="text-[11px] text-fog"
+          title="锥长按机位有效视距设置（默认 500m），固定不随地图缩放变化"
+        >
+          锥长
+        </span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={MIN_FOV_LENGTH_M}
+          max={MAX_FOV_LENGTH_M}
+          value={lenInput}
+          onChange={(e) => setLenInput(e.target.value)}
+          onBlur={commitLength}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+          aria-label="FOV 锥长（米）"
+          className="w-20 rounded border border-line bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-chalk focus:border-gold/60 focus:outline-none"
+        />
+        <span className="font-mono text-[10px] text-fog">m</span>
+        {FOV_LENGTH_PRESETS.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onLengthChange(p)}
+            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+              fovLengthM === p
+                ? 'border-gold/60 bg-gold/15 text-gold'
+                : 'border-line text-fog hover:text-chalk'
+            }`}
+          >
+            {fovLengthLabel(p)}
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -197,6 +256,9 @@ interface SpotDetailProps {
   /** FOV 当前勾选的焦段（地图上画锥的依据） */
   fovFocals: number[];
   onToggleFocal: (focal: number) => void;
+  /** FOV 锥长（米，已解析为生效值；队列②机位属性，默认 500m） */
+  fovLengthM: number;
+  onFovLengthChange: (m: number) => void;
   /** 太阳光线选定日期（'YYYY-MM-DD'），与列表最佳光线排序共享 */
   sunDate: string;
   onSunDateChange: (key: string) => void;
@@ -221,6 +283,8 @@ export default function SpotDetail({
   fovOptions,
   fovFocals,
   onToggleFocal,
+  fovLengthM,
+  onFovLengthChange,
   sunDate,
   onSunDateChange,
   onEdit,
@@ -314,7 +378,13 @@ export default function SpotDetail({
 
         {/* FOV 与光线均为选中态的"拍摄方案"信息，回收站已删除机位不显示 */}
         {!deleted && spot.directionsDeg.length > 0 && fovOptions.length > 0 && (
-          <FovSection options={fovOptions} checked={fovFocals} onToggle={onToggleFocal} />
+          <FovSection
+            options={fovOptions}
+            checked={fovFocals}
+            onToggle={onToggleFocal}
+            fovLengthM={fovLengthM}
+            onLengthChange={onFovLengthChange}
+          />
         )}
         {!deleted && <SunSection spot={spot} sunDate={sunDate} onSunDateChange={onSunDateChange} />}
 

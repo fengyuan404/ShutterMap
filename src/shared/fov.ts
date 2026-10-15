@@ -8,6 +8,24 @@ import { destinationPoint } from './sun';
 /** 全画幅传感器宽度（mm）；日后支持多画幅只改这里（APS-C 约 23mm） */
 export const FULL_FRAME_SENSOR_WIDTH_MM = 36;
 
+// —— FOV 锥长（队列②，用户拍板：默认 500m + 每机位字段，固定不随地图缩放）——
+
+/** 默认锥长（米）：机位未记录 fovLengthM 时的固定取值 */
+export const DEFAULT_FOV_LENGTH_M = 500;
+/** 锥长下限（米）：室内/近景机位 */
+export const MIN_FOV_LENGTH_M = 10;
+/** 锥长上限（米）：风光超长焦极限视野 */
+export const MAX_FOV_LENGTH_M = 10_000;
+
+/**
+ * 锥长归一（渲染端防御）：null/undefined/非有限值 → 默认 500m；
+ * 越界值 clamp 到 [MIN, MAX]（脏数据不崩 UI；非法入库由契约 zod 拒绝）。
+ */
+export const resolveFovLengthM = (fovLengthM: number | null | undefined): number => {
+  if (fovLengthM == null || !Number.isFinite(fovLengthM)) return DEFAULT_FOV_LENGTH_M;
+  return Math.min(MAX_FOV_LENGTH_M, Math.max(MIN_FOV_LENGTH_M, fovLengthM));
+};
+
 /** 全画幅水平视场角（度）= 2·atan(36/2f)：24mm≈74°、70mm≈29°、200mm≈10° */
 export const horizontalFovDeg = (focal: number): number =>
   (2 * Math.atan(FULL_FRAME_SENSOR_WIDTH_MM / (2 * focal)) * 180) / Math.PI;

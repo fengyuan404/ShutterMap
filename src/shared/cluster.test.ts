@@ -8,6 +8,7 @@ const spot = (over: Partial<SpotDTO> = {}): SpotDTO => ({
   lat: 0,
   lng: 0,
   directionsDeg: [],
+  fovLengthM: null,
   focalMin: null,
   focalMax: null,
   tags: [],

@@ -82,4 +82,9 @@ function migrate(db: Database.Database): void {
     UPDATE spots SET directions_deg = json_array(direction_deg)
     WHERE direction_deg IS NOT NULL AND directions_deg = '[]'
   `);
+
+  // 老库升级（队列② FOV 锥长）：机位属性列（米，NULL=默认 DEFAULT_FOV_LENGTH_M）；无回填（NULL 即默认）
+  if (!spotCols.some((c) => c.name === 'fov_length_m')) {
+    db.exec('ALTER TABLE spots ADD COLUMN fov_length_m INTEGER');
+  }
 }

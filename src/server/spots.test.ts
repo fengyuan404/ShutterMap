@@ -92,6 +92,20 @@ describe('POST /api/spots', () => {
     expect(spot.directionsDeg).toEqual([]);
   });
 
+  it('fovLengthM：正例落库；缺省 null（=默认 500m）', async () => {
+    const withLen = await createSpot({ name: '锥长机位', fovLengthM: 800 });
+    expect(withLen.fovLengthM).toBe(800);
+    const noLen = await createSpot({ name: '无锥长机位' });
+    expect(noLen.fovLengthM).toBeNull();
+  });
+
+  it('反例：fovLengthM 越界 → 400', async () => {
+    const small = await app.request('/api/spots', json({ lat: 1, lng: 1, fovLengthM: 5 }));
+    expect(small.status).toBe(400);
+    const big = await app.request('/api/spots', json({ lat: 1, lng: 1, fovLengthM: 20_000 }));
+    expect(big.status).toBe(400);
+  });
+
   it('name 缺省 → 空串（展示为未命名机位）', async () => {
     const spot = await createSpot({ name: undefined });
     expect(spot.name).toBe('');
@@ -171,6 +185,22 @@ describe('PATCH /api/spots/:id', () => {
     });
     expect(clear.status).toBe(200);
     expect(((await clear.json()) as SpotDTO).directionsDeg).toEqual([]);
+  });
+
+  it('fovLengthM：改写与置 null（重置默认）', async () => {
+    const spot = await createSpot({ name: '锥长Patch' });
+    const set = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ fovLengthM: 1200 }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(((await set.json()) as SpotDTO).fovLengthM).toBe(1200);
+    const reset = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ fovLengthM: null }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(((await reset.json()) as SpotDTO).fovLengthM).toBeNull();
   });
 
   it('反例：朝向越界 → 400', async () => {
