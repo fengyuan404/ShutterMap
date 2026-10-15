@@ -7,7 +7,7 @@ import { unlink } from 'node:fs/promises';
 import { SpotCreateInput, SpotUpdateInput, parseSpotsQuery } from '../../shared/api';
 import { normalizeDirectionsDeg } from '../../shared/compass';
 import type { AppDeps, SpotListRow, SpotRow } from '../mappers';
-import { toSpotDTO } from '../mappers';
+import { normalizeVisitStatus, toSpotDTO } from '../mappers';
 import { inBbox, spotMatchesQuery } from '../../shared/filter';
 
 /** zod 校验失败 → 400 { error: 首条错误信息 }（§6.3） */
@@ -48,8 +48,8 @@ export function spotRoutes(deps: AppDeps) {
     WHERE s.id = ?
   `);
   const insertStmt = db.prepare(`
-    INSERT INTO spots (id, name, lat, lng, directions_deg, fov_length_m, focal_min, focal_max, tags, notes, created_at, updated_at)
-    VALUES (@id, @name, @lat, @lng, @directionsDeg, @fovLengthM, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
+    INSERT INTO spots (id, name, lat, lng, directions_deg, fov_length_m, visit_status, focal_min, focal_max, tags, notes, created_at, updated_at)
+    VALUES (@id, @name, @lat, @lng, @directionsDeg, @fovLengthM, @visitStatus, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
   `);
   const spotPhotosStmt = db.prepare(
     'SELECT id, file_original, file_web, file_thumb FROM photos WHERE spot_id = ?',
@@ -69,6 +69,7 @@ export function spotRoutes(deps: AppDeps) {
       params.directionSectors?.length ||
       params.focal != null ||
       params.focalBand ||
+      params.visitStatus ||
       params.tags?.length
     ) {
       rows = rows.filter((r) =>
@@ -80,6 +81,7 @@ export function spotRoutes(deps: AppDeps) {
             directionsDeg: JSON.parse(r.directions_deg) as number[],
             focalMin: r.focal_min,
             focalMax: r.focal_max,
+            visitStatus: normalizeVisitStatus(r.visit_status),
           },
           params,
         ),
@@ -103,6 +105,7 @@ export function spotRoutes(deps: AppDeps) {
       // 多方位存 JSON（遗留列 direction_deg 不再写入）
       directions_deg: JSON.stringify(normalizeDirectionsDeg(s.directionsDeg ?? [])),
       fov_length_m: s.fovLengthM ?? null,
+      visit_status: s.visitStatus ?? 'unvisited',
       focal_min: s.focalMin ?? null,
       focal_max: s.focalMax ?? null,
       tags: JSON.stringify(s.tags ?? []),
@@ -119,6 +122,7 @@ export function spotRoutes(deps: AppDeps) {
       lng: spot.lng,
       directionsDeg: spot.directions_deg,
       fovLengthM: spot.fov_length_m,
+      visitStatus: spot.visit_status,
       focalMin: spot.focal_min,
       focalMax: spot.focal_max,
       tags: spot.tags,
@@ -160,6 +164,7 @@ export function spotRoutes(deps: AppDeps) {
       ['lng', 'lng', (v) => v],
       ['directionsDeg', 'directions_deg', (v) => JSON.stringify(normalizeDirectionsDeg((v as unknown[]) ?? []))],
       ['fovLengthM', 'fov_length_m', (v) => v],
+      ['visitStatus', 'visit_status', (v) => v],
       ['focalMin', 'focal_min', (v) => v],
       ['focalMax', 'focal_max', (v) => v],
       ['tags', 'tags', (v) => JSON.stringify(v)],

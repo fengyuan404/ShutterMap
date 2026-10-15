@@ -106,6 +106,15 @@ describe('POST /api/spots', () => {
     expect(big.status).toBe(400);
   });
 
+  it('visitStatus（队列③）：缺省 unvisited；显式值落库；非法值 → 400', async () => {
+    const d = await createSpot({ name: 'default status' });
+    expect(d.visitStatus).toBe('unvisited');
+    const s = await createSpot({ name: 'shot spot', visitStatus: 'shot' });
+    expect(s.visitStatus).toBe('shot');
+    const bad = await app.request('/api/spots', json({ lat: 1, lng: 1, visitStatus: 'gone' }));
+    expect(bad.status).toBe(400);
+  });
+
   it('name 缺省 → 空串（展示为未命名机位）', async () => {
     const spot = await createSpot({ name: undefined });
     expect(spot.name).toBe('');
@@ -201,6 +210,22 @@ describe('PATCH /api/spots/:id', () => {
       headers: { 'content-type': 'application/json' },
     });
     expect(((await reset.json()) as SpotDTO).fovLengthM).toBeNull();
+  });
+
+  it('visitStatus：改写 + ?visitStatus= 服务端筛选', async () => {
+    const kept = await createSpot({ name: 'status shot', visitStatus: 'shot' });
+    const spot = await createSpot({ name: 'status patch' });
+    const res = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visitStatus: 'visited' }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(((await res.json()) as SpotDTO).visitStatus).toBe('visited');
+
+    const shots = (await (await app.request('/api/spots?visitStatus=shot')).json()) as SpotDTO[];
+    expect(shots.every((s) => s.visitStatus === 'shot')).toBe(true);
+    expect(shots.some((s) => s.id === kept.id)).toBe(true);
+    expect(shots.some((s) => s.id === spot.id)).toBe(false);
   });
 
   it('反例：朝向越界 → 400', async () => {

@@ -1,5 +1,5 @@
-import { DIRECTION_SECTORS } from '../../shared/types';
-import type { DirectionSector, FilterQuery } from '../../shared/types';
+import { DIRECTION_SECTORS, VISIT_STATUSES } from '../../shared/types';
+import type { DirectionSector, FilterQuery, VisitStatus } from '../../shared/types';
 
 const SECTOR_ZH: Record<DirectionSector, string> = {
   N: '北',
@@ -10,6 +10,12 @@ const SECTOR_ZH: Record<DirectionSector, string> = {
   SW: '西南',
   W: '西',
   NW: '西北',
+};
+
+const VISIT_STATUS_ZH: Record<VisitStatus, string> = {
+  unvisited: '未去',
+  visited: '去过未出片',
+  shot: '已出片',
 };
 
 const BANDS: Array<{ value: NonNullable<FilterQuery['focalBand']>; label: string }> = [
@@ -24,6 +30,8 @@ const TOLERANCES = [0.1, 0.2, 0.3];
 interface FilterBarProps {
   value: FilterQuery;
   allTags: string[];
+  /** 拍摄状态计数（队列③拍板：统计行只在筛选模式下显示——随本面板呈现；按当前列表数据源统计） */
+  visitCounts: Record<VisitStatus, number>;
   onChange: (next: FilterQuery) => void;
 }
 
@@ -34,8 +42,8 @@ const chip = (active: boolean) =>
       : 'border-line text-fog hover:border-fog/40 hover:text-chalk'
   }`;
 
-/** 检索筛选面板（§2.1）：朝向扇区 / 焦段容差 / 快捷档 / 标签 / 关键词，条件间 AND */
-export default function FilterBar({ value, allTags, onChange }: FilterBarProps) {
+/** 检索筛选面板（§2.1）：拍摄状态统计/单选（队列③）+ 朝向扇区 / 焦段容差 / 快捷档 / 标签 / 关键词，条件间 AND */
+export default function FilterBar({ value, allTags, visitCounts, onChange }: FilterBarProps) {
   const toggleSector = (s: DirectionSector) => {
     const set = new Set(value.directionSectors ?? []);
     if (set.has(s)) set.delete(s);
@@ -54,7 +62,27 @@ export default function FilterBar({ value, allTags, onChange }: FilterBarProps) 
     <div className="viewfinder rounded-lg border border-line bg-panel/90 p-3 shadow-lg shadow-black/30 backdrop-blur">
       <span className="vf-b" />
 
-      <label className="block">
+      <div>
+        <span className="mb-1 block text-[11px] text-fog">拍摄状态（统计 · 点击筛选）</span>
+        <div className="flex flex-wrap gap-1.5">
+          {VISIT_STATUSES.map((st) => {
+            const active = value.visitStatus === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => onChange({ ...value, visitStatus: active ? undefined : st })}
+                title={`手动标记（不从样张推导）：当前共 ${visitCounts[st]} 个`}
+                className={chip(active)}
+              >
+                {VISIT_STATUS_ZH[st]} · {visitCounts[st]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <label className="block mt-3">
         <span className="mb-1 block text-[11px] text-fog">关键词（名称 / 备注）</span>
         <input
           value={value.q ?? ''}

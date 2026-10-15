@@ -16,6 +16,7 @@ const spot = (over: Partial<FilterableSpot> = {}): FilterableSpot => ({
   directionsDeg: [],
   focalMin: null,
   focalMax: null,
+  visitStatus: 'unvisited',
   ...over,
 });
 
@@ -106,5 +107,24 @@ describe('标签 / 关键词 / 组合', () => {
     expect(spotMatchesQuery(s, { directionSectors: ['N'] })).toBe(false);
     // 环形边界：350° 落 N 扇区
     expect(spotMatchesQuery(spot({ directionsDeg: [90, 350] }), { directionSectors: ['N'] })).toBe(true);
+  });
+
+  it('拍摄状态（队列③）：单选精确匹配，缺省不筛', () => {
+    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatus: 'shot' })).toBe(true);
+    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatus: 'visited' })).toBe(false);
+    expect(spotMatchesQuery(spot(), { visitStatus: 'unvisited' })).toBe(true);
+    // 与其他条件 AND
+    expect(
+      spotMatchesQuery(spot({ visitStatus: 'shot', focalMin: 100, focalMax: 100 }), {
+        visitStatus: 'shot',
+        focalBand: 'tele',
+      }),
+    ).toBe(true);
+    expect(
+      spotMatchesQuery(spot({ visitStatus: 'visited', focalMin: 100, focalMax: 100 }), {
+        visitStatus: 'shot',
+        focalBand: 'tele',
+      }),
+    ).toBe(false);
   });
 });

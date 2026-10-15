@@ -4,8 +4,8 @@
  */
 import { z } from 'zod';
 import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M } from './fov';
-import { DIRECTION_SECTORS } from './types';
-import type { DirectionSector, FilterQuery, PhotoExif } from './types';
+import { DIRECTION_SECTORS, VISIT_STATUSES } from './types';
+import type { DirectionSector, FilterQuery, PhotoExif, VisitStatus } from './types';
 
 // ---------------------------------------------------------------------------
 // 机位 Spot
@@ -24,6 +24,8 @@ export const SpotCreateInput = z.object({
   directionsDeg: z.array(z.number().int().min(0).max(359)).max(8).optional(),
   // FOV 锥长（队列②，用户拍板：默认 500m + 每机位字段，固定不随地图缩放）；null=显式重置为默认
   fovLengthM: z.number().int().min(MIN_FOV_LENGTH_M).max(MAX_FOV_LENGTH_M).nullable().optional(),
+  // 拍摄状态（队列③）：手动标记；缺省由服务端落 'unvisited'
+  visitStatus: z.enum(VISIT_STATUSES).optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -45,6 +47,8 @@ export interface SpotDTO {
   directionsDeg: number[];
   /** FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放 */
   fovLengthM: number | null;
+  /** 拍摄状态（队列③）：手动标记，默认 unvisited */
+  visitStatus: VisitStatus;
   focalMin: number | null;
   focalMax: number | null;
   tags: string[];
@@ -224,6 +228,9 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   const tags = q.tags?.split(',').filter(Boolean);
   if (tags?.length) p.tags = tags;
   if (q.q) p.q = q.q;
+  if (q.visitStatus && (VISIT_STATUSES as readonly string[]).includes(q.visitStatus)) {
+    p.visitStatus = q.visitStatus as VisitStatus;
+  }
   if (q.deleted === '1' || q.deleted === 'true') p.deleted = true;
   return p;
 }
@@ -236,6 +243,7 @@ export function spotsQueryToString(p: SpotListParams): string {
   if (p.focalTolerance != null) qs.set('tol', String(p.focalTolerance));
   if (p.tags?.length) qs.set('tags', p.tags.join(','));
   if (p.q) qs.set('q', p.q);
+  if (p.visitStatus) qs.set('visitStatus', p.visitStatus);
   if (p.deleted) qs.set('deleted', '1');
   return qs.toString();
 }

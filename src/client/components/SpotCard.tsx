@@ -89,6 +89,22 @@ export default function SpotCard({ spot, selected, onClick, checkable, checked, 
             </span>
           )}
         </span>
+        {spot.visitStatus === 'shot' && (
+          <span
+            className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] text-gold"
+            title="已出片（手动标记）"
+          >
+            已出片
+          </span>
+        )}
+        {spot.visitStatus === 'visited' && (
+          <span
+            className="shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] text-fog"
+            title="去过未出片（手动标记）"
+          >
+            去过
+          </span>
+        )}
         {bestLight && bestLight.diff <= DIRECT_LIGHT_MAX_DIFF && (
           <span
             className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 font-mono text-[10px] text-gold"

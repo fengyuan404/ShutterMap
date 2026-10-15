@@ -19,7 +19,7 @@ import { useAppConfig } from './hooks/useConfig';
 import type { MapBounds } from './lib/search';
 import type { BaseLayer, FlyTarget, FovCone, SunLines } from './components/MapView';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
-import type { FilterQuery } from '../shared/types';
+import type { FilterQuery, VisitStatus } from '../shared/types';
 
 /** 表单目标：新建（坐标）或编辑（机位） */
 interface FormTarget {
@@ -105,12 +105,14 @@ export default function App() {
     !!filter.directionSectors?.length ||
     filter.focal != null ||
     !!filter.focalBand ||
+    !!filter.visitStatus ||
     !!filter.tags?.length;
   const filterCount =
     (filter.q ? 1 : 0) +
     (filter.directionSectors?.length ? 1 : 0) +
     (filter.focal != null ? 1 : 0) +
     (filter.focalBand ? 1 : 0) +
+    (filter.visitStatus ? 1 : 0) +
     (filter.tags?.length ? 1 : 0);
   // §2.1：筛选在前端执行（个人量级），shared/filter 两端复用
   const filtered = useMemo(
@@ -127,6 +129,13 @@ export default function App() {
     [mapSpots, filter, hasFilter],
   );
   const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
+
+  /** 拍摄状态统计（队列③，拍板：只在筛选模式下显示——随 FilterBar 呈现）：按当前列表数据源统计 */
+  const visitCounts = useMemo(() => {
+    const counts = { unvisited: 0, visited: 0, shot: 0 };
+    for (const s of spots) counts[s.visitStatus] += 1;
+    return counts;
+  }, [spots]);
 
   const sunDate = useMemo(() => fromDateKey(sunDateKey), [sunDateKey]);
   /** 最佳光线（太阳方位对齐机位朝向的时刻）：排序开启时对当前列表逐机位计算 */
@@ -175,6 +184,12 @@ export default function App() {
   const updateFovLength = (m: number | null) => {
     if (!selected) return;
     update.mutate({ id: selected.id, patch: { fovLengthM: m } }, { onError: flashError });
+  };
+
+  /** 拍摄状态（队列③）：详情一键切换，即时 PATCH（手动标记，绝不从样张推导） */
+  const setVisitStatus = (status: VisitStatus) => {
+    if (!selected) return;
+    update.mutate({ id: selected.id, patch: { visitStatus: status } }, { onError: flashError });
   };
   /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需至少一个朝向与勾选焦段；每向一锥；
    *  锥长为机位属性（队列②），null 解析为默认 500m，固定不随地图缩放 */
@@ -398,7 +413,9 @@ export default function App() {
   /** 筛选面板 + 结果列表（桌面在左列内联，手机在底部抽屉内复用）；抽屉里始终显示列表 */
   const filterAndList = (alwaysList: boolean) => (
     <>
-      {filterOpen && <FilterBar value={filter} allTags={allTags} onChange={setFilter} />}
+      {filterOpen && (
+        <FilterBar value={filter} allTags={allTags} visitCounts={visitCounts} onChange={setFilter} />
+      )}
       {(alwaysList || filterOpen || hasFilter || trashMode) && (
         <div className="mt-2">
           <p className="mb-1.5 px-1 text-[11px] text-fog">
@@ -709,6 +726,7 @@ export default function App() {
             onToggleFocal={toggleFovFocal}
             fovLengthM={resolveFovLengthM(selected.fovLengthM)}
             onFovLengthChange={updateFovLength}
+            onSetVisitStatus={setVisitStatus}
             sunDate={sunDateKey}
             onSunDateChange={setSunDateKey}
             onClose={() => setSelectedId(null)}

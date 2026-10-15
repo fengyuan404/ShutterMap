@@ -70,7 +70,7 @@
 | **视场角（FOV）锥形可视化（2026-09 已交付，见 §7.11）** | 从机位沿朝向画出视野扇形，张角由焦段推算（全画幅水平视场 ≈ 2·atan(36/2f)，24mm≈74°、70mm≈29°、200mm≈10°），直观看出"这个机位能框到什么"；焦段区间两端在详情内可勾选叠加 | Leaflet SVG 覆盖物（react-leaflet Polygon，零新依赖） |
 | **机位多方位（2026-09 已交付，见 §7.2）** | 一个机位记录多个拍摄朝向：契约 `directionDeg` → `directionsDeg: number[]`（空数组=未记录）+ DB 迁移；朝向筛选改「任一方位命中」、最佳光线按任一朝向计算；marker 扇形多箭头、FOV 锥每向一锥 | — |
 | **FOV 锥长自定义（2026-09 已交付，见 §7.11）** | 锥长改机位属性 `fovLengthM`（米，null=默认 500m），**固定不随地图缩放变化**，取代原「随视野自适应」规则；详情内数值输入 + 快捷档（100m/200m/500m/1km/2km） | — |
-| **机位拍摄状态三态（2026-09 排期，队列③）** | `visitStatus`：未去/去过未出片/已出片，**手动标记、不从样张推导**；筛选单选组 + 详情一键切换 + 卡片徽标，供拍摄计划筛「没去过的」 | — |
+| **机位拍摄状态三态（2026-10 已交付，见 §7.12）** | `visitStatus`：未去/去过未出片/已出片，**手动标记、不从样张推导**；筛选面板状态统计+单选组（仅筛选模式下显示，2026-10-15 拍板）+ 详情一键切换 + 卡片徽标，供拍摄计划筛「没去过的」 | — |
 | **地图参考线工具（2026-09 排期，队列④）** | 两点连线显示罗盘方位角、端点可拖微调，三点一线定位机位；会话级不落库、零契约；可扩展两线交点一键建机位 | — |
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由待实现；`data/` 目录整目录拷贝即全量备份 | — |
 | 天地图影像档 | img_w + cia_w：带中文注记的卫星图，底图注记粒度天花板的补位方案；接入成本与矢量档相同（§7.1） | — |
@@ -152,6 +152,7 @@ CREATE TABLE spots (
   lng           REAL NOT NULL,                 -- WGS-84
   directions_deg TEXT NOT NULL DEFAULT '[]',   -- 朝向数组 JSON（多方位，空数组=未记录）；遗留列 direction_deg 保留不再读写
   fov_length_m  INTEGER,                       -- FOV 锥长（米，队列②）；NULL=默认 DEFAULT_FOV_LENGTH_M
+  visit_status  TEXT NOT NULL DEFAULT 'unvisited', -- 拍摄状态三态（队列③）；ALTER 带默认值自动覆盖存量行，零回填
   focal_min     INTEGER,                       -- mm；定焦则 min=max
   focal_max     INTEGER,
   tags          TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
@@ -186,6 +187,7 @@ interface Spot {
   id: string; name: string; lat: number; lng: number;
   directionsDeg: number[];   // 拍摄朝向数组（多方位）；空数组=未记录
   fovLengthM: number | null; // FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放
+  visitStatus: VisitStatus;  // 拍摄状态（队列③）：'unvisited'|'visited'|'shot'，手动标记
   focalMin: number | null; focalMax: number | null;
   tags: string[]; notes: string;
   coverPhotoId: string | null;
@@ -198,6 +200,7 @@ interface FilterQuery {
   focal?: number;          // 目标焦段 mm
   focalTolerance?: number; // 默认 0.2
   focalBand?: 'wide'|'standard'|'tele'|'supertele'; // 快捷档
+  visitStatus?: 'unvisited'|'visited'|'shot'; // 拍摄状态单选（队列③）；缺省不筛
   tags?: string[];         // AND 语义
   q?: string;              // 名称/备注关键词
 }
@@ -213,7 +216,7 @@ interface FilterQuery {
 
 | Method | Path | 请求 | 响应 |
 | --- | --- | --- | --- |
-| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,deleted`（均可省略；`deleted=1` 返回回收站集合） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
+| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,visitStatus,deleted`（均可省略；`deleted=1` 返回回收站集合） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
 | POST | `/api/spots` | body: `SpotCreateInput` | `SpotDTO`（201） |
 | PATCH | `/api/spots/:id` | body: `SpotUpdateInput`（部分字段） | `SpotDTO` |
 | DELETE | `/api/spots/:id` | — | 204（**软删除**：打 deleted_at 进回收站，照片记录与文件保留） |
@@ -248,6 +251,8 @@ export const SpotCreateInput = z.object({
   directionsDeg: z.array(z.number().int().min(0).max(359)).max(8).optional(),
   // FOV 锥长（队列②，拍板：默认 500m + 每机位字段，固定不随地图缩放）；null=显式重置为默认
   fovLengthM: z.number().int().min(MIN_FOV_LENGTH_M).max(MAX_FOV_LENGTH_M).nullable().optional(),
+  // 拍摄状态（队列③）：手动标记；缺省由服务端落 'unvisited'
+  visitStatus: z.enum(VISIT_STATUSES).optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -444,6 +449,15 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **零新增依赖**（数据全部来自已有 SpotDTO 的 focalMin/focalMax/directionsDeg/fovLengthM；多方位机位每个朝向各画一组锥，焦段勾选与锥长对各朝向统一生效）。
 - 走查记录（IAB，郑州机位）：45°东北 24–70 默认 70mm 窄锥（29°）、180°南机位正南锥，方向与张角均正确；勾 24mm 双锥嵌套虚实与深浅层次清晰（SVG fill 计数随勾选 2→1→0）；无焦段机位不显示区块；切机位勾选重置默认；关闭详情锥消失；手机底板内 chips 布局正常。
 - 锥长走查记录（队列②，IAB + API 双轨）：默认态 input=500、5 档齐全、双方位 2 锥；点 200m 档 → input 200 + PATCH 落库 + 锥 bbox 8px→3px（精确比例 0.4）；刷新后仍 200（持久化）；数值输入 800 blur 提交 → API 800；点 500m 档恢复 → API 500。**固定不随缩放的双层数值证据**：200m 锥在 zoom 13 实测 bbox 3px（理论 3.2）、zoom 14 实测 6px（理论 6.4，逐级翻倍）——旧自适应规则（视野对角线 30%、下限 1km）在这两级都会是数百像素，实测推翻。**走查环境坑**：IAB 窗口被遮挡时 `document.hidden=true` 冻结 rAF，Leaflet 动画缩放停摆（滚轮缩放超时、按钮放大无效）——固定长度断言改用两档静态实测完成。**既有缺陷（非本次引入，登记待打磨）**：自定义缩放按钮未做 `stopPropagation`，点击会冒泡为地图空白点击 → 取消当前选中（详情/锥消失）；本次以「放大后重新选中」绕行。
+
+### 7.12 机位拍摄状态三态（2026-10 交付）
+
+- **作用与原则**：`visitStatus: 'unvisited' | 'visited' | 'shot'`（未去/去过未出片/已出片），解决「机位多了做拍摄计划不知选谁」。**状态一律手动标记，绝不从样张数量推导**（样张可能是参考图，出片与否只有用户自己知道）。
+- **契约与存储**：`SpotCreateInput.visitStatus: z.enum(VISIT_STATUSES).optional()`（`shared/types.ts` 的 `VISIT_STATUSES` 单一来源），缺省服务端落 `unvisited`；DB 加列 `visit_status TEXT NOT NULL DEFAULT 'unvisited'`——ALTER 带默认值自动覆盖存量行，**零回填零数据迁移**；`mappers.normalizeVisitStatus` 容错（脏值降级 unvisited）；`GET /api/spots?visitStatus=` 服务端筛选与前端内存筛选同一语义（`shared/filter.ts` 精确匹配，缺省不筛）。
+- **UI（用户拍板：统计行只在筛选模式下显示，不做常显）**：FilterBar 顶部「拍摄状态（统计 · 点击筛选）」行——三枚 chip 带库内计数（`未去 X · 去过未出片 Y · 已出片 Z`），**统计与单选筛选合一**（点击即筛选该状态，再点取消；计数按当前列表数据源统计、随 FilterBar 呈现故天然只在筛选模式下出现，桌面左列与手机抽屉一致）；SpotDetail 字段区「状态」行三键一键切换（即时 PATCH，当前态金色高亮，回收站已删除机位只读展示）；SpotCard 右簇徽标——`shot` 金色「已出片」、`visited` 灰色「去过」、`unvisited` 无徽标（默认态不加噪）；**地图 marker 不动**（金/红/绿三重语义已满载，防过载）。
+- **零新增依赖**；契约冒烟 +3（POST 缺省/显式/400、PATCH 改写、`?visitStatus=` 服务端筛选）。
+- 走查记录（IAB + API 双轨，2026-10-15）：老库重启增量迁移 → 既有行自动 `unvisited` ✅；筛选面板 chips「未去 · 1 / 去过未出片 · 1 / 已出片 · 1」计数正确、点「已出片」→ 命中 1/共 3 + 卡片金徽标、再点取消 ✅；详情切「已出片 → 去过未出片」→ API 落库 `visited`（后复原）✅；marker 无任何新增视觉 ✅。走查注意：SW `registerType:'prompt'` 下新构建需点一次「立即刷新」提示条才生效（本机 3006 源预缓存了旧 bundle，首测未生效即此因）。
+
 
 ---
 

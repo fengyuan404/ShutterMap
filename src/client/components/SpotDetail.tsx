@@ -11,8 +11,8 @@ import {
   toDateKey,
 } from '../../shared/sun';
 import type { SunWindow } from '../../shared/sun';
-import { DIRECTION_SECTORS } from '../../shared/types';
-import type { DirectionSector } from '../../shared/types';
+import { DIRECTION_SECTORS, VISIT_STATUSES } from '../../shared/types';
+import type { DirectionSector, VisitStatus } from '../../shared/types';
 import type { PhotoDTO, SpotDTO } from '../../shared/api';
 
 const SECTOR_ZH: Record<DirectionSector, string> = {
@@ -24,6 +24,12 @@ const SECTOR_ZH: Record<DirectionSector, string> = {
   SW: '西南',
   W: '西',
   NW: '西北',
+};
+
+const VISIT_STATUS_ZH: Record<VisitStatus, string> = {
+  unvisited: '未去',
+  visited: '去过未出片',
+  shot: '已出片',
 };
 
 export const sectorOf = (dir: number): DirectionSector | null =>
@@ -259,6 +265,8 @@ interface SpotDetailProps {
   /** FOV 锥长（米，已解析为生效值；队列②机位属性，默认 500m） */
   fovLengthM: number;
   onFovLengthChange: (m: number) => void;
+  /** 拍摄状态一键切换（队列③，即时 PATCH）；回收站模式只读展示 */
+  onSetVisitStatus: (status: VisitStatus) => void;
   /** 太阳光线选定日期（'YYYY-MM-DD'），与列表最佳光线排序共享 */
   sunDate: string;
   onSunDateChange: (key: string) => void;
@@ -285,6 +293,7 @@ export default function SpotDetail({
   onToggleFocal,
   fovLengthM,
   onFovLengthChange,
+  onSetVisitStatus,
   sunDate,
   onSunDateChange,
   onEdit,
@@ -350,6 +359,33 @@ export default function SpotDetail({
 
           <dt className="text-xs text-fog">焦段</dt>
           <dd className="font-mono text-chalk">{focalText(spot.focalMin, spot.focalMax)}</dd>
+
+          <dt className="text-xs text-fog">状态</dt>
+          <dd className="flex flex-wrap items-center gap-1.5">
+            {deleted ? (
+              <span className="text-fog">{VISIT_STATUS_ZH[spot.visitStatus]}（只读）</span>
+            ) : (
+              VISIT_STATUSES.map((st) => {
+                const active = spot.visitStatus === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => onSetVisitStatus(st)}
+                    aria-pressed={active}
+                    title="拍摄状态为手动标记，不从样张数量推导"
+                    className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                      active
+                        ? 'border-gold/60 bg-gold/15 text-gold'
+                        : 'border-line text-fog hover:text-chalk'
+                    }`}
+                  >
+                    {VISIT_STATUS_ZH[st]}
+                  </button>
+                );
+              })
+            )}
+          </dd>
 
           <dt className="text-xs text-fog">坐标</dt>
           <dd className="font-mono text-xs text-fog">

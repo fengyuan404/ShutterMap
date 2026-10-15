@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import type { PhotoDTO, SpotDTO } from '../shared/api';
-import type { PhotoExif } from '../shared/types';
+import { VISIT_STATUSES } from '../shared/types';
+import type { PhotoExif, VisitStatus } from '../shared/types';
 import type { Geocoder } from './services/geocoder';
 
 export interface AppDeps {
@@ -22,6 +23,8 @@ export interface SpotRow {
   directions_deg: string;
   /** FOV 锥长（米，队列②）；NULL=默认（DEFAULT_FOV_LENGTH_M） */
   fov_length_m: number | null;
+  /** 拍摄状态三态（队列③）；默认 unvisited */
+  visit_status: string;
   focal_min: number | null;
   focal_max: number | null;
   tags: string;
@@ -62,6 +65,10 @@ const parseDirectionsDeg = (raw: string | null | undefined): number[] => {
   }
 };
 
+/** 拍摄状态容错归一（队列③）：脏值（手改库/未知枚举）一律降级 unvisited */
+export const normalizeVisitStatus = (raw: string): VisitStatus =>
+  (VISIT_STATUSES as readonly string[]).includes(raw) ? (raw as VisitStatus) : 'unvisited';
+
 /** DB 行 → SpotDTO（§6.3：图片字段返回完整相对 URL） */
 export function toSpotDTO(row: SpotListRow): SpotDTO {
   return {
@@ -71,6 +78,7 @@ export function toSpotDTO(row: SpotListRow): SpotDTO {
     lng: row.lng,
     directionsDeg: parseDirectionsDeg(row.directions_deg),
     fovLengthM: row.fov_length_m,
+    visitStatus: normalizeVisitStatus(row.visit_status),
     focalMin: row.focal_min,
     focalMax: row.focal_max,
     tags: JSON.parse(row.tags) as string[],

@@ -3,6 +3,10 @@
 export const DIRECTION_SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 export type DirectionSector = (typeof DIRECTION_SECTORS)[number];
 
+/** 拍摄状态三态（队列③）：一律手动标记，绝不从样张数量推导（样张可能是参考图） */
+export const VISIT_STATUSES = ['unvisited', 'visited', 'shot'] as const;
+export type VisitStatus = (typeof VISIT_STATUSES)[number];
+
 export interface Spot {
   id: string;
   /** 允许空串，展示为"未命名机位" */
@@ -13,6 +17,8 @@ export interface Spot {
   directionsDeg: number[];
   /** FOV 锥长（米，队列②）：null=默认（DEFAULT_FOV_LENGTH_M），固定不随地图缩放 */
   fovLengthM: number | null;
+  /** 拍摄状态（队列③）：手动标记，默认 unvisited */
+  visitStatus: VisitStatus;
   /** mm；定焦则 min=max */
   focalMin: number | null;
   focalMax: number | null;
@@ -56,6 +62,8 @@ export interface FilterQuery {
   /** 默认 0.2 */
   focalTolerance?: number;
   focalBand?: 'wide' | 'standard' | 'tele' | 'supertele';
+  /** 拍摄状态单选（队列③）；缺省不筛 */
+  visitStatus?: VisitStatus;
   /** AND 语义 */
   tags?: string[];
   /** 名称/备注关键词 */

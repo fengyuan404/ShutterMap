@@ -62,7 +62,7 @@ export const rangesOverlap = (
 
 export type FilterableSpot = Pick<
   Spot,
-  'name' | 'notes' | 'tags' | 'directionsDeg' | 'focalMin' | 'focalMax'
+  'name' | 'notes' | 'tags' | 'directionsDeg' | 'focalMin' | 'focalMax' | 'visitStatus'
 >;
 
 /** 机位是否命中筛选条件；未设置的条件全部忽略，命中的条件之间 AND */
@@ -87,6 +87,10 @@ export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): bool
   if (query.focalBand) {
     const [lo, hi] = FOCAL_BANDS[query.focalBand];
     if (!rangesOverlap(spotFocalRange(spot.focalMin, spot.focalMax), lo, hi)) return false;
+  }
+  if (query.visitStatus) {
+    // 拍摄状态（队列③）：单选精确匹配（手动标记，不从样张推导）
+    if (spot.visitStatus !== query.visitStatus) return false;
   }
   if (query.tags?.length) {
     const own = new Set(spot.tags);

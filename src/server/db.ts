@@ -87,4 +87,9 @@ function migrate(db: Database.Database): void {
   if (!spotCols.some((c) => c.name === 'fov_length_m')) {
     db.exec('ALTER TABLE spots ADD COLUMN fov_length_m INTEGER');
   }
+
+  // 老库升级（队列③ 拍摄状态）：三态列，默认 unvisited（ALTER 带默认值自动覆盖存量行，零回填）
+  if (!spotCols.some((c) => c.name === 'visit_status')) {
+    db.exec("ALTER TABLE spots ADD COLUMN visit_status TEXT NOT NULL DEFAULT 'unvisited'");
+  }
 }
