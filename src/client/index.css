@@ -329,3 +329,50 @@ body {
     opacity: 0;
   }
 }
+
+/* ---- 参考线工具（队列④，会话级不落库）：天青色测量语义，与机位金色/回收站红色明确区分 ---- */
+.leaflet-container.refline,
+.leaflet-container.refline .leaflet-grab {
+  cursor: crosshair !important;
+}
+.refline-endpoint {
+  background: none;
+  border: none;
+}
+.refline-endpoint span {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--color-ink);
+  border: 2px solid #7dd3fc;
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px rgba(12, 10, 9, 0.55), 0 1px 5px rgba(0, 0, 0, 0.5);
+}
+.refline-endpoint:hover span {
+  transform: scale(1.15);
+}
+.refline-badge-wrap {
+  background: none;
+  border: none;
+}
+.refline-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(12, 10, 9, 0.88);
+  border: 1px solid #7dd3fc;
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+}

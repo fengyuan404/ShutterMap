@@ -17,7 +17,7 @@ import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import { useAppConfig } from './hooks/useConfig';
 import type { MapBounds } from './lib/search';
-import type { BaseLayer, FlyTarget, FovCone, SunLines } from './components/MapView';
+import type { BaseLayer, FlyTarget, FovCone, RefLine, SunLines } from './components/MapView';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery, VisitStatus } from '../shared/types';
 
@@ -65,6 +65,8 @@ export default function App() {
   const [clusterOn, setClusterOn] = useState(true);
   /** 搜索落点图钉：选中候选后飞行定位的目标标记，10 秒自动消失 */
   const [searchPin, setSearchPin] = useState<{ lat: number; lng: number } | null>(null);
+  /** 参考线工具（队列④，会话级不落库）：非 null=工具开启（a/b 未放点时为 null 字段） */
+  const [refLine, setRefLine] = useState<RefLine | null>(null);
   /** 太阳光线选定日期（'YYYY-MM-DD'）：详情光线面板与列表最佳光线排序共享 */
   const [sunDateKey, setSunDateKey] = useState(() => toDateKey(new Date()));
   /** 列表按"最佳光线时间"排序（回收站模式入口隐藏且自动失效） */
@@ -190,6 +192,30 @@ export default function App() {
   const setVisitStatus = (status: VisitStatus) => {
     if (!selected) return;
     update.mutate({ id: selected.id, patch: { visitStatus: status } }, { onError: flashError });
+  };
+
+  /** 参考线工具开关（队列④）：关闭即清线；开启时进入待放点状态 */
+  const toggleRefLine = () => {
+    setRefLine((prev) => (prev ? null : { a: null, b: null }));
+  };
+
+  /** 参考线放点：第一次点击落 A（观察位/机位处），第二次落 B（目标）；放满后点击交还地图（取消选中） */
+  const handleRefLinePick = (lat: number, lng: number) => {
+    setRefLine((prev) => {
+      if (!prev) return prev;
+      if (prev.a == null) return { a: { lat, lng }, b: null };
+      if (prev.b == null) return { a: prev.a, b: { lat, lng } };
+      return prev;
+    });
+  };
+
+  /** 参考线端点拖动微调（drag 实时更新草稿，方位角徽标随之刷新） */
+  const handleRefLineEndpointMove = (which: 'a' | 'b', lat: number, lng: number) => {
+    setRefLine((prev) => {
+      if (!prev) return prev;
+      if (which === 'a') return prev.a ? { ...prev, a: { lat, lng } } : prev;
+      return prev.b ? { ...prev, b: { lat, lng } } : prev;
+    });
   };
   /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需至少一个朝向与勾选焦段；每向一锥；
    *  锥长为机位属性（队列②），null 解析为默认 500m，固定不随地图缩放 */
@@ -581,6 +607,9 @@ export default function App() {
         searchPin={searchPin}
         sunLines={sunLines}
         fovCone={fovCone}
+        refLine={refLine}
+        onRefLinePick={handleRefLinePick}
+        onRefLineEndpointMove={handleRefLineEndpointMove}
       />
 
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
@@ -600,7 +629,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="pointer-events-auto flex shrink-0 items-start gap-2">
+        <div className="pointer-events-auto flex shrink-0 flex-wrap justify-end items-start gap-2">
           <button
             type="button"
             onClick={() => setClusterOn((v) => !v)}
@@ -620,6 +649,36 @@ export default function App() {
               <circle cx="12" cy="14.8" r="1.5" fill="currentColor" stroke="none" />
             </svg>
           </button>
+          {refLine ? (
+            <button
+              type="button"
+              onClick={toggleRefLine}
+              title="参考线：开（点击地图放两个端点，中点显示方位角；拖端点微调）——再次点击结束并清除"
+              className="flex items-center gap-1.5 rounded-lg border border-sky-400/60 bg-sky-400/15 px-3 py-2 text-xs text-sky-300 backdrop-blur transition-colors"
+            >
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M5 19L19 5" />
+                <circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none" />
+                <circle cx="19" cy="5" r="1.6" fill="currentColor" stroke="none" />
+              </svg>
+              结束参考线
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={toggleRefLine}
+              aria-label="参考线工具"
+              aria-pressed={false}
+              title="参考线工具（三点一线定位辅助）：点击地图放两个端点，连线中点显示罗盘方位角，可反查机位朝向录入对错；会话级不落库"
+              className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-line bg-panel/85 text-fog backdrop-blur transition-colors hover:text-chalk"
+            >
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M5 19L19 5" />
+                <circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none" />
+                <circle cx="19" cy="5" r="1.6" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          )}
           {trashMode && (
             <button
               type="button"
