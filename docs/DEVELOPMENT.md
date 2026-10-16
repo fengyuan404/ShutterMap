@@ -72,7 +72,7 @@
 | **FOV 锥长自定义（2026-09 已交付，见 §7.11）** | 锥长改机位属性 `fovLengthM`（米，null=默认 500m），**固定不随地图缩放变化**，取代原「随视野自适应」规则；详情内数值输入 + 快捷档（100m/200m/500m/1km/2km） | — |
 | **机位拍摄状态三态（2026-10 已交付，见 §7.12）** | `visitStatus`：未去/去过未出片/已出片，**手动标记、不从样张推导**；筛选面板状态统计+单选组（仅筛选模式下显示，2026-10-15 拍板）+ 详情一键切换 + 卡片徽标，供拍摄计划筛「没去过的」 | — |
 | **地图参考线工具（2026-10 已交付，见 §7.13）** | 工具栏开关后地图点击**两两配对连续成线（可多条）**，红色实线醒目（用户定稿），两端点自由拖动微调；会话级不落库、零契约；无方位角展示（用户反馈移除）；两线交点建点按拍板不做 | — |
-| **多方位标点图标优化（2026-10-16 排期，优化队列⑤）** | 多方位机位 marker 图标区分主次：主朝向（录入第一个）全尺寸箭头，其余缩小淡化呈扇形花瓣（现状多箭头全尺寸叠压难辨）；仅改 MapView.spotIcon，零契约零 DB | — |
+| **多方位标点图标优化（2026-10 已交付，优化队列⑤）** | 多方位机位 marker 图标区分主次：主朝向（录入第一个，拍板）全尺寸实心箭头，其余箭头缩小 0.65 + 透明度 0.5 呈花瓣（现状多箭头全尺寸叠压难辨的解法）；仅改 `MapView.spotIcon`，零契约零 DB | — |
 | **FOV 锥长滑块（2026-10-16 排期，优化队列⑥）** | FovSection 增加拖动滑块改锥长，与数值输入/快捷档三向联动；量程 10–10000m 建议对数刻度；拖动节流即时 PATCH；换算纯函数进 shared 带单测 | — |
 | **参考线延伸线（2026-10-16 排期，优化队列⑦）** | 在已画线段一端沿射线方向延伸出延伸线（红色虚线区分主线），尾点可拖但**约束在射线上**（拖动=指针向射线投影并 clamp，只能改延伸长度不能改方向）；主线端点移动时实时跟随；`projectPointOnRay` 纯函数进 shared；RefLineLayer v3 命令式架构扩展 | — |
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由待实现；`data/` 目录整目录拷贝即全量备份 | — |
@@ -351,7 +351,7 @@ export interface BackupResult { changed: boolean; name?: string; createdAt?: str
 
 ### 7.2 朝向（多方位）的存储与筛选
 
-- **多方位存储（队列①）**：一个机位可记录多个拍摄朝向——契约 `directionsDeg: number[]`（每项 0–359°整数，空数组=未记录，去重后最多 `MAX_DIRECTIONS = 8` 个、保录入顺序）；DB 加列 `directions_deg TEXT NOT NULL DEFAULT '[]'` 存 JSON（`direction_deg` 遗留列保留不再读写；迁移沿用 deleted_at 的 PRAGMA+ALTER 模式：`direction_deg IS NOT NULL AND directions_deg='[]'` → `json_array(direction_deg)` 幂等回填，老单值=数组唯一元素）。marker 用 SVG 扇形多箭头呈现（每向一枚 `rotate(a 12 12)`）。
+- **多方位存储（队列①）**：一个机位可记录多个拍摄朝向——契约 `directionsDeg: number[]`（每项 0–359°整数，空数组=未记录，去重后最多 `MAX_DIRECTIONS = 8` 个、保录入顺序）；DB 加列 `directions_deg TEXT NOT NULL DEFAULT '[]'` 存 JSON（`direction_deg` 遗留列保留不再读写；迁移沿用 deleted_at 的 PRAGMA+ALTER 模式：`direction_deg IS NOT NULL AND directions_deg='[]'` → `json_array(direction_deg)` 幂等回填，老单值=数组唯一元素）。marker 用 SVG 扇形多箭头呈现——**主箭头（录入顺序第一个）全尺寸实心，次箭头缩小 0.65 + 透明度 0.5 呈花瓣**（优化队列⑤ 拍板，8 方位不再叠压成团）。
 - **输入端归一化（2026-09 踩坑，多方位沿用）**：罗盘拨盘的「屏幕向量 → 罗盘角」换算抽在 `shared/compass.ts`（`compassAngleFromVector` / `normalizeBearing`，多方位批量入口 `normalizeDirectionsDeg`：逐个归一化 + 去重 + 保序截断到 8）。`Math.atan2` 返回 (-180, 180] 且 JS `%` 保留被除数符号（`-102 % 360 === -102`），西半圈（180°–360°）拖拽必得负角——必须「先 +360 再取模」归一化到 0–359 再入库，否则原样进 POST 被契约 `min(0)` 拒绝，表现为保存报「入参校验失败」。marker 的 CSS `rotate()` 对负角视觉等价，拖拽时界面看不出异常，问题只在保存时暴露。
 - 八方位扇区：N = [337.5°, 22.5°)，NE = [22.5°, 67.5°)……筛选时做**环形区间**判断，多方位机位为「**任一朝向命中任一所选扇区**」（空数组不命中）：
 
