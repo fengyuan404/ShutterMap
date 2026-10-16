@@ -5,6 +5,7 @@ import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
 import { fovConePoints, horizontalFovDeg } from '../../shared/fov';
+import { initialBearingDeg, projectPointOnRay } from '../../shared/geo';
 import { destinationPoint } from '../../shared/sun';
 import type { MapBounds } from '../lib/search';
 
@@ -42,10 +43,23 @@ export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
  * 参考线工具状态（队列④，会话级不落库、零契约）：
  * pending=已放、待与下一点配对的点；pairs=已完成的线段（A→B，两端均可拖微调）；整个 prop 为 null=工具关闭。
  * 支持任意多条线：工具开启期间地图点击两两配对成线，连续绘制互不干扰。
+ * exts（优化队列⑦）：两端各自的延伸线长度（米，null=无）——方向恒为「从该端背离另一端向外」，
+ * 尾点坐标由几何派生（渲染期算）、不存坐标，主线端点一动即可保持长度重新投影。
  */
+export interface RefLineExts {
+  a: number | null;
+  b: number | null;
+}
+
+export interface RefLinePair {
+  a: { lat: number; lng: number };
+  b: { lat: number; lng: number };
+  exts: RefLineExts;
+}
+
 export interface RefLineState {
   pending: { lat: number; lng: number } | null;
-  pairs: Array<{ a: { lat: number; lng: number }; b: { lat: number; lng: number } }>;
+  pairs: RefLinePair[];
 }
 
 /** 天地图瓦片模板（服务端 /api/config 下发，含 tk）；null = 未配置 Key，图层不可用 */
@@ -89,6 +103,10 @@ interface MapViewProps {
   onRefLineEndpointMove?: (index: number, which: 'a' | 'b', lat: number, lng: number) => void;
   /** 待配对点拖动落位（dragend 提交） */
   onRefLinePendingMove?: (lat: number, lng: number) => void;
+  /** 延伸线创建/移除切换（优化队列⑦：双击端点或尾点触发） */
+  onRefLineExtToggle?: (index: number, which: 'a' | 'b') => void;
+  /** 延伸尾点拖动落位（dragend 提交；null=拖回端点收回） */
+  onRefLineExtMove?: (index: number, which: 'a' | 'b', lengthM: number | null) => void;
   /** 参考线工具开启期间的地图点击（落 pending 或完成一条线） */
   onRefLinePick?: (lat: number, lng: number) => void;
 }
@@ -461,32 +479,136 @@ const refEndpointIcon: L.DivIcon = L.divIcon({
   iconAnchor: [11, 11],
 });
 
+/** 延伸线尾点：空心红环小点（与实心端点区分，延伸语义）；外层 22px 热区（CSS） */
+const refExtTailIcon: L.DivIcon = L.divIcon({
+  className: 'refline-ext-tail',
+  html: '<span></span>',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+});
+
+/** 延伸线最短保留长度（米）：尾点拖回比这更短视为收回（App 建延伸默认值也用它兜底） */
+export const MIN_EXT_LENGTH_M = 10;
+
 /**
- * 参考线层（队列④ v3，用户反馈迭代）：任意多条红色实线 + 可拖端点 + 待配对点。
+ * 参考线层（队列④ v3 + 优化队列⑦ 延伸线）：任意多条红色实线 + 可拖端点 + 待配对点 + 延伸线。
  * **端点为纯 Leaflet 命令式管理（脱离 React）**——v1/v2 用 react-leaflet `<Marker>` 渲染端点，
  * 每次 drag 触发重渲染都会让位置 prop 数组身份变化 → setLatLng(旧值) 把图标往回拽，「非常不跟手」的根因。
  * v3：拖动全程零 React 参与（drag 里直接 polyline.setLatLngs 跟手），React 仅在 props 变化后做幂等同步
  * （增删线/端点、dragend 提交后的 setLatLng 与拖动终态一致，无视觉跳变）。
+ * v3.1（队列⑦）：延伸线并入同一命令式 store——尾点拖动在 drag 内做射线投影约束（只能改长度、不能改方向），
+ * 主线端点拖动时延伸线起点/方向实时跟随、尾点保持长度重新投影（拍板）；「结束参考线」清场连延伸线一并回收。
  */
 function RefLineLayer({
   line,
   onEndpointMove,
   onPendingMove,
+  onExtToggle,
+  onExtMove,
 }: {
   line: RefLineState;
   onEndpointMove?: (index: number, which: 'a' | 'b', lat: number, lng: number) => void;
   onPendingMove?: (lat: number, lng: number) => void;
+  onExtToggle?: (index: number, which: 'a' | 'b') => void;
+  onExtMove?: (index: number, which: 'a' | 'b', lengthM: number | null) => void;
 }) {
   const map = useMap();
   const storeRef = useRef<{
     polylines: L.Polyline[];
     endpoints: Array<{ a: L.Marker; b: L.Marker }>;
+    extLines: L.Polyline[];
+    extTails: Array<{ a: L.Marker | null; b: L.Marker | null }>;
     pending: L.Marker | null;
-  }>({ polylines: [], endpoints: [], pending: null });
+  }>({ polylines: [], endpoints: [], extLines: [], extTails: [], pending: null });
+  /** 最新 props 镜像：命令式 drag 处理器创建一次长期存活，读它防闭包过期（如拖动中读延伸长度） */
+  const lineRef = useRef(line);
+
+  /** 图标 DOM 级 click 抑制（`addTo` 后 `_icon` 同步存在；挂一次，防拖拽松手误放点） */
+  const attachClickSuppress = (m: L.Marker) => {
+    const icon = (m as unknown as { _icon?: HTMLElement })._icon;
+    if (!icon) return;
+    const el = icon as HTMLElement & { __smClickSuppressed?: boolean };
+    el.__smClickSuppressed = true;
+    el.addEventListener('click', (e) => e.stopPropagation());
+  };
+
+  /** 从命令式 polyline 读第 idx 条线两端当前坐标（拖动中也是实时值） */
+  const pairCoords = (idx: number): { a: L.LatLng; b: L.LatLng } | null => {
+    const ll = storeRef.current.polylines[idx]?.getLatLngs() as L.LatLng[] | undefined;
+    if (!ll || ll.length < 2) return null;
+    return { a: ll[0], b: ll[1] };
+  };
+
+  /** 延伸线方向 = 从另一端指向该端（背离），返回按 lengthM 外推的尾点坐标 */
+  const extTail = (idx: number, which: 'a' | 'b', lengthM: number): [number, number] | null => {
+    const c = pairCoords(idx);
+    if (!c) return null;
+    const origin = which === 'a' ? c.a : c.b;
+    const other = which === 'a' ? c.b : c.a;
+    const bearing = initialBearingDeg(other.lat, other.lng, origin.lat, origin.lng);
+    return destinationPoint(origin.lat, origin.lng, bearing, lengthM);
+  };
+
+  /** 按当前几何与 lineRef 中的延伸长度重刷延伸线与尾点（主线端点拖动中实时调用） */
+  const refreshExtGeometry = (idx: number) => {
+    const pair = lineRef.current.pairs[idx];
+    const store = storeRef.current;
+    const c = pair ? pairCoords(idx) : null;
+    if (!pair || !c) return;
+    const segments: Array<Array<[number, number]>> = [];
+    (['a', 'b'] as const).forEach((side) => {
+      const len = pair.exts[side];
+      if (len == null) return;
+      const tail = extTail(idx, side, len);
+      if (!tail) return;
+      const origin = side === 'a' ? c.a : c.b;
+      store.extTails[idx]?.[side]?.setLatLng(tail);
+      segments.push([[origin.lat, origin.lng], tail]);
+    });
+    store.extLines[idx]?.setLatLngs(segments);
+  };
+
+  /** 创建延伸尾点（可拖、约束在射线上；双击收回） */
+  const createExtTail = (idx: number, which: 'a' | 'b'): L.Marker => {
+    const m = L.marker([0, 0], {
+      icon: refExtTailIcon,
+      draggable: true,
+      zIndexOffset: 1400,
+      bubblingMouseEvents: false,
+      title: '延伸尾点：沿射线拖动改延伸长度，拖回端点即收回（双击收回）',
+    }).addTo(map);
+    m.on('drag', (e) => {
+      // 拖动中零 React：指针位置投影到射线（clamp ≥0）→ 尾点吸附回射线
+      const c = pairCoords(idx);
+      if (!c) return;
+      const origin = which === 'a' ? c.a : c.b;
+      const other = which === 'a' ? c.b : c.a;
+      const bearing = initialBearingDeg(other.lat, other.lng, origin.lat, origin.lng);
+      const p = (e.target as L.Marker).getLatLng();
+      const dist = projectPointOnRay(origin.lat, origin.lng, bearing, p.lat, p.lng);
+      const tail = destinationPoint(origin.lat, origin.lng, bearing, dist);
+      (e.target as L.Marker).setLatLng(tail);
+      storeRef.current.extLines[idx]?.setLatLngs([[origin.lat, origin.lng], tail]);
+    });
+    m.on('dragend', (e) => {
+      const c = pairCoords(idx);
+      if (!c) return;
+      const origin = which === 'a' ? c.a : c.b;
+      const other = which === 'a' ? c.b : c.a;
+      const bearing = initialBearingDeg(other.lat, other.lng, origin.lat, origin.lng);
+      const p = (e.target as L.Marker).getLatLng();
+      const dist = projectPointOnRay(origin.lat, origin.lng, bearing, p.lat, p.lng);
+      onExtMove?.(idx, which, dist < MIN_EXT_LENGTH_M ? null : Math.round(dist));
+    });
+    m.on('dblclick', () => onExtToggle?.(idx, which));
+    attachClickSuppress(m);
+    return m;
+  };
 
   // 每次渲染后幂等同步：React 状态 → 命令式图层（数量对齐 + 坐标更新）
   useEffect(() => {
     const store = storeRef.current;
+    lineRef.current = line;
 
     // —— 红色实线：数量对齐，坐标全量刷新 ——
     while (store.polylines.length < line.pairs.length) {
@@ -498,7 +620,27 @@ function RefLineLayer({
       store.polylines.pop()?.remove();
     }
 
-    // —— 端点 marker：数量对齐（新建即挂 DOM click 抑制，防拖拽松手误放点）——
+    // —— 延伸线 polyline（每线一条 polyline 载两段延伸）与尾点 marker：数量对齐 ——
+    while (store.extLines.length < line.pairs.length) {
+      store.extLines.push(
+        L.polyline([], {
+          color: '#ef4444',
+          weight: 2.5,
+          opacity: 0.9,
+          dashArray: '7 7',
+          interactive: false,
+        }).addTo(map),
+      );
+    }
+    while (store.extLines.length > line.pairs.length) store.extLines.pop()?.remove();
+    while (store.extTails.length < line.pairs.length) store.extTails.push({ a: null, b: null });
+    while (store.extTails.length > line.pairs.length) {
+      const t = store.extTails.pop();
+      t?.a?.remove();
+      t?.b?.remove();
+    }
+
+    // —— 端点 marker：数量对齐（新建即挂 DOM click 抑制，防拖拽松手误放点；双击沿该端延伸/收回）——
     while (store.endpoints.length < line.pairs.length) {
       const idx = store.endpoints.length;
       const create = (which: 'a' | 'b'): L.Marker => {
@@ -506,7 +648,8 @@ function RefLineLayer({
           icon: refEndpointIcon,
           draggable: true,
           zIndexOffset: 1500,
-          title: '端点：拖动微调',
+          bubblingMouseEvents: false, // 双击端点时不触发地图双击缩放
+          title: '端点：拖动微调；双击沿此端延伸/收回',
         }).addTo(map);
         m.on('drag', (e) => {
           // 拖动中只推所在线段（直接 setLatLngs，零 React 参与 → 完全跟手）
@@ -516,17 +659,15 @@ function RefLineLayer({
             latlngs[which === 'a' ? 0 : 1] = [ll.lat, ll.lng];
             store.polylines[idx]?.setLatLngs(latlngs);
           }
+          // 该端与另一端的延伸线实时跟随（尾点保持长度重新投影 —— 拍板）
+          refreshExtGeometry(idx);
         });
         m.on('dragend', (e) => {
           const ll = (e.target as L.Marker).getLatLng();
           onEndpointMove?.(idx, which, ll.lat, ll.lng);
         });
-        const icon = (m as unknown as { _icon?: HTMLElement })._icon;
-        if (icon) {
-          const el = icon as HTMLElement & { __smClickSuppressed?: boolean };
-          el.__smClickSuppressed = true;
-          el.addEventListener('click', (e) => e.stopPropagation());
-        }
+        m.on('dblclick', () => onExtToggle?.(idx, which));
+        attachClickSuppress(m);
         return m;
       };
       store.endpoints.push({ a: create('a'), b: create('b') });
@@ -544,6 +685,24 @@ function RefLineLayer({
       ]);
       store.endpoints[i]?.a.setLatLng([p.a.lat, p.a.lng]);
       store.endpoints[i]?.b.setLatLng([p.b.lat, p.b.lng]);
+      // 延伸线：尾点按需增删 + 坐标全量刷新（命令式同步必须覆盖全部几何 —— v3 教训）
+      const holder = store.extTails[i];
+      const segments: Array<Array<[number, number]>> = [];
+      (['a', 'b'] as const).forEach((side) => {
+        const len = p.exts[side];
+        if (len == null) {
+          holder[side]?.remove();
+          holder[side] = null;
+          return;
+        }
+        if (!holder[side]) holder[side] = createExtTail(i, side);
+        const tail = extTail(i, side, len);
+        if (!tail) return;
+        holder[side]?.setLatLng(tail);
+        const origin = side === 'a' ? p.a : p.b;
+        segments.push([[origin.lat, origin.lng], tail]);
+      });
+      store.extLines[i]?.setLatLngs(segments);
     });
 
     // —— 待配对点：增删 + 坐标跟随 ——
@@ -582,8 +741,13 @@ function RefLineLayer({
         e.a.remove();
         e.b.remove();
       });
+      store.extLines.forEach((p) => p.remove());
+      store.extTails.forEach((t) => {
+        t.a?.remove();
+        t.b?.remove();
+      });
       store.pending?.remove();
-      storeRef.current = { polylines: [], endpoints: [], pending: null };
+      storeRef.current = { polylines: [], endpoints: [], extLines: [], extTails: [], pending: null };
     },
     [map],
   );
@@ -616,6 +780,8 @@ export default function MapView({
   refLine,
   onRefLineEndpointMove,
   onRefLinePendingMove,
+  onRefLineExtToggle,
+  onRefLineExtMove,
   onRefLinePick,
 }: MapViewProps) {
   const moving = movingId != null;
@@ -699,12 +865,14 @@ export default function MapView({
       {/* FOV 取景锥：跟随选中机位与勾选焦段 */}
       {fovCone && <FovLayer cone={fovCone} />}
 
-      {/* 参考线（队列④，会话级）：多条红色实线 + 命令式可拖端点 */}
+      {/* 参考线（队列④，会话级）：多条红色实线 + 命令式可拖端点 + 延伸线（队列⑦） */}
       {refLine && (
         <RefLineLayer
           line={refLine}
           onEndpointMove={onRefLineEndpointMove}
           onPendingMove={onRefLinePendingMove}
+          onExtToggle={onRefLineExtToggle}
+          onExtMove={onRefLineExtMove}
         />
       )}
 

@@ -11,12 +11,14 @@ import UpdatePrompt from './components/UpdatePrompt';
 import SvgFilters from './components/SvgFilters';
 import { spotMatchesQuery } from '../shared/filter';
 import { fovFocalOptions, resolveFovLengthM } from '../shared/fov';
+import { haversineDistanceM } from '../shared/geo';
 import { bestLightTime, fromDateKey, getSunInfo, sortByBestLight, toDateKey } from '../shared/sun';
 import type { BestLight } from '../shared/sun';
 import { useSpotMutations, useSpots, useTrashSpots } from './hooks/useSpots';
 import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import { useAppConfig } from './hooks/useConfig';
 import type { MapBounds } from './lib/search';
+import { MIN_EXT_LENGTH_M } from './components/MapView';
 import type { BaseLayer, FlyTarget, FovCone, RefLineState, SunLines } from './components/MapView';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery, VisitStatus } from '../shared/types';
@@ -208,7 +210,10 @@ export default function App() {
     setRefLine((prev) => {
       if (!prev) return prev;
       if (prev.pending == null) return { ...prev, pending: { lat, lng } };
-      return { pending: null, pairs: [...prev.pairs, { a: prev.pending, b: { lat, lng } }] };
+      return {
+        pending: null,
+        pairs: [...prev.pairs, { a: prev.pending, b: { lat, lng }, exts: { a: null, b: null } }],
+      };
     });
   };
 
@@ -236,6 +241,40 @@ export default function App() {
   const handleRefLinePendingMove = (lat: number, lng: number) => {
     refLineDragGuardRef.current = Date.now();
     setRefLine((prev) => (prev?.pending ? { ...prev, pending: { lat, lng } } : prev));
+  };
+
+  /** 延伸线切换（优化队列⑦：双击端点/尾点）：无 → 建（默认长度 = 主线长度），有 → 移除 */
+  const handleRefLineExtToggle = (index: number, which: 'a' | 'b') => {
+    setRefLine((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        pairs: prev.pairs.map((p, i) => {
+          if (i !== index) return p;
+          if (p.exts[which] != null) return { ...p, exts: { ...p.exts, [which]: null } };
+          const len = Math.max(
+            MIN_EXT_LENGTH_M,
+            Math.round(haversineDistanceM(p.a.lat, p.a.lng, p.b.lat, p.b.lng)),
+          );
+          return { ...p, exts: { ...p.exts, [which]: len } };
+        }),
+      };
+    });
+  };
+
+  /** 延伸尾点拖动落位（dragend 提交；null = 拖回端点收回） */
+  const handleRefLineExtMove = (index: number, which: 'a' | 'b', lengthM: number | null) => {
+    refLineDragGuardRef.current = Date.now();
+    setRefLine((prev) =>
+      prev
+        ? {
+            ...prev,
+            pairs: prev.pairs.map((p, i) =>
+              i === index ? { ...p, exts: { ...p.exts, [which]: lengthM } } : p,
+            ),
+          }
+        : prev,
+    );
   };
   /** FOV 取景锥：与 sunLines 同一套 gating（移动中/已删除不画），另需至少一个朝向与勾选焦段；每向一锥；
    *  锥长为机位属性（队列②），null 解析为默认 500m，固定不随地图缩放 */
@@ -631,6 +670,8 @@ export default function App() {
         onRefLinePick={handleRefLinePick}
         onRefLineEndpointMove={handleRefLineEndpointMove}
         onRefLinePendingMove={handleRefLinePendingMove}
+        onRefLineExtToggle={handleRefLineExtToggle}
+        onRefLineExtMove={handleRefLineExtMove}
       />
 
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
@@ -674,7 +715,7 @@ export default function App() {
             <button
               type="button"
               onClick={toggleRefLine}
-              title="参考线：开（地图点击两两配对成线，可画多条；拖端点自由微调）——再次点击全部清除"
+              title="参考线：开（地图点击两两配对成线，可画多条；拖端点自由微调；双击端点沿该端延伸/收回，延伸尾点沿射线可拖）——再次点击全部清除"
               className="flex items-center gap-1.5 rounded-lg border border-red-400/60 bg-red-400/15 px-3 py-2 text-xs text-red-300 backdrop-blur transition-colors"
             >
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">

@@ -74,7 +74,7 @@
 | **地图参考线工具（2026-10 已交付，见 §7.13）** | 工具栏开关后地图点击**两两配对连续成线（可多条）**，红色实线醒目（用户定稿），两端点自由拖动微调；会话级不落库、零契约；无方位角展示（用户反馈移除）；两线交点建点按拍板不做 | — |
 | **多方位标点图标优化（2026-10 已交付，优化队列⑤）** | 多方位机位 marker 图标区分主次：主朝向（录入第一个，拍板）全尺寸实心箭头，其余箭头缩小 0.65 + 透明度 0.5 呈花瓣（现状多箭头全尺寸叠压难辨的解法）；仅改 `MapView.spotIcon`，零契约零 DB | — |
 | **FOV 锥长滑块（2026-10 已交付，优化队列⑥）** | FovSection 在数值输入/快捷档之外增加拖动滑块改锥长，三向联动；量程 10–10000m——**刻度用户拍板为线性**（队列曾建议对数，不采纳；低段精调依赖数值输入/快捷档，日后换对数只改两个纯函数）；~150ms 节流即时 PATCH + 松手/change 兜底；换算纯函数 `sliderToFovLength`/`fovLengthToSlider` 进 shared 带单测 | — |
-| **参考线延伸线（2026-10-16 排期，优化队列⑦）** | 在已画线段一端沿射线方向延伸出延伸线（红色虚线区分主线），尾点可拖但**约束在射线上**（拖动=指针向射线投影并 clamp，只能改延伸长度不能改方向）；主线端点移动时实时跟随；`projectPointOnRay` 纯函数进 shared；RefLineLayer v3 命令式架构扩展 | — |
+| **参考线延伸线（2026-10 已交付，优化队列⑦）** | 在已画线段一端沿「背离另一端」射线延伸：**双击端点切换创建/移除**（默认长度=主线长度，两端各至多一条可并存；拖回端点 <10m 也视为收回）；尾点可拖但**约束在射线上**（`projectPointOnRay` 投影 + clamp ≥0，只能改长度不能改方向）；主线端点移动时延伸线实时跟随且保持长度重投影；**样式拍板：红色虚线但不降透明度**（仅以虚线区分主线）；`shared/geo.ts` 纯函数带单测；RefLineLayer v3 命令式 store 扩展 | — |
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由待实现；`data/` 目录整目录拷贝即全量备份 | — |
 | 天地图影像档（**未实现**） | img_w + cia_w：带中文注记的卫星图，底图注记粒度天花板的补位方案；接入成本与矢量档相同（§7.1） | — |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
@@ -470,6 +470,7 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **拖动架构（v2→v3 两轮迭代，彻底修复「调整受限/不跟手」）**：v1 在 `drag` 事件实时回写 App + 受控 `position`——React 与 Leaflet 争抢图标，拖动发死；v2 改「拖动期间 Leaflet 原生接管 + `dragend` 才提交」但端点仍由 react-leaflet `<Marker>` 渲染——**每次 drag 触发的重渲染都会让位置 prop 数组身份变化 → react-leaflet `updateMarker` 调 `setLatLng(旧值)` 把图标往回拽，「非常不跟手」的真正根因（用户真实鼠标实测确认）**；**v3 端点彻底脱离 React，改纯 Leaflet 命令式管理**——`RefLineLayer` 内部用 `useRef` 持有命令式 `L.Polyline`/`L.Marker`，每次渲染后幂等同步（数量对齐 + **线与端点坐标全量刷新**——首个 v3 版本漏刷新建 polyline 的坐标导致「线消失」，命令式图层的同步必须覆盖全部几何），拖动中 `drag` 处理器**直接 `polyline.setLatLngs` 跟手（零 React 参与）**，`dragend` 才提交 App（提交后的同步 `setLatLng`/`setLatLngs` 与拖动终态一致，无视觉跳变），卸载时全量 remove；端点 DivIcon 模块级单例。
 - **拖拽释放误放点修复**：marker 拖拽松手（mousedown+mouseup=click）后 Leaflet 对 map click 的抑制不覆盖此路径，会在落点多出一条 pending——端点图标创建时即挂 DOM 级 `click` stopPropagation（`addTo` 后 `_icon` 同步存在；v2 曾用 ref 回调时机挂，但 `_icon` 未建而失效）+ App 侧 300ms 拖后放点防护双保险。
 - **重要发现（react-leaflet v4）**：`MapContainer` 的 props 挂载后不可变（官方明示），`className` 模板里的动态类（placing/moving/refline）**永远不会生效**——新增 `ContainerCursorClass` 内联组件用 `classList.toggle` 按状态直改容器 class，顺带修复了此前 placing/moving crosshair 光标同样不生效的隐性缺陷。
+- **延伸线（优化队列⑦，2026-10 交付）**：双击端点沿「该端背离另一端」的射线延伸（也可双击尾点收回；默认长度 = 主线长度；**两端各至多一条、可并存**），拖回端点 <10m（`MIN_EXT_LENGTH_M`）同样视为收回。尾点拖动**被约束在射线上**：指针位置经 `projectPointOnRay`（大圆沿轨分量、clamp ≥0）投影后尾点吸附（只能改变延伸长度、不能改变方向）；主线端点被拖动时延伸线起点/方向实时跟随（端点 drag 处理器内 `refreshExtGeometry`，零 React）、**尾点保持长度重新投影**（拍板）。样式：主线同色 `#ef4444` 虚线（dashArray `7 7`）**不降透明度**（用户拍板，仅以虚线区分）；尾点为空心红环小点（22px 热区、zIndexOffset 1400 < 端点 1500）。纯逻辑 `shared/geo.ts`（`haversineDistanceM` / `initialBearingDeg` / `projectPointOnRay`，Vitest 覆盖）；状态仅存长度（`RefLineState.pairs[].exts = {a,b}`，尾点坐标渲染期由几何派生），RefLineLayer v3 命令式 store 增 extLines/extTails、每渲染幂等同步全量几何（v3 教训）；端点/尾点 marker `bubblingMouseEvents: false` 抑制双击时的地图缩放；「结束参考线」/关闭开关全清（含尾点，无泄漏）。零契约零 DB。
 - **走查记录（IAB，2026-10-15，v3 合成事件双程验证）**：多线连续绘制（2 点成 1 线、按钮「结束参考线 · 1 条」）✅；红色实线（无 dash）✅；中点徽标已移除 ✅；**端点拖动位移与拖动位移精确一致且可重复**（(500,650)→(740,470) = +240,-180；再拖 →(590,670) = -150,+200）——v1/v2 中该断言恒为 (0,0)，v3 转绿 ✅；拖拽释放无误加 pending（端点数守恒）✅；结束清场复位 ✅。走查环境坑（诚实记录）：IAB 的 cua 坐标点击在个别标签页会整体失效（连 React 按钮都无效果，重开标签页恢复）；页面会被 IAB 自动重载清零状态（断言前先确认工具态）；SW 预缓存换版需注销 SW+清缓存；`document.hidden=true` 冻结 rAF 时 MarkerDrag 的图标更新停摆但 `_latlng` 与状态仍正常。
 
 
@@ -501,6 +502,7 @@ shutter-map/
 │  │  ├─ types.ts             # Spot / Photo / FilterQuery 领域类型
 │  │  ├─ filter.ts            # 朝向环形 / 焦段重叠 / 标签匹配（两端复用，Vitest 覆盖）
 │  │  ├─ compass.ts           # 罗盘角归一化 / 屏幕向量→罗盘角 / 多方位批量归一化（§7.2，Vitest 覆盖）
+│  │  ├─ geo.ts               # 球面几何纯逻辑：两点距离 / 初始航向 / 点向射线投影（§7.13 延伸线，Vitest 覆盖）
 │  │  ├─ cluster.ts           # 地图缩放网格聚合分组（§7.9，Vitest 覆盖）
 │  │  ├─ sun.ts               # 太阳方位/黄金时刻纯逻辑（§7.10，Vitest 覆盖）
 │  │  └─ fov.ts               # FOV 取景锥纯逻辑（§7.11，Vitest 覆盖）
