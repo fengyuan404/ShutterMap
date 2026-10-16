@@ -458,16 +458,16 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **零新增依赖**；契约冒烟 +3（POST 缺省/显式/400、PATCH 改写、`?visitStatus=` 服务端筛选）。
 - 走查记录（IAB + API 双轨，2026-10-15）：老库重启增量迁移 → 既有行自动 `unvisited` ✅；筛选面板 chips「未去 · 1 / 去过未出片 · 1 / 已出片 · 1」计数正确、点「已出片」→ 命中 1/共 3 + 卡片金徽标、再点取消 ✅；详情切「已出片 → 去过未出片」→ API 落库 `visited`（后复原）✅；marker 无任何新增视觉 ✅。走查注意：SW `registerType:'prompt'` 下新构建需点一次「立即刷新」提示条才生效（本机 3006 源预缓存了旧 bundle，首测未生效即此因）。
 
-### 7.13 地图参考线工具（2026-10 交付，队列④首版；同日按用户反馈 v2 迭代）
+### 7.13 地图参考线工具（2026-10 交付，队列④首版；同日按用户反馈 v2/v3 迭代）
 
 - **作用**：三点一线定位辅助——工具栏开关开启后，**地图点击两两配对连续成线（可画任意多条，互不干扰）**，线为**红色实线**（`#ef4444`，用户定稿：醒目优先；天青虚线初版被反馈不显眼）；每条线两端点均可**自由拖动微调**（22px 大热区）。**无方位角展示**（v1 的中点方位角徽标按用户反馈移除，`bearingDeg` 纯函数随之删除）。**会话级不落库、零契约**（关闭开关/刷新页面即全部清除）；两线交点建点按拍板不做。
 - **纯逻辑**：v1 曾加 `bearingDeg`（两点间大圆航向）+4 测，v2 随方位角徽标移除一并删除（无消费者不留死代码）。
 - **交互**：顶部工具栏开关（开启后按钮变红色「结束参考线 · N 条」文本态，再点全部清除）；地图点击优先级 = 建点放置/移动模式 > 参考线放点 > 取消选中；工具开启期间点击两两配对成线，连续绘制；待配对点（单点态）本身也可拖动。
-- **渲染**：MapView `RefLineLayer`（红色实线 Polyline + 可拖 divIcon 端点 + 待配对点；端点外层 22px 透明热区 + 内层 14px 实心点）。
-- **拖动架构（v2 核心，修复「调整受限」）**：v1 在 `drag` 事件实时回写 App 状态并以受控 `position` 喂回 marker——拖动中 React 与 Leaflet 争抢图标位置，拖动发死。v2 改为**拖动期间 Leaflet 原生接管被拖 marker（`position` prop 恒定不回写）**，虚线经 RefLineLayer 本地 `live` 态实时跟随，**`dragend` 才提交 App**；端点图标为**模块级单例 DivIcon**（每次渲染新建 DivIcon 会让 react-leaflet `setIcon` 重建图标 DOM，拖拽绑定与 click 监听随之失效——「第二次拖不动」的根因，走查实锤）。
-- **拖拽释放误放点修复**：marker 拖拽松手（mousedown+mouseup=click）后 Leaflet 对 map click 的抑制不覆盖此路径，会在落点多出一条 pending——端点图标上 DOM 级 `click` stopPropagation（每渲染后幂等补挂；`_icon` 在图层 add 后才创建，ref 回调时机拿不到）+ App 侧 300ms 拖后放点防护双保险。
+- **渲染**：MapView `RefLineLayer`（红色实线 + 可拖端点 + 待配对点；端点外层 22px 透明热区 + 内层 14px 实心点）。
+- **拖动架构（v2→v3 两轮迭代，彻底修复「调整受限/不跟手」）**：v1 在 `drag` 事件实时回写 App + 受控 `position`——React 与 Leaflet 争抢图标，拖动发死；v2 改「拖动期间 Leaflet 原生接管 + `dragend` 才提交」但端点仍由 react-leaflet `<Marker>` 渲染——**每次 drag 触发的重渲染都会让位置 prop 数组身份变化 → react-leaflet `updateMarker` 调 `setLatLng(旧值)` 把图标往回拽，「非常不跟手」的真正根因（用户真实鼠标实测确认）**；**v3 端点彻底脱离 React，改纯 Leaflet 命令式管理**——`RefLineLayer` 内部用 `useRef` 持有命令式 `L.Polyline`/`L.Marker`，每次渲染后幂等同步（数量对齐 + **线与端点坐标全量刷新**——首个 v3 版本漏刷新建 polyline 的坐标导致「线消失」，命令式图层的同步必须覆盖全部几何），拖动中 `drag` 处理器**直接 `polyline.setLatLngs` 跟手（零 React 参与）**，`dragend` 才提交 App（提交后的同步 `setLatLng`/`setLatLngs` 与拖动终态一致，无视觉跳变），卸载时全量 remove；端点 DivIcon 模块级单例。
+- **拖拽释放误放点修复**：marker 拖拽松手（mousedown+mouseup=click）后 Leaflet 对 map click 的抑制不覆盖此路径，会在落点多出一条 pending——端点图标创建时即挂 DOM 级 `click` stopPropagation（`addTo` 后 `_icon` 同步存在；v2 曾用 ref 回调时机挂，但 `_icon` 未建而失效）+ App 侧 300ms 拖后放点防护双保险。
 - **重要发现（react-leaflet v4）**：`MapContainer` 的 props 挂载后不可变（官方明示），`className` 模板里的动态类（placing/moving/refline）**永远不会生效**——新增 `ContainerCursorClass` 内联组件用 `classList.toggle` 按状态直改容器 class，顺带修复了此前 placing/moving crosshair 光标同样不生效的隐性缺陷。
-- **走查记录（IAB，2026-10-15，v2）**：多线连续绘制（4 点成 2 线、按钮「结束参考线 · 2 条」）✅；红色实线（无 dash）✅；中点徽标已移除 ✅；**拖动提交数值精确**（合成事件拖动后线起点位移 = 拖动位移 ±0px）✅；拖拽释放无误加 pending（端点数守恒）✅；结束清场复位 ✅。**走查局限（诚实记录）**：IAB 的合成事件路径（cua/synthetic MouseEvent）与 Leaflet Draggable 存在交互伪影（合成路径下圆点图标视觉滞后于提交态、且会诱发多余配对），无法完全代表真实鼠标；端点拖动的最终手感以用户真实鼠标验收为准，若仍有点不跟线，备选方案是把端点改为纯 Leaflet 层管理（脱离 React 受控）。环境坑：SW 预缓存换版需注销 SW+清缓存；`document.hidden=true` 冻结 rAF 时 MarkerDrag 的图标更新停摆但 `_latlng` 与状态仍正常。
+- **走查记录（IAB，2026-10-15，v3 合成事件双程验证）**：多线连续绘制（2 点成 1 线、按钮「结束参考线 · 1 条」）✅；红色实线（无 dash）✅；中点徽标已移除 ✅；**端点拖动位移与拖动位移精确一致且可重复**（(500,650)→(740,470) = +240,-180；再拖 →(590,670) = -150,+200）——v1/v2 中该断言恒为 (0,0)，v3 转绿 ✅；拖拽释放无误加 pending（端点数守恒）✅；结束清场复位 ✅。走查环境坑（诚实记录）：IAB 的 cua 坐标点击在个别标签页会整体失效（连 React 按钮都无效果，重开标签页恢复）；页面会被 IAB 自动重载清零状态（断言前先确认工具态）；SW 预缓存换版需注销 SW+清缓存；`document.hidden=true` 冻结 rAF 时 MarkerDrag 的图标更新停摆但 `_latlng` 与状态仍正常。
 
 
 ---

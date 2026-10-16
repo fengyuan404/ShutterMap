@@ -197,7 +197,8 @@
   - 改动：**移除**中点方位角徽标与 `bearingDeg` 纯函数（-4 测，无消费者不留死代码）；状态改 `{pending, pairs[]}`——地图点击两两配对**连续成线**（可任意多条），按钮显示「结束参考线 · N 条」；端点热区 16→22px。
   - **拖动架构重写（「调整受限」根因）**：v1 的 `drag` 实时回写 App + 受控 `position` 导致 React 与 Leaflet 争抢图标；v2 拖动期间 Leaflet 原生接管（`position` prop 恒定），虚线经本地 `live` 态实时跟随，`dragend` 才提交。**配套两坑**：①端点 DivIcon 必须模块级单例——每次渲染新建会让 react-leaflet `setIcon` 重建图标 DOM，拖拽绑定与监听失效（第二次拖不动的根因，实锤）；②marker 拖拽松手的 click 在 Leaflet 的 draggableMoved 抑制路径之外，会误加 pending——端点图标 DOM 级 click stopPropagation（每渲染幂等补挂，ref 回调时机 `_icon` 尚不存在）+ 300ms 拖后防护双保险。
   - 数值验证：合成事件拖动后线起点位移 = 拖动位移 ±0px、端点数守恒、结束清场复位。**走查局限（诚实记录）**：IAB 合成事件路径与 Leaflet Draggable 有交互伪影（圆点图标视觉滞后于提交态、诱发多余配对），不能完全代表真实鼠标；端点拖动最终手感以用户真实鼠标验收，若仍不跟手备选方案=端点改纯 Leaflet 层管理（脱离 React 受控）。
-  - 文档：DEVELOPMENT.md（§7.13 重写 v2/§2.2/§8）已同步。
+  - **v3（用户真实鼠标验收不通过后的最终方案：端点脱离 React）**：真实鼠标下 v2 依旧「非常不跟手」——实锤真正根因：react-leaflet `<Marker>` 渲染的端点，每次 drag 触发重渲染 → 位置 prop 数组身份变化 → `updateMarker` 调 `setLatLng(旧值)` 把图标往回拽。v3 `RefLineLayer` 改**纯 Leaflet 命令式**：`useRef` 持有 `L.Polyline`/`L.Marker`，每渲染后幂等同步（增删线/端点+坐标刷新）；拖动中 `drag` 直接 `polyline.setLatLngs`（零 React 参与，完全跟手），`dragend` 才提交；click 抑制改在 marker 创建时挂（`addTo` 后 `_icon` 同步存在）。**首个 v3 版本翻车**：同步代码只刷端点坐标、漏刷新建 polyline 的坐标（创建时为空）→ 线永远不可见（「线消失了」），教训：**命令式图层的每渲染同步必须覆盖全部几何**。修复后**合成事件双程验证全绿**：画线立即可见（d 坐标真实）、端点位移与拖动位移精确一致（(500,650)→(740,470)=+240,-180）、无误加 pending、清场复位 ✅。走查环境坑补充：IAB 的 cua 坐标点击在个别标签页整体失效（重开标签页恢复）、页面会被 IAB 自动重载清零状态。
+  - 文档：DEVELOPMENT.md（§7.13 重写 v3/§2.2/§8）已同步。
 - **文档全量审计校准（2026-09-29，用户发起）**：两份文档与代码逐项对照修正——DEVELOPMENT.md 清除头部「设计定稿，待开发」过期状态、§8 目录按实际源码重列（删去不存在的 SpotMarker/PhotoUploader/useFilter/useGeocode/useGeolocation，补 App.tsx/compass.ts/health.ts/backup.ts，去掉空的 pages/）、§3 技术栈补 suncalc/workbox-window 并把地理编码行改为天地图主源两级、§4 架构图端点/服务名修正（补 /api/config 与 /api/backups，geocode.ts→geocoder.ts，补 backup.ts）、§6.2 摘录补 AppConfigDTO/BackupInfo/BackupResult 与 SpotDTO.deletedAt、§2.2 队列补天地图影像档/HEIC 候选并标注 GeoJSON 未实现、§9 M5+ 标记已交付项；AGENTS.md 本身：§6 速览补全 shared 模块、M1 明细 marker 描述与实际代码组织对齐、§7 聚合速记参数补调参后的 14/28px/最少 3 个。src/shared/api.ts 两处「§6.1 未列出」注释已过时（文档实际已列出）一并修正。无功能变更，测试 105/105 ✅。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
@@ -294,6 +295,6 @@ D:\ShutterMap\
 - **太阳方位/黄金时刻**（§7.10）：suncalc v2（方位角即罗盘制，与朝向同制零换算）；黄金口径 = 太阳 -4°~+6°、蓝调 = -6°~-4°（-4° 点经 addTime 注册）；最佳光线 = 日出→日落太阳方位与朝向最小夹角时刻（>45° 判无直射，排序沉底）；选定日期 App 级共享（详情光线面板 ↔ 列表排序）；地图方位虚线仅选中机位显示、随视野自适应；零接口变更。
 - **FOV 锥形可视化**（§7.11）：全画幅水平视场 2·atan(36/2f)（`FULL_FRAME_SENSOR_WIDTH_MM` 常量，多画幅只改这里）；仅选中机位显示、与太阳线同显；焦段区间两端为详情内可勾选项（默认最长焦端，双选嵌套叠加：广角虚线浅填充/长焦实线深填充）；**锥长 = 机位属性 `fovLengthM`（队列②：默认 500m、契约 10m–10km、详情数值输入+快捷档即时 PATCH），固定不随地图缩放**；纯函数 `shared/fov.ts` 复用 `destinationPoint`；不含遮挡/垂直视野，UI 常驻全画幅标注。
 - **拍摄状态三态**（§7.12）：`visitStatus`（unvisited/visited/shot）**手动标记、绝不从样张推导**；DB 列默认 unvisited 零迁移；筛选面板顶部计数 chips（统计+单选合一，仅筛选模式显示——拍板）+ 详情三键切换 + 卡片徽标；marker 不动。
-- **地图参考线工具**（§7.13）：工具栏开关 → 地图点击**两两配对连续成线（可任意多条）**，红色实线（`#ef4444`，醒目优先）；每条线两端点可自由拖动（拖动期间 Leaflet 原生接管图标、`dragend` 才提交，端点 DivIcon 模块级单例 + 图标 DOM 级 click 抑制防误放点）；无方位角展示（用户反馈移除）；会话级不落库零契约；点击优先级放置/移动 > 参考线 > 取消选中；交点建点按拍板不做。
+- **地图参考线工具**（§7.13）：工具栏开关 → 地图点击**两两配对连续成线（可任意多条）**，红色实线（`#ef4444`，醒目优先）；端点**纯 Leaflet 命令式管理（脱离 React，v3）**——拖动中 `drag` 直接刷线（零 React 参与），`dragend` 才提交，每渲染后幂等同步；端点图标创建时挂 DOM 级 click 抑制防误放点；无方位角展示（用户反馈移除）；会话级不落库零契约；点击优先级放置/移动 > 参考线 > 取消选中；交点建点按拍板不做。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。

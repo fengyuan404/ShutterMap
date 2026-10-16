@@ -451,9 +451,7 @@ function FovLayer({ cone }: { cone: FovCone }) {
   );
 }
 
-/** 参考线端点：天青圆点；外层 22px 热区保证好抓，内层 14px 实心点（CSS）。
- *  模块级单例：若每次渲染新建 DivIcon，react-leaflet 会 setIcon 重建图标 DOM，
- *  拖拽绑定与 click 抑制监听随之失效（第二次拖不动的根因，2026-10-15 走查实锤） */
+/** 参考线端点：红色圆点；外层 22px 热区保证好抓，内层 14px 实心点（CSS） */
 const refEndpointIcon: L.DivIcon = L.divIcon({
   className: 'refline-endpoint',
   html: '<span></span>',
@@ -462,9 +460,11 @@ const refEndpointIcon: L.DivIcon = L.divIcon({
 });
 
 /**
- * 参考线层（队列④ v2，用户反馈迭代）：任意多条红色实线，每条两端可拖端点 + 待配对点。
- * 拖动架构：拖动期间 Leaflet 原生接管被拖 marker——position prop 恒定不回写（React 不与 Leaflet
- * 争抢位置，端点可自由拖动）；虚线经 live 本地态实时跟随；dragend 才提交 App 草稿态。
+ * 参考线层（队列④ v3，用户反馈迭代）：任意多条红色实线 + 可拖端点 + 待配对点。
+ * **端点为纯 Leaflet 命令式管理（脱离 React）**——v1/v2 用 react-leaflet `<Marker>` 渲染端点，
+ * 每次 drag 触发重渲染都会让位置 prop 数组身份变化 → setLatLng(旧值) 把图标往回拽，「非常不跟手」的根因。
+ * v3：拖动全程零 React 参与（drag 里直接 polyline.setLatLngs 跟手），React 仅在 props 变化后做幂等同步
+ * （增删线/端点、dragend 提交后的 setLatLng 与拖动终态一致，无视觉跳变）。
  */
 function RefLineLayer({
   line,
@@ -475,90 +475,118 @@ function RefLineLayer({
   onEndpointMove?: (index: number, which: 'a' | 'b', lat: number, lng: number) => void;
   onPendingMove?: (lat: number, lng: number) => void;
 }) {
-  // 单点拖动时的实时位置覆盖（key = `${index}:${which}`）：只喂虚线，不回写被拖 marker
-  const [live, setLive] = useState<{ key: string; lat: number; lng: number } | null>(null);
-  // 结构变化（新线入列/清线）时丢弃残留覆盖
-  useEffect(() => setLive(null), [line.pairs.length, line.pending == null]);
+  const map = useMap();
+  const storeRef = useRef<{
+    polylines: L.Polyline[];
+    endpoints: Array<{ a: L.Marker; b: L.Marker }>;
+    pending: L.Marker | null;
+  }>({ polylines: [], endpoints: [], pending: null });
 
-  // 端点图标上阻断 DOM click 冒泡：拖拽松手（mousedown+mouseup=click）不再被地图当作放点，
-  // 否则每次拖完都会在落点多出一条 pending（Leaflet 对 marker 拖拽后的 map click 抑制不覆盖此路径）。
-  // 每次渲染后幂等补挂——_icon 在图层 add 后才创建，ref 回调时机拿不到（2026-10-15 踩坑）
+  // 每次渲染后幂等同步：React 状态 → 命令式图层（数量对齐 + 坐标更新）
   useEffect(() => {
-    document
-      .querySelectorAll('.leaflet-marker-icon.refline-endpoint')
-      .forEach((icon) => {
-        const el = icon as HTMLElement & { __smClickSuppressed?: boolean };
-        if (!el.__smClickSuppressed) {
+    const store = storeRef.current;
+
+    // —— 红色实线：数量对齐，坐标全量刷新 ——
+    while (store.polylines.length < line.pairs.length) {
+      store.polylines.push(
+        L.polyline([], { color: '#ef4444', weight: 2.5, opacity: 0.9, interactive: false }).addTo(map),
+      );
+    }
+    while (store.polylines.length > line.pairs.length) {
+      store.polylines.pop()?.remove();
+    }
+
+    // —— 端点 marker：数量对齐（新建即挂 DOM click 抑制，防拖拽松手误放点）——
+    while (store.endpoints.length < line.pairs.length) {
+      const idx = store.endpoints.length;
+      const create = (which: 'a' | 'b'): L.Marker => {
+        const m = L.marker([0, 0], {
+          icon: refEndpointIcon,
+          draggable: true,
+          zIndexOffset: 1500,
+          title: '端点：拖动微调',
+        }).addTo(map);
+        m.on('drag', (e) => {
+          // 拖动中只推所在线段（直接 setLatLngs，零 React 参与 → 完全跟手）
+          const ll = (e.target as L.Marker).getLatLng();
+          const latlngs = store.polylines[idx]?.getLatLngs() as L.LatLngExpression[];
+          if (latlngs) {
+            latlngs[which === 'a' ? 0 : 1] = [ll.lat, ll.lng];
+            store.polylines[idx]?.setLatLngs(latlngs);
+          }
+        });
+        m.on('dragend', (e) => {
+          const ll = (e.target as L.Marker).getLatLng();
+          onEndpointMove?.(idx, which, ll.lat, ll.lng);
+        });
+        const icon = (m as unknown as { _icon?: HTMLElement })._icon;
+        if (icon) {
+          const el = icon as HTMLElement & { __smClickSuppressed?: boolean };
           el.__smClickSuppressed = true;
           el.addEventListener('click', (e) => e.stopPropagation());
         }
+        return m;
+      };
+      store.endpoints.push({ a: create('a'), b: create('b') });
+    }
+    while (store.endpoints.length > line.pairs.length) {
+      const e = store.endpoints.pop();
+      e?.a.remove();
+      e?.b.remove();
+    }
+    line.pairs.forEach((p, i) => {
+      // 线坐标也必须从 props 刷新：新建的 polyline 是空的，漏刷 = 线永远不可见（2026-10-15 走查翻车）
+      store.polylines[i]?.setLatLngs([
+        [p.a.lat, p.a.lng],
+        [p.b.lat, p.b.lng],
+      ]);
+      store.endpoints[i]?.a.setLatLng([p.a.lat, p.a.lng]);
+      store.endpoints[i]?.b.setLatLng([p.b.lat, p.b.lng]);
+    });
+
+    // —— 待配对点：增删 + 坐标跟随 ——
+    if (line.pending && !store.pending) {
+      const m = L.marker([line.pending.lat, line.pending.lng], {
+        icon: refEndpointIcon,
+        draggable: true,
+        zIndexOffset: 1500,
+        title: '待配对点：拖动微调，或点击地图放下一点完成连线',
+      }).addTo(map);
+      m.on('dragend', (e) => {
+        const ll = (e.target as L.Marker).getLatLng();
+        onPendingMove?.(ll.lat, ll.lng);
       });
+      const icon = (m as unknown as { _icon?: HTMLElement })._icon;
+      if (icon) {
+        const el = icon as HTMLElement & { __smClickSuppressed?: boolean };
+        el.__smClickSuppressed = true;
+        el.addEventListener('click', (e) => e.stopPropagation());
+      }
+      store.pending = m;
+    } else if (!line.pending && store.pending) {
+      store.pending.remove();
+      store.pending = null;
+    } else if (line.pending && store.pending) {
+      store.pending.setLatLng([line.pending.lat, line.pending.lng]);
+    }
   });
 
-  const posOf = (
-    index: number,
-    which: 'a' | 'b',
-    fallback: { lat: number; lng: number },
-  ): [number, number] => {
-    const key = `${index}:${which}`;
-    return live && live.key === key
-      ? [live.lat, live.lng]
-      : [fallback.lat, fallback.lng];
-  };
-  return (
-    <>
-      {line.pairs.map((p, i) => (
-        <Polyline
-          key={`refline-${i}`}
-          positions={[posOf(i, 'a', p.a), posOf(i, 'b', p.b)]}
-          pathOptions={{ color: '#ef4444', weight: 2.5, opacity: 0.9 }}
-          interactive={false}
-        />
-      ))}
-      {line.pending && (
-        <Marker
-          key="refline-pending"
-          position={[line.pending.lat, line.pending.lng]}
-          icon={refEndpointIcon}
-          draggable
-          zIndexOffset={1500}
-          title="待配对点：拖动微调，或点击地图放下一点完成连线"
-          eventHandlers={{
-            dragend: (e: L.LeafletEvent) => {
-              const p = (e.target as L.Marker).getLatLng();
-              onPendingMove?.(p.lat, p.lng);
-            },
-          }}
-        />
-      )}
-      {line.pairs.flatMap((p, i) =>
-        (['a', 'b'] as const).map((which) => {
-          const pt = which === 'a' ? p.a : p.b;
-          return (
-            <Marker
-              key={`refline-${i}-${which}`}
-              position={[pt.lat, pt.lng]}
-              icon={refEndpointIcon}
-              draggable
-              zIndexOffset={1500}
-              title="端点：拖动微调"
-              eventHandlers={{
-                drag: (e: L.LeafletEvent) => {
-                  const ll = (e.target as L.Marker).getLatLng();
-                  setLive({ key: `${i}:${which}`, lat: ll.lat, lng: ll.lng });
-                },
-                dragend: (e: L.LeafletEvent) => {
-                  const ll = (e.target as L.Marker).getLatLng();
-                  onEndpointMove?.(i, which, ll.lat, ll.lng);
-                  setLive(null);
-                },
-              }}
-            />
-          );
-        }),
-      )}
-    </>
+  // 卸载清理
+  useEffect(
+    () => () => {
+      const store = storeRef.current;
+      store.polylines.forEach((p) => p.remove());
+      store.endpoints.forEach((e) => {
+        e.a.remove();
+        e.b.remove();
+      });
+      store.pending?.remove();
+      storeRef.current = { polylines: [], endpoints: [], pending: null };
+    },
+    [map],
   );
+
+  return null;
 }
 
 export default function MapView({
@@ -669,7 +697,7 @@ export default function MapView({
       {/* FOV 取景锥：跟随选中机位与勾选焦段 */}
       {fovCone && <FovLayer cone={fovCone} />}
 
-      {/* 参考线（队列④，会话级）：多条 A→B 虚线 + 端点微调 */}
+      {/* 参考线（队列④，会话级）：多条红色实线 + 命令式可拖端点 */}
       {refLine && (
         <RefLineLayer
           line={refLine}
