@@ -30,6 +30,21 @@ export const resolveFovLengthM = (fovLengthM: number | null | undefined): number
 export const horizontalFovDeg = (focal: number): number =>
   (2 * Math.atan(FULL_FRAME_SENSOR_WIDTH_MM / (2 * focal)) * 180) / Math.PI;
 
+// —— 锥长滑块换算（优化队列⑥，2026-10-16 用户拍板：线性刻度）——
+// 滑块位置 t∈[0,1] ↔ 锥长米数（量程 = 契约 [MIN, MAX]）；低段（10–500m）行程占比小，
+// 精调走数值输入/快捷档。日后若改对数刻度，只改这两个函数即可。
+
+/** 滑块位置 → 锥长（米）：线性 round(MIN + t·(MAX−MIN))，t 越界 clamp，非有限值回退默认 */
+export const sliderToFovLength = (t: number): number => {
+  if (!Number.isFinite(t)) return DEFAULT_FOV_LENGTH_M;
+  const clamped = Math.min(1, Math.max(0, t));
+  return Math.round(MIN_FOV_LENGTH_M + clamped * (MAX_FOV_LENGTH_M - MIN_FOV_LENGTH_M));
+};
+
+/** 锥长（米）→ 滑块位置 [0,1]：null/脏值先过 resolveFovLengthM（按默认 500m 折算） */
+export const fovLengthToSlider = (fovLengthM: number | null | undefined): number =>
+  (resolveFovLengthM(fovLengthM) - MIN_FOV_LENGTH_M) / (MAX_FOV_LENGTH_M - MIN_FOV_LENGTH_M);
+
 /** 机位可选的锥焦段：焦段区间归一化后的两端（去重升序，1-2 个）；未记录返回 [] */
 export const fovFocalOptions = (focalMin: number | null, focalMax: number | null): number[] => {
   const range = spotFocalRange(focalMin, focalMax);

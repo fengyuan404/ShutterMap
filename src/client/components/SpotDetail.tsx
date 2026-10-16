@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SECTOR_CENTERS, inSector } from '../../shared/filter';
-import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M, horizontalFovDeg } from '../../shared/fov';
+import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M, fovLengthToSlider, horizontalFovDeg, sliderToFovLength } from '../../shared/fov';
 import {
   bestLightTime,
   DIRECT_LIGHT_MAX_DIFF,
@@ -61,8 +61,12 @@ const FovFan = ({ dashed }: { dashed: boolean }) => (
 const FOV_LENGTH_PRESETS = [100, 200, 500, 1000, 2000];
 const fovLengthLabel = (m: number): string => (m >= 1000 ? `${m / 1000}km` : `${m}m`);
 
+/** 滑块拖动提交的节流间隔（优化队列⑥拍板：~150ms 节流即时 PATCH，松手/change 兜底最终值） */
+const SLIDER_THROTTLE_MS = 150;
+
 /** FOV 取景范围区块：勾选焦段 → 地图叠加全画幅水平视场扇形（§7.11）；
- *  锥长为机位属性（队列②）：数值输入（失焦/回车提交）+ 快捷档，固定不随地图缩放 */
+ *  锥长为机位属性（队列②）：数值输入（失焦/回车提交）+ 快捷档 + 拖动滑块（队列⑥，线性刻度），
+ *  三者双向联动、直改即时 PATCH，固定不随地图缩放 */
 function FovSection({
   options,
   checked,
@@ -78,8 +82,83 @@ function FovSection({
   onLengthChange: (m: number) => void;
 }) {
   const [lenInput, setLenInput] = useState(String(fovLengthM));
-  // 外部改动（含保存往返后的 refetch）同步回输入框
-  useEffect(() => setLenInput(String(fovLengthM)), [fovLengthM]);
+  const [sliderVal, setSliderVal] = useState(() => fovLengthToSlider(fovLengthM));
+  /** 拖动中标记：拖动期间以本地值为准，不被节流 PATCH 往返的 refetch 拽回旧值 */
+  const draggingRef = useRef(false);
+  // 外部改动（快捷档 / 数值提交 / 保存往返后的 refetch）同步回滑块与输入框
+  useEffect(() => {
+    if (draggingRef.current) return;
+    setLenInput(String(fovLengthM));
+    setSliderVal(fovLengthToSlider(fovLengthM));
+  }, [fovLengthM]);
+
+  // —— 滑块拖动：本地即时反馈 + 节流 PATCH（闭包只用 ref，注册一次即可长期有效） ——
+  const pendingRef = useRef<number | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const lastCommitRef = useRef(0);
+  const onLengthChangeRef = useRef(onLengthChange);
+  useEffect(() => {
+    onLengthChangeRef.current = onLengthChange;
+  });
+  const commitNow = (m: number) => {
+    lastCommitRef.current = Date.now();
+    onLengthChangeRef.current(m);
+  };
+  const scheduleCommit = (m: number) => {
+    pendingRef.current = m;
+    const wait = Math.max(0, SLIDER_THROTTLE_MS - (Date.now() - lastCommitRef.current));
+    if (wait === 0) {
+      pendingRef.current = null;
+      commitNow(m);
+      return;
+    }
+    if (timerRef.current == null) {
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        const p = pendingRef.current;
+        pendingRef.current = null;
+        if (p != null) commitNow(p);
+      }, wait);
+    }
+  };
+  const flushCommit = () => {
+    if (timerRef.current != null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const p = pendingRef.current;
+    pendingRef.current = null;
+    if (p != null) commitNow(p);
+  };
+  // 卸载时清掉未触发的定时器
+  useEffect(
+    () => () => {
+      if (timerRef.current != null) clearTimeout(timerRef.current);
+    },
+    [],
+  );
+  // 原生 change（鼠标松手 / 键盘提交）＝ 兜底提交最终值并退出拖动态
+  const sliderRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = sliderRef.current;
+    if (!el) return;
+    const onNativeChange = () => {
+      draggingRef.current = false;
+      flushCommit();
+    };
+    el.addEventListener('change', onNativeChange);
+    return () => el.removeEventListener('change', onNativeChange);
+    // flushCommit 仅依赖 ref（见上），首帧闭包长期有效
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const handleSliderInput = (t: number) => {
+    draggingRef.current = true;
+    setSliderVal(t);
+    const m = sliderToFovLength(t);
+    setLenInput(String(m));
+    scheduleCommit(m);
+  };
+
   const commitLength = () => {
     const v = Math.round(Number(lenInput));
     if (!Number.isFinite(v) || v < MIN_FOV_LENGTH_M || v > MAX_FOV_LENGTH_M) {
@@ -156,6 +235,19 @@ function FovSection({
           </button>
         ))}
       </div>
+      {/* 锥长滑块（队列⑥，拍板线性刻度）：拖动即时改锥长，与数值输入/快捷档三向联动 */}
+      <input
+        ref={sliderRef}
+        type="range"
+        min={0}
+        max={1}
+        step={0.001}
+        value={sliderVal}
+        onChange={(e) => handleSliderInput(Number(e.target.value))}
+        aria-label="FOV 锥长滑块"
+        title="拖动调整锥长（线性刻度：左端 10m、右端 10km；精细值请用数值输入或快捷档）"
+        className="mt-2 w-full cursor-pointer accent-[var(--color-gold)]"
+      />
     </div>
   );
 }

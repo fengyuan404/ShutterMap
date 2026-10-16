@@ -5,8 +5,10 @@ import {
   MIN_FOV_LENGTH_M,
   fovConePoints,
   fovFocalOptions,
+  fovLengthToSlider,
   horizontalFovDeg,
   resolveFovLengthM,
+  sliderToFovLength,
 } from './fov';
 
 describe('horizontalFovDeg（全画幅公式锚点，DEVELOPMENT.md §2.2）', () => {
@@ -107,5 +109,42 @@ describe('resolveFovLengthM（队列②：锥长归一）', () => {
     expect(resolveFovLengthM(5)).toBe(MIN_FOV_LENGTH_M);
     expect(resolveFovLengthM(20_000)).toBe(MAX_FOV_LENGTH_M);
     expect(resolveFovLengthM(-100)).toBe(MIN_FOV_LENGTH_M);
+  });
+});
+
+describe('锥长滑块换算（优化队列⑥，拍板：线性刻度）', () => {
+  it('两端与中点映射：t=0→10m、t=1→10000m、t=0.5→5005m', () => {
+    expect(sliderToFovLength(0)).toBe(MIN_FOV_LENGTH_M);
+    expect(sliderToFovLength(1)).toBe(MAX_FOV_LENGTH_M);
+    expect(sliderToFovLength(0.5)).toBe(Math.round(10 + 0.5 * 9990));
+  });
+
+  it('线性：等距 t 变化 → 等距米数变化', () => {
+    // 取不落在 .5 取整分界上的采样点（0.25/0.5/0.75 会因 Math.round 半入产生 ±1m 误差）
+    const d1 = sliderToFovLength(0.4) - sliderToFovLength(0.2);
+    const d2 = sliderToFovLength(0.6) - sliderToFovLength(0.4);
+    expect(d1).toBe(1998);
+    expect(d2).toBe(d1);
+  });
+
+  it('t 越界 clamp，非有限值回退默认 500m', () => {
+    expect(sliderToFovLength(-0.2)).toBe(MIN_FOV_LENGTH_M);
+    expect(sliderToFovLength(1.4)).toBe(MAX_FOV_LENGTH_M);
+    expect(sliderToFovLength(Number.NaN)).toBe(DEFAULT_FOV_LENGTH_M);
+  });
+
+  it('反向换算：10→0、10000→1、500≈0.0490；null/脏值按默认 500m 折算', () => {
+    expect(fovLengthToSlider(10)).toBe(0);
+    expect(fovLengthToSlider(10_000)).toBe(1);
+    expect(fovLengthToSlider(500)).toBeCloseTo(490 / 9990, 6);
+    expect(fovLengthToSlider(null)).toBeCloseTo(490 / 9990, 6);
+    expect(fovLengthToSlider(Number.NaN)).toBeCloseTo(490 / 9990, 6);
+    expect(fovLengthToSlider(20_000)).toBe(1); // 越界先经 resolve clamp
+  });
+
+  it('往返一致：米 → 滑块位置 → 米 精确还原', () => {
+    for (const m of [10, 200, 500, 1000, 2000, 5005, 10000]) {
+      expect(sliderToFovLength(fovLengthToSlider(m))).toBe(m);
+    }
   });
 });
