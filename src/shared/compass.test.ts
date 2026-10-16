@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_DIRECTIONS,
-  bearingDeg,
   compassAngleFromVector,
   normalizeBearing,
   normalizeDirectionsDeg,
@@ -79,38 +78,5 @@ describe('normalizeDirectionsDeg（队列① 多方位录入归一化）', () =>
     expect(out).toEqual(many.slice(0, MAX_DIRECTIONS));
     // 重复不计入上限
     expect(normalizeDirectionsDeg([...many, ...many])).toHaveLength(MAX_DIRECTIONS);
-  });
-});
-
-describe('bearingDeg（队列④ 参考线：两点间初始罗盘方位角）', () => {
-  // 赤道/经线上基础方位（大圆初始航向，容差 0.5°）
-  it('四个基本方位', () => {
-    expect(bearingDeg(0, 0, 1, 0)).toBe(0); // 向北
-    expect(bearingDeg(0, 0, 0, 1)).toBe(90); // 向东
-    expect(bearingDeg(1, 0, 0, 0)).toBe(180); // 向南
-    expect(bearingDeg(0, 1, 0, 0)).toBe(270); // 向西
-  });
-
-  it('往返互为反向', () => {
-    const go = bearingDeg(39.9, 116.4, 39.8, 116.5);
-    const back = bearingDeg(39.8, 116.5, 39.9, 116.4);
-    // 两方位各自独立取整（±0.5°），互反差用环形夹角断言、容差 1.5°
-    const reverse = (go + 180) % 360;
-    const raw = Math.abs(reverse - back);
-    const diff = raw > 180 ? 360 - raw : raw;
-    expect(diff).toBeLessThanOrEqual(1.5);
-  });
-
-  it('跨 180° 经线向东仍为东（经度差取最短弧）', () => {
-    expect(bearingDeg(0, 179.5, 0, -179.5)).toBe(90);
-  });
-
-  it('结果恒为 0–359 整数', () => {
-    for (let i = 0; i < 8; i++) {
-      const b = bearingDeg(30 + i, 100 + i * 3, 30 + i * 2, 101 + i);
-      expect(Number.isInteger(b)).toBe(true);
-      expect(b).toBeGreaterThanOrEqual(0);
-      expect(b).toBeLessThanOrEqual(359);
-    }
   });
 });

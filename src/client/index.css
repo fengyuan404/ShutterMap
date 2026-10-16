@@ -330,49 +330,34 @@ body {
   }
 }
 
-/* ---- 参考线工具（队列④，会话级不落库）：天青色测量语义，与机位金色/回收站红色明确区分 ---- */
+/* ---- 参考线工具（队列④，会话级不落库）：红色实线测量语义（用户定稿：醒目优先） ---- */
 .leaflet-container.refline,
 .leaflet-container.refline .leaflet-grab {
   cursor: crosshair !important;
 }
+/* 端点：外层 22px 热区（透明），内层 14px 实心点——保证好抓、好拖 */
 .refline-endpoint {
   background: none;
   border: none;
+  cursor: move;
 }
 .refline-endpoint span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 9999px;
   background: var(--color-ink);
-  border: 2px solid #7dd3fc;
-  color: #7dd3fc;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  box-shadow: 0 0 0 2px rgba(12, 10, 9, 0.55), 0 1px 5px rgba(0, 0, 0, 0.5);
+  border: 2px solid #ef4444;
+  box-shadow:
+    0 0 0 2px rgba(12, 10, 9, 0.55),
+    0 1px 5px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease;
 }
 .refline-endpoint:hover span {
-  transform: scale(1.15);
-}
-.refline-badge-wrap {
-  background: none;
-  border: none;
-}
-.refline-badge {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: translate(-50%, -50%);
-  padding: 2px 8px;
-  border-radius: 9999px;
-  background: rgba(12, 10, 9, 0.88);
-  border: 1px solid #7dd3fc;
-  color: #7dd3fc;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%) scale(1.3);
 }

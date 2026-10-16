@@ -4,7 +4,6 @@ import { MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvent
 import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
-import { bearingDeg } from '../../shared/compass';
 import { fovConePoints, horizontalFovDeg } from '../../shared/fov';
 import { destinationPoint } from '../../shared/sun';
 import type { MapBounds } from '../lib/search';
@@ -41,11 +40,12 @@ export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
 
 /**
  * 参考线工具状态（队列④，会话级不落库、零契约）：
- * a=第一点（观察位，即机位）、b=第二点（目标）；a/b 为 null 表示尚未放置；整个 prop 为 null=工具关闭。
+ * pending=已放、待与下一点配对的点；pairs=已完成的线段（A→B，两端均可拖微调）；整个 prop 为 null=工具关闭。
+ * 支持任意多条线：工具开启期间地图点击两两配对成线，连续绘制互不干扰。
  */
-export interface RefLine {
-  a: { lat: number; lng: number } | null;
-  b: { lat: number; lng: number } | null;
+export interface RefLineState {
+  pending: { lat: number; lng: number } | null;
+  pairs: Array<{ a: { lat: number; lng: number }; b: { lat: number; lng: number } }>;
 }
 
 /** 天地图瓦片模板（服务端 /api/config 下发，含 tk）；null = 未配置 Key，图层不可用 */
@@ -83,11 +83,13 @@ interface MapViewProps {
   sunLines?: SunLines | null;
   /** 选中机位的 FOV 取景锥；null = 不画 */
   fovCone?: FovCone | null;
-  /** 参考线工具（队列④，会话级）：非 null=工具开启（a/b 未放点时为 null） */
-  refLine?: RefLine | null;
-  /** 参考线端点拖动微调（drag 过程实时上报草稿坐标） */
-  onRefLineEndpointMove?: (which: 'a' | 'b', lat: number, lng: number) => void;
-  /** 参考线工具开启且未放满两点时的地图点击（放置端点） */
+  /** 参考线工具（队列④，会话级）：非 null=工具开启 */
+  refLine?: RefLineState | null;
+  /** 线段端点拖动落位（dragend 提交，index 为线段序号） */
+  onRefLineEndpointMove?: (index: number, which: 'a' | 'b', lat: number, lng: number) => void;
+  /** 待配对点拖动落位（dragend 提交） */
+  onRefLinePendingMove?: (lat: number, lng: number) => void;
+  /** 参考线工具开启期间的地图点击（落 pending 或完成一条线） */
   onRefLinePick?: (lat: number, lng: number) => void;
 }
 
@@ -144,7 +146,7 @@ const searchPinIcon: L.DivIcon = L.divIcon({
   iconAnchor: [9, 9],
 });
 
-/** 取点模式（新建放置 / 更改位置）点击取点；参考线工具待放点时取参考线端点；否则点击空白取消选中 */
+/** 取点模式（新建放置 / 更改位置）点击取点；参考线工具开启期间点击均归参考线（两两配对成线）；否则点击空白取消选中 */
 function MapClickLayer({
   picking,
   refLinePicking,
@@ -449,86 +451,111 @@ function FovLayer({ cone }: { cone: FovCone }) {
   );
 }
 
-/** 参考线端点：天青色小圆盘 A/B（可拖微调，观察位 A / 目标 B） */
-const refEndpointIcon = (label: 'A' | 'B'): L.DivIcon =>
-  L.divIcon({
-    className: 'refline-endpoint',
-    html: `<span>${label}</span>`,
-    iconSize: [16, 16],
-    iconAnchor: [8, 8],
-  });
-
-/** 参考线中点方位角徽标（非交互；内嵌箭头按方位角旋转指向 A→B 方向） */
-const refBearingIcon = (bearing: number): L.DivIcon =>
-  L.divIcon({
-    className: 'refline-badge-wrap',
-    html:
-      '<span class="refline-badge">' +
-      `<svg viewBox="0 0 24 24" style="width:10px;height:10px;margin-right:2px;display:inline-block;vertical-align:-1px;transform:rotate(${bearing}deg)">` +
-      '<path d="M12 3l6 9.5h-4V21h-4v-8.5H6z" fill="#7dd3fc"/></svg>' +
-      `${bearing}°</span>`,
-    iconSize: [0, 0],
-    iconAnchor: [0, 0],
-  });
+/** 参考线端点：天青圆点；外层 22px 热区保证好抓，内层 14px 实心点（CSS）。
+ *  模块级单例：若每次渲染新建 DivIcon，react-leaflet 会 setIcon 重建图标 DOM，
+ *  拖拽绑定与 click 抑制监听随之失效（第二次拖不动的根因，2026-10-15 走查实锤） */
+const refEndpointIcon: L.DivIcon = L.divIcon({
+  className: 'refline-endpoint',
+  html: '<span></span>',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+});
 
 /**
- * 参考线层（队列④，会话级）：A→B 虚线 + 两端可拖端点 + 中点罗盘方位角徽标。
- * 方位角 = A→B 大圆初始航向（shared/compass.ts 的 bearingDeg，与 destinationPoint 互逆）；
- * 端点 drag 实时上报 App 草稿态，徽标与虚线随之刷新；interactive=false 的徽标不挡点击。
+ * 参考线层（队列④ v2，用户反馈迭代）：任意多条红色实线，每条两端可拖端点 + 待配对点。
+ * 拖动架构：拖动期间 Leaflet 原生接管被拖 marker——position prop 恒定不回写（React 不与 Leaflet
+ * 争抢位置，端点可自由拖动）；虚线经 live 本地态实时跟随；dragend 才提交 App 草稿态。
  */
 function RefLineLayer({
   line,
   onEndpointMove,
+  onPendingMove,
 }: {
-  line: RefLine;
-  onEndpointMove?: (which: 'a' | 'b', lat: number, lng: number) => void;
+  line: RefLineState;
+  onEndpointMove?: (index: number, which: 'a' | 'b', lat: number, lng: number) => void;
+  onPendingMove?: (lat: number, lng: number) => void;
 }) {
-  if (line.a == null) return null;
-  const endpointDrag = (which: 'a' | 'b') => (e: L.LeafletEvent) => {
-    const p = (e.target as L.Marker).getLatLng();
-    onEndpointMove?.(which, p.lat, p.lng);
+  // 单点拖动时的实时位置覆盖（key = `${index}:${which}`）：只喂虚线，不回写被拖 marker
+  const [live, setLive] = useState<{ key: string; lat: number; lng: number } | null>(null);
+  // 结构变化（新线入列/清线）时丢弃残留覆盖
+  useEffect(() => setLive(null), [line.pairs.length, line.pending == null]);
+
+  // 端点图标上阻断 DOM click 冒泡：拖拽松手（mousedown+mouseup=click）不再被地图当作放点，
+  // 否则每次拖完都会在落点多出一条 pending（Leaflet 对 marker 拖拽后的 map click 抑制不覆盖此路径）。
+  // 每次渲染后幂等补挂——_icon 在图层 add 后才创建，ref 回调时机拿不到（2026-10-15 踩坑）
+  useEffect(() => {
+    document
+      .querySelectorAll('.leaflet-marker-icon.refline-endpoint')
+      .forEach((icon) => {
+        const el = icon as HTMLElement & { __smClickSuppressed?: boolean };
+        if (!el.__smClickSuppressed) {
+          el.__smClickSuppressed = true;
+          el.addEventListener('click', (e) => e.stopPropagation());
+        }
+      });
+  });
+
+  const posOf = (
+    index: number,
+    which: 'a' | 'b',
+    fallback: { lat: number; lng: number },
+  ): [number, number] => {
+    const key = `${index}:${which}`;
+    return live && live.key === key
+      ? [live.lat, live.lng]
+      : [fallback.lat, fallback.lng];
   };
   return (
     <>
-      {line.b != null && (
+      {line.pairs.map((p, i) => (
         <Polyline
-          positions={[
-            [line.a.lat, line.a.lng],
-            [line.b.lat, line.b.lng],
-          ]}
-          pathOptions={{ color: '#7dd3fc', weight: 2, opacity: 0.9, dashArray: '6 8' }}
+          key={`refline-${i}`}
+          positions={[posOf(i, 'a', p.a), posOf(i, 'b', p.b)]}
+          pathOptions={{ color: '#ef4444', weight: 2.5, opacity: 0.9 }}
           interactive={false}
         />
+      ))}
+      {line.pending && (
+        <Marker
+          key="refline-pending"
+          position={[line.pending.lat, line.pending.lng]}
+          icon={refEndpointIcon}
+          draggable
+          zIndexOffset={1500}
+          title="待配对点：拖动微调，或点击地图放下一点完成连线"
+          eventHandlers={{
+            dragend: (e: L.LeafletEvent) => {
+              const p = (e.target as L.Marker).getLatLng();
+              onPendingMove?.(p.lat, p.lng);
+            },
+          }}
+        />
       )}
-      <Marker
-        key="refline-a"
-        position={[line.a.lat, line.a.lng]}
-        icon={refEndpointIcon('A')}
-        draggable
-        zIndexOffset={1500}
-        title="观察位（机位处）：拖动微调"
-        eventHandlers={{ drag: endpointDrag('a'), dragend: endpointDrag('a') }}
-      />
-      {line.b != null && (
-        <>
-          <Marker
-            key="refline-b"
-            position={[line.b.lat, line.b.lng]}
-            icon={refEndpointIcon('B')}
-            draggable
-            zIndexOffset={1500}
-            title="目标：拖动微调"
-            eventHandlers={{ drag: endpointDrag('b'), dragend: endpointDrag('b') }}
-          />
-          <Marker
-            key="refline-mid"
-            position={[(line.a.lat + line.b.lat) / 2, (line.a.lng + line.b.lng) / 2]}
-            icon={refBearingIcon(bearingDeg(line.a.lat, line.a.lng, line.b.lat, line.b.lng))}
-            interactive={false}
-            keyboard={false}
-            zIndexOffset={1400}
-          />
-        </>
+      {line.pairs.flatMap((p, i) =>
+        (['a', 'b'] as const).map((which) => {
+          const pt = which === 'a' ? p.a : p.b;
+          return (
+            <Marker
+              key={`refline-${i}-${which}`}
+              position={[pt.lat, pt.lng]}
+              icon={refEndpointIcon}
+              draggable
+              zIndexOffset={1500}
+              title="端点：拖动微调"
+              eventHandlers={{
+                drag: (e: L.LeafletEvent) => {
+                  const ll = (e.target as L.Marker).getLatLng();
+                  setLive({ key: `${i}:${which}`, lat: ll.lat, lng: ll.lng });
+                },
+                dragend: (e: L.LeafletEvent) => {
+                  const ll = (e.target as L.Marker).getLatLng();
+                  onEndpointMove?.(i, which, ll.lat, ll.lng);
+                  setLive(null);
+                },
+              }}
+            />
+          );
+        }),
       )}
     </>
   );
@@ -558,10 +585,10 @@ export default function MapView({
   fovCone,
   refLine,
   onRefLineEndpointMove,
+  onRefLinePendingMove,
   onRefLinePick,
 }: MapViewProps) {
   const moving = movingId != null;
-  const refLinePicking = refLine != null && (refLine.a == null || refLine.b == null);
   return (
     <MapContainer
       center={DEFAULT_CENTER}
@@ -614,7 +641,7 @@ export default function MapView({
 
       <MapClickLayer
         picking={placing || moving}
-        refLinePicking={refLinePicking}
+        refLinePicking={refLine != null}
         onPick={onPick}
         onRefLinePick={onRefLinePick ?? (() => {})}
         onBackgroundClick={onBackgroundClick}
@@ -642,8 +669,14 @@ export default function MapView({
       {/* FOV 取景锥：跟随选中机位与勾选焦段 */}
       {fovCone && <FovLayer cone={fovCone} />}
 
-      {/* 参考线（队列④，会话级）：A→B 虚线 + 端点微调 + 中点方位角徽标 */}
-      {refLine && <RefLineLayer line={refLine} onEndpointMove={onRefLineEndpointMove} />}
+      {/* 参考线（队列④，会话级）：多条 A→B 虚线 + 端点微调 */}
+      {refLine && (
+        <RefLineLayer
+          line={refLine}
+          onEndpointMove={onRefLineEndpointMove}
+          onPendingMove={onRefLinePendingMove}
+        />
+      )}
 
       {/* 搜索落点图钉：置于机位层之上（zIndexOffset 压过聚合圆盘），不可交互不挡点击 */}
       {searchPin && (
