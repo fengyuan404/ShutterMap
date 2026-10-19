@@ -119,14 +119,14 @@ const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近�
  */
 function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIcon {
   const deleted = spot.deletedAt != null;
-  // 多方位（队列①；优化队列⑤ 拍板）：主箭头=录入顺序第一个（全尺寸实心），
-  // 其余朝向缩小+降透明度呈花瓣，避免多方位时全尺寸箭头叠压难辨
+  // 多方位（队列①；优化队列⑤ v2 反馈迭代）：主箭头=录入顺序第一个（全尺寸实心，像素级不变），
+  // 其余朝向改为外圈方位刻度（罗盘表盘风）：同色细短线、不降透明度——8 方位也能一眼数出、互不叠压
   const arrows = (fill: string) =>
     spot.directionsDeg
       .map((d, i) =>
         i === 0
           ? `<g transform="rotate(${d} 12 12)"><path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="${fill}"/></g>`
-          : `<g transform="rotate(${d} 12 12) translate(12 12) scale(0.65) translate(-12 -12)" opacity="0.5"><path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="${fill}"/></g>`,
+          : `<g transform="rotate(${d} 12 12)"><path d="M12 4.6V9.2" fill="none" stroke="${fill}" stroke-width="2" stroke-linecap="round"/></g>`,
       )
       .join('');
   const inner = deleted
