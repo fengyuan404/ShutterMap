@@ -119,20 +119,22 @@ const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近�
  */
 function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIcon {
   const deleted = spot.deletedAt != null;
-  // 多方位（队列①；优化队列⑤ v2 反馈迭代）：主箭头=录入顺序第一个（全尺寸实心，像素级不变），
-  // 其余朝向改为外圈方位刻度（罗盘表盘风）：同色细短线、不降透明度——8 方位也能一眼数出、互不叠压
+  // 多方位图标（优化队列⑤ v3 · 方案 A「表盘刻度」，2026-10-21 用户拍板）：
+  // 方向层用整盘 30px（1 单位 = 1px）——主箭头（录入顺序第一个）实心 11.4px，
+  // 其余朝向为贴盘沿的墨黑圆头刻度（r 8.8–12.4px、2.6px 宽、不降透明度）。
+  // 旧版方向层只有 15px（24 viewBox），刻度距圆心仅 1.75–4.63px，8 向必然连成一点。
   const arrows = (fill: string) =>
     spot.directionsDeg
       .map((d, i) =>
         i === 0
-          ? `<g transform="rotate(${d} 12 12)"><path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="${fill}"/></g>`
-          : `<g transform="rotate(${d} 12 12)"><path d="M12 4.6V9.2" fill="none" stroke="${fill}" stroke-width="2" stroke-linecap="round"/></g>`,
+          ? `<g transform="translate(15 15) rotate(${d})"><path d="M0 -7 L5 4.4 L0 1.6 L-5 4.4 Z" fill="${fill}" stroke="${fill}" stroke-width="0.9" stroke-linejoin="round"/></g>`
+          : `<g transform="translate(15 15) rotate(${d})"><path d="M0 -12.4 V-8.8" fill="none" stroke="${fill}" stroke-width="2.6" stroke-linecap="round"/></g>`,
       )
       .join('');
   const inner = deleted
     ? `<svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8" stroke="#fecaca" stroke-width="2.4" stroke-linecap="round"/></svg>`
     : spot.directionsDeg.length > 0
-      ? `<svg viewBox="0 0 24 24">${arrows('#0c0a09')}</svg>`
+      ? `<svg viewBox="0 0 30 30" class="spot-marker__dirs">${arrows('#0c0a09')}</svg>`
       : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
   return L.divIcon({
     className: `spot-marker${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,

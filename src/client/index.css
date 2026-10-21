@@ -158,6 +158,12 @@ body {
   width: 15px;
   height: 15px;
 }
+/* 多方位方向层（优化队列⑤ v3 · 方案 A）：1 单位 = 1px 的整盘尺寸，
+   盘沿刻度（r 8.8–12.4px）在 15px 画布上放不下；未记录朝向圆点与回收站 X 仍用 15px */
+.spot-marker__disc svg.spot-marker__dirs {
+  width: 30px;
+  height: 30px;
+}
 .spot-marker__ring {
   position: absolute;
   inset: -7px;
