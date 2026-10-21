@@ -29,7 +29,7 @@
 
 ## 3. 开发进度
 
-> 最后更新：2026-10-21（里程碑状态：MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅；机位多方位 ✅（四项队列①）；FOV 锥长自定义 ✅（四项队列②）；机位拍摄状态三态 ✅（四项队列③）；地图参考线工具 ✅ v3（四项队列④）；**多方位标点图标优化 ✅ v2**（优化队列⑤，反馈迭代）；FOV 锥长滑块 ✅（优化队列⑥）；参考线延伸线 ✅（优化队列⑦）；**多方位标点图标 v3 · 方案 A「表盘刻度」✅**（优化队列⑧）。测试 140/140 ✅——**优化迭代队列三项 + 图标 v3 全部交付**）
+> 最后更新：2026-10-21（里程碑状态：MVP ✅；V2-1 网页备份 ✅；V2-2 回收站 ✅；天地图底图 ✅；搜索接入天地图视野内搜索 ✅；地图缩放聚合 ✅；搜索结果行政区 + 落点高亮 ✅；太阳方位/黄金时刻 ✅；FOV 锥形可视化 ✅；罗盘西半圈负角修复 ✅；机位多方位 ✅（四项队列①）；FOV 锥长自定义 ✅（四项队列②）；机位拍摄状态三态 ✅（四项队列③）；地图参考线工具 ✅ v3（四项队列④）；**多方位标点图标优化 ✅ v2**（优化队列⑤，反馈迭代）；FOV 锥长滑块 ✅（优化队列⑥）；参考线延伸线 ✅（优化队列⑦）；**多方位标点图标 v3 · 方案 A「表盘刻度」✅**（优化队列⑧）。测试 140/140 ✅——**优化迭代队列三项 + 图标 v3 全部交付；拍摄状态筛选已改多选（2026-10-21）**）
 
 | 里程碑 | 内容（详见 DEVELOPMENT.md §9） | 状态 |
 | --- | --- | --- |
@@ -48,7 +48,7 @@
 | FOV 锥形可视化 | 选中机位沿朝向画全画幅水平视场扇形；焦段区间两端在详情内可勾选（默认最长焦端，双选嵌套叠加：广角虚线浅/长焦实线深），与太阳线同显，零接口变更 | ✅ 已完成 |
 | 机位多方位（队列①） | 朝向单值→数组（上限 8）：契约 `directionsDeg` + DB JSON 列迁移 + 筛选任一方位命中 + 最佳光线任一朝向对准 + marker 扇形箭头 + FOV 每向一锥 + 表单多方位 chips | ✅ 已完成 |
 | FOV 锥长自定义（队列②） | 锥长改机位属性 `fovLengthM`（默认 500m、契约 10m–10km、null=默认）：固定不随地图缩放（砍掉视野自适应），详情数值输入 + 快捷档直改即时 PATCH | ✅ 已完成 |
-| 机位拍摄状态三态（队列③） | `visitStatus` 三态手动标记（绝不从样张推导）：DB 列默认 unvisited 零迁移；筛选面板「统计+单选」chips（拍板：仅筛选模式显示）+ 详情一键切换 + 卡片徽标；marker 不动 | ✅ 已完成 |
+| 机位拍摄状态三态（队列③） | `visitStatus` 三态手动标记（绝不从样张推导）：DB 列默认 unvisited 零迁移；筛选面板「统计+多选」chips（拍板：仅筛选模式显示；2026-10-21 由单选改多选，选中状态 OR）+ 详情一键切换 + 卡片徽标；marker 不动 | ✅ 已完成 |
 | 地图参考线工具（队列④） | v2（用户反馈迭代）：**多条线连续绘制** + 红色实线（醒目优先）+ 端点自由拖动（非受控架构）；无方位角展示；会话级不落库零契约；顺带修复 react-leaflet MapContainer className 不可变导致的光标类失效。v3：端点脱离 React 改纯 Leaflet 命令式 | ✅ 已完成 |
 | 多方位标点图标优化（优化队列⑤） | marker 主箭头（录入顺序第一个，全尺寸实心）+ **其余朝向为外圈方位刻度**（同色细短线、不降透明度，v2 反馈迭代）；8 方位呈罗盘星芒、一眼可数且互不叠压；仅改 `spotIcon`，零契约零 DB | ✅ 已完成 |
 | FOV 锥长滑块（优化队列⑥） | 详情 FOV 区块新增拖动滑块：**线性刻度** 10m–10km（拍板：线性而非对数），与数值输入/快捷档三向联动、~150ms 节流即时 PATCH + 松手/change 兜底；换算纯函数 `sliderToFovLength`/`fovLengthToSlider` 进 shared；零契约零 DB | ✅ 已完成 |
@@ -183,10 +183,10 @@
   - **走查中发现既有缺陷（非本次引入，登记 §4 待打磨）**：自定义缩放按钮未 stopPropagation，点击冒泡为地图空白点击取消选中——以「放大后重新选中」绕行。
   - 文档：DEVELOPMENT.md（§2.2/§5/§6.2/§7.11）已同步。
 - **机位拍摄状态三态（四项队列③，2026-10-15 用户拍板：统计行做但只在筛选模式下显示）**（typecheck ✅ · 测试 125/125 ✅ · build ✅ · IAB+API 实机走查 ✅）：
-  - 契约先行：`VISIT_STATUSES = ['unvisited','visited','shot']`（shared/types.ts 单一来源）入 Spot/SpotCreateInput（`z.enum(VISIT_STATUSES).optional()`，缺省服务端落 unvisited）/SpotDTO/FilterQuery（单选，缺省不筛）；`GET /api/spots?visitStatus=` 服务端筛选（parseSpotsQuery 枚举校验 + 路由触发条件补齐）。
+  - 契约先行：`VISIT_STATUSES = ['unvisited','visited','shot']`（shared/types.ts 单一来源）入 Spot/SpotCreateInput（`z.enum(VISIT_STATUSES).optional()`，缺省服务端落 unvisited）/SpotDTO/FilterQuery（**2026-10-21 由单选改多选 `visitStatuses[]`，见下方迭代条**）；`GET /api/spots?visitStatuses=` 服务端筛选（parseSpotsQuery 枚举校验 + 路由触发条件补齐）。
   - DB：加列 `visit_status TEXT NOT NULL DEFAULT 'unvisited'`——ALTER 带默认值自动覆盖存量行，**零回填**（PRAGMA+ALTER 模式第四用）；`mappers.normalizeVisitStatus` 容错降级。
   - 客户端：FilterBar 顶部「拍摄状态（统计 · 点击筛选）」行——三枚 chip 带库内计数（统计与单选筛选合一，随 FilterBar 呈现故天然只在筛选模式下出现，桌面/手机抽屉一致）；SpotDetail「状态」行三键一键切换（即时 PATCH，回收站只读）；SpotCard 右簇徽标（shot 金「已出片」/ visited 灰「去过」/ unvisited 无徽标不加噪）；**marker 不动**（金/红/绿已满载防过载）。
-  - 测试：filter +1（单选精确匹配+AND 组合）、spots +2（POST 缺省/显式/400 反例、PATCH 改写 + `?visitStatus=` 服务端筛选）、cluster fixture 跟随。
+  - 测试：filter +1（单选精确匹配+AND 组合）、spots +2（POST 缺省/显式/400 反例、PATCH 改写 + `?visitStatus=` 服务端筛选）、cluster fixture 跟随。**（2026-10-21 多选迭代：filter/spots 断言已改为 `visitStatuses` 多选语义）**
   - 走查记录（3006 + 临时目录，增量迁移实测）：老库重启既有行自动 `unvisited` ✅；chips 计数 1/1/1 正确、点「已出片」→ 命中 1/共 3 + 金徽标、再点取消 ✅；详情「已出片→去过未出片」→ API 落库 visited（后复原）✅；marker 无新增视觉 ✅。**走查坑**：SW prompt 机制下新构建要点「立即刷新」才换新 bundle（首测旧 bundle 未显示新 UI 即此因）。
   - 文档：DEVELOPMENT.md（§2.2/§5/§6.1/§6.2/§7.12 新增）已同步。
 - **地图参考线工具（四项队列④，2026-10-15 用户拍板：交点建点首版不做）**（typecheck ✅ · 测试 129/129 ✅ · build ✅ · IAB 实机走查 ✅）：
@@ -237,6 +237,12 @@
   - 根因：`registerType: 'prompt'` 生成的 SW **没有 `clientsClaim`**（vite-plugin-pwa 只在 autoUpdate 时强制开启）。点击 → workbox 向 waiting 发 `SKIP_WAITING` → 新 SW 激活但**不接管旧页面** → 页面收不到 `controllerchange` → workbox-window 的 `controlling` 回调（唯一的自动 reload 路径）永不执行 → 看起来没反应；再次点击时 `registration.waiting` 已清空，`messageSkipWaiting` 直接空发，所以反复点、重启服务都一样。
   - 改法：① `vite.config.ts` 的 `workbox.clientsClaim = true`（`skipWaiting` 仍为 false，新 SW 仍等用户确认后才激活，激活即接管）；② UpdatePrompt 的「立即刷新」改为 `updateServiceWorker(true)` → 等 `controllerchange`（最多 1.5s）→ 无条件 `location.reload()`，不依赖库的 `controlling/isUpdate`，等待已消失时也能兜底；③ **最后兜底（防死循环）**：1.5s 后若 `registration.waiting` 仍在，先 `unregister()` 再刷新，下次导航直接走网络拿最新构建——否则旧 SW 会一直发旧 bundle，旧版的坏按钮永远修不好（用户实测「刷新 3001 仍有提示、点击仍无反应」即此：普通刷新与 Ctrl+Shift+R 都不绕过 SW）。
   - 验证：`dist/sw.js` 含 `clientsClaim()`；3013 实测点击会向 waiting worker 发送 `{type:'SKIP_WAITING'}`（hook 掉 `ServiceWorker.prototype.postMessage` 证实）。**环境限制**：本轮 IAB 标签页 `document.hidden=true`，内嵌浏览器冻结了 SW 消息处理（直接 `registration.waiting.postMessage` 也不产生 statechange），无法在本会话完成「激活 → 接管 → 自动刷新」端到端验证；需在可见的真实浏览器硬刷新一次后复验（用户侧 3001 复验）。
+- **拍摄状态筛选改多选（队列③ 迭代，2026-10-21 用户反馈「三选一不方便」）**（typecheck ✅ · 测试 140/140 ✅ · build ✅）：
+  - 契约先行：`FilterQuery.visitStatus?: VisitStatus` → `visitStatuses?: VisitStatus[]`（shared/types.ts）；`GET /api/spots?visitStatus=` → `?visitStatuses=a,b`（`parseSpotsQuery` 逗号拆分 + 枚举过滤，`spotsQueryToString` 跟随）；服务端路由触发条件改 `params.visitStatuses?.length`。
+  - 语义：选中状态之间 **OR**（命中任一即显示）；缺省/空数组不筛；三种全选等价于状态条件不筛；与其他条件 AND。
+  - 客户端：FilterBar 状态 chips 改多选 toggle（点选/取消，计数与「仅筛选模式显示」拍板不变）；App 的 `hasFilter` / `filterCount` 跟随数组长度。
+  - 测试：filter 改多选断言（单/多/全选/空数组/AND）、spots 契约冒烟补 `?visitStatuses=visited,shot`；140/140 全绿。
+  - 本次构建同时作为 PWA 更新链路的真实新版本（验证「有更新提示 → 点击立即刷新 → 重载生效」）。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
@@ -262,7 +268,7 @@
 
 - [x] **① 机位多方位**：一个机位可记录多个拍摄朝向。契约 `directionDeg: number|null` → `directionsDeg: number[]`（空数组=未记录，先改 shared/api.ts）；DB 加列存 JSON + 老数据迁移（老单值 → 数组首元素，沿用 deleted_at 的 PRAGMA+ALTER 模式）；`shared/filter.ts` 朝向筛选改「任一方位命中」、`shared/sun.ts` 的 `bestLightTime` 改收数组；客户端全链路跟随（SpotForm 罗盘拨一次加一个 + chips 增删、SpotCard/SpotDetail 展示、MapView marker、FovLayer 每向一锥且焦段勾选统一生效、App）；现有断言单值 directionDeg 的测试全部跟随。**拍板项**：最佳光线=任一朝向对准太阳即算（推荐）｜marker 画全部箭头呈扇形（推荐）｜方位上限 8（推荐）。——**2026-09-29 已交付**（拍板项全按推荐落地，见 §3 明细与 DEVELOPMENT.md §7.2）。
 - [x] **② FOV 锥长自定义**：锥长改为机位属性 `fovLengthM`（nullable，单位米，null=默认值），**固定不随地图缩放变化**——用户明确要求砍掉现有「随视野自适应」行为（届时改写 §7.11 锥半径规则）；详情 FovSection 加数值输入 + 快捷档。**拍板项**：默认 500m（推荐）｜每机位字段而非全局设置（推荐，不同机位有效视距天然不同）。——**2026-10-15 已交付**（拍板项全按推荐落地，见 §3 明细与 DEVELOPMENT.md §7.11）。
-- [x] **③ 机位拍摄状态三态**：`visitStatus: 'unvisited' | 'visited' | 'shot'`（未去/去过未出片/已出片），解决「机位多了做拍摄计划不知选谁」；DB 列默认 unvisited 零迁移；FilterBar 三态单选组 + 详情一键切换 + 卡片徽标；**状态一律手动标记，绝不从样张数量推导**（样张可能是参考图）；地图 marker 不动（已金/红/绿三重语义，防过载）。**拍板项**：顶部统计行「未去 X · 去过未出片 Y · 已出片 Z」要不要——**2026-10-15 用户拍板：做，但只在筛选模式下显示**（不做常显）。——**2026-10-15 已交付**（统计与单选筛选合并为筛选面板顶部的计数 chips，随面板呈现满足拍板；见 §3 明细与 DEVELOPMENT.md §7.12）。
+- [x] **③ 机位拍摄状态三态**：`visitStatus: 'unvisited' | 'visited' | 'shot'`（未去/去过未出片/已出片），解决「机位多了做拍摄计划不知选谁」；DB 列默认 unvisited 零迁移；FilterBar 三态单选组 + 详情一键切换 + 卡片徽标；**状态一律手动标记，绝不从样张数量推导**（样张可能是参考图）；地图 marker 不动（已金/红/绿三重语义，防过载）。**拍板项**：顶部统计行「未去 X · 去过未出片 Y · 已出片 Z」要不要——**2026-10-15 用户拍板：做，但只在筛选模式下显示**（不做常显）。——**2026-10-15 已交付**（统计与单选筛选合并为筛选面板顶部的计数 chips，随面板呈现满足拍板；见 §3 明细与 DEVELOPMENT.md §7.12）。**2026-10-21 迭代：筛选状态改多选（`visitStatuses[]`，选中 OR），见 §3 明细。**
 - [x] **④ 地图参考线工具**：三点一线定位辅助——工具栏开关 → 地图点两点成虚线、两端点可拖微调、线中点显示罗盘方位角（可反查朝向录入对错）；**会话级不落库、零契约**；扩展项「第二条线 + 两线交点高亮 + 交点一键建机位」（两直线求交纯函数进 shared/）。**拍板项**：交点建点首版做不做——**2026-10-15 用户拍板：首版不做**（首版范围 = 单线 + 方位角 + 端点微调；两线/交点扩展整体留待后续反馈）。——**2026-10-15 已交付，同日按用户反馈 v2 迭代**：移除方位角展示、改为多条线连续绘制、端点自由拖动、红色实线（见 §3 明细与 DEVELOPMENT.md §7.13）。
 
 ### 优化迭代队列（2026-10-16 用户提出，按序执行）
@@ -341,7 +347,7 @@ D:\ShutterMap\
 - **地图缩放聚合**（§7.9）：缩放 <14 时邻近机位按等度数网格（≈28px 屏幕，同格 ≥3 个才合并、两两相邻永不合并）合并为金色数字圆盘，点击飞近散开；≥14 逐点渲染（与 FitSpotsOnce/选中 flyTo 对齐）。纯函数在 `shared/cluster.ts`，渲染在 MapView 的 SpotLayer；选中/移动中/刚恢复的机位强制独立；工具栏开关默认开。零新依赖。
 - **太阳方位/黄金时刻**（§7.10）：suncalc v2（方位角即罗盘制，与朝向同制零换算）；黄金口径 = 太阳 -4°~+6°、蓝调 = -6°~-4°（-4° 点经 addTime 注册）；最佳光线 = 日出→日落太阳方位与朝向最小夹角时刻（>45° 判无直射，排序沉底）；选定日期 App 级共享（详情光线面板 ↔ 列表排序）；地图方位虚线仅选中机位显示、随视野自适应；零接口变更。
 - **FOV 锥形可视化**（§7.11）：全画幅水平视场 2·atan(36/2f)（`FULL_FRAME_SENSOR_WIDTH_MM` 常量，多画幅只改这里）；仅选中机位显示、与太阳线同显；焦段区间两端为详情内可勾选项（默认最长焦端，双选嵌套叠加：广角虚线浅填充/长焦实线深填充）；**锥长 = 机位属性 `fovLengthM`（队列②：默认 500m、契约 10m–10km，详情数值输入 + 快捷档即时 PATCH），固定不随地图缩放**；**拖动滑块改锥长（队列⑥：拍板线性刻度 10m–10km，`sliderToFovLength`/`fovLengthToSlider` 纯函数，~150ms 节流 PATCH + 松手/change 兜底，拖动期间本地值不被 refetch 拽回）**；纯函数 `shared/fov.ts` 复用 `destinationPoint`；不含遮挡/垂直视野，UI 常驻全画幅标注。
-- **拍摄状态三态**（§7.12）：`visitStatus`（unvisited/visited/shot）**手动标记、绝不从样张推导**；DB 列默认 unvisited 零迁移；筛选面板顶部计数 chips（统计+单选合一，仅筛选模式显示——拍板）+ 详情三键切换 + 卡片徽标；marker 不动。
+- **拍摄状态三态**（§7.12）：`visitStatus`（unvisited/visited/shot）**手动标记、绝不从样张推导**；DB 列默认 unvisited 零迁移；筛选面板顶部计数 chips（统计+**多选**合一，选中状态 OR；仅筛选模式显示——拍板）+ 详情三键切换 + 卡片徽标；marker 不动。
 - **地图参考线工具**（§7.13）：工具栏开关 → 地图点击**两两配对连续成线（可任意多条）**，红色实线（`#ef4444`，醒目优先）；端点**纯 Leaflet 命令式管理（脱离 React，v3）**——拖动中 `drag` 直接刷线（零 React 参与），`dragend` 才提交，每渲染后幂等同步；端点图标创建时挂 DOM 级 click 抑制防误放点；无方位角展示（用户反馈移除）；会话级不落库零契约；点击优先级放置/移动 > 参考线 > 取消选中；交点建点按拍板不做。**延伸线（优化队列⑦）**：双击端点沿「背离另一端」射线延伸（默认长度=主线长；两端各至多一条；双击/拖回端点收回），尾点拖动被约束在射线上（`shared/geo.ts` 的 `projectPointOnRay` 投影 + clamp ≥0，只能改长度不能改方向）；红色虚线（`7 7`）不降透明度（用户拍板）；主线端点拖动时延伸线保持长度实时重投影；`bubblingMouseEvents:false` 抑制双击缩放。
 - **筛选在前端执行**（§4）：全量拉取 + 内存过滤，`shared/filter.ts` 两端复用为 V2 留后路。
 - **HEIC**：MVP 上传前端提示格式限制，不做服务端转码。

@@ -109,14 +109,14 @@ export default function App() {
     !!filter.directionSectors?.length ||
     filter.focal != null ||
     !!filter.focalBand ||
-    !!filter.visitStatus ||
+    !!filter.visitStatuses?.length ||
     !!filter.tags?.length;
   const filterCount =
     (filter.q ? 1 : 0) +
     (filter.directionSectors?.length ? 1 : 0) +
     (filter.focal != null ? 1 : 0) +
     (filter.focalBand ? 1 : 0) +
-    (filter.visitStatus ? 1 : 0) +
+    (filter.visitStatuses?.length ? 1 : 0) +
     (filter.tags?.length ? 1 : 0);
   // §2.1：筛选在前端执行（个人量级），shared/filter 两端复用
   const filtered = useMemo(

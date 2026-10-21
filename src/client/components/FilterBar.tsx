@@ -58,21 +58,29 @@ export default function FilterBar({ value, allTags, visitCounts, onChange }: Fil
     onChange({ ...value, tags: [...set] });
   };
 
+  /** 拍摄状态（2026-10 改多选）：点一次选中、再点取消，选中多个取 OR */
+  const toggleVisitStatus = (st: VisitStatus) => {
+    const set = new Set(value.visitStatuses ?? []);
+    if (set.has(st)) set.delete(st);
+    else set.add(st);
+    onChange({ ...value, visitStatuses: [...set] });
+  };
+
   return (
     <div className="viewfinder rounded-lg border border-line bg-panel/90 p-3 shadow-lg shadow-black/30 backdrop-blur">
       <span className="vf-b" />
 
       <div>
-        <span className="mb-1 block text-[11px] text-fog">拍摄状态（统计 · 点击筛选）</span>
+        <span className="mb-1 block text-[11px] text-fog">拍摄状态（统计 · 点击筛选，可多选）</span>
         <div className="flex flex-wrap gap-1.5">
           {VISIT_STATUSES.map((st) => {
-            const active = value.visitStatus === st;
+            const active = (value.visitStatuses ?? []).includes(st);
             return (
               <button
                 key={st}
                 type="button"
-                onClick={() => onChange({ ...value, visitStatus: active ? undefined : st })}
-                title={`手动标记（不从样张推导）：当前共 ${visitCounts[st]} 个`}
+                onClick={() => toggleVisitStatus(st)}
+                title={`手动标记（不从样张推导）：当前共 ${visitCounts[st]} 个；可多选，命中任一即显示`}
                 className={chip(active)}
               >
                 {VISIT_STATUS_ZH[st]} · {visitCounts[st]}

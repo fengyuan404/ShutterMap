@@ -70,7 +70,7 @@
 | **视场角（FOV）锥形可视化（2026-09 已交付，见 §7.11）** | 从机位沿朝向画出视野扇形，张角由焦段推算（全画幅水平视场 ≈ 2·atan(36/2f)，24mm≈74°、70mm≈29°、200mm≈10°），直观看出"这个机位能框到什么"；焦段区间两端在详情内可勾选叠加 | Leaflet SVG 覆盖物（react-leaflet Polygon，零新依赖） |
 | **机位多方位（2026-09 已交付，见 §7.2）** | 一个机位记录多个拍摄朝向：契约 `directionDeg` → `directionsDeg: number[]`（空数组=未记录）+ DB 迁移；朝向筛选改「任一方位命中」、最佳光线按任一朝向计算；marker 扇形多箭头、FOV 锥每向一锥 | — |
 | **FOV 锥长自定义（2026-09 已交付，见 §7.11）** | 锥长改机位属性 `fovLengthM`（米，null=默认 500m），**固定不随地图缩放变化**，取代原「随视野自适应」规则；详情内数值输入 + 快捷档（100m/200m/500m/1km/2km）+ 拖动滑块（2026-10，队列⑥） | — |
-| **机位拍摄状态三态（2026-10 已交付，见 §7.12）** | `visitStatus`：未去/去过未出片/已出片，**手动标记、不从样张推导**；筛选面板状态统计+单选组（仅筛选模式下显示，2026-10-15 拍板）+ 详情一键切换 + 卡片徽标，供拍摄计划筛「没去过的」 | — |
+| **机位拍摄状态三态（2026-10 已交付，见 §7.12）** | `visitStatus`：未去/去过未出片/已出片，**手动标记、不从样张推导**；筛选面板状态统计+多选 chips（仅筛选模式下显示，2026-10-15 拍板；2026-10-21 由单选改多选，选中状态 OR）+ 详情一键切换 + 卡片徽标，供拍摄计划筛「没去过的」 | — |
 | **地图参考线工具（2026-10 已交付，见 §7.13）** | 工具栏开关后地图点击**两两配对连续成线（可多条）**，红色实线醒目（用户定稿），两端点自由拖动微调；会话级不落库、零契约；无方位角展示（用户反馈移除）；两线交点建点按拍板不做 | — |
 | **多方位标点图标优化（2026-10 已交付，优化队列⑤；v2 反馈迭代）** | 多方位机位 marker：主朝向（录入第一个，拍板）全尺寸实心箭头，其余朝向为**外圈方位刻度**（同色细圆头短线、不降透明度，罗盘表盘风；v2——早前「次箭头缩小淡化」在 30px 圆盘上不可辨），8 方位呈罗盘星芒、一眼可数且互不叠压；单朝向/无朝向/删除态/聚合盘不变；仅改 `MapView.spotIcon`，零契约零 DB | — |
 | **多方位标点图标 v3 · 方案 A「表盘刻度」（2026-10-21 已交付）** | 可视化对比后用户选定 A：**方向层改用整盘 30px（viewBox 30）**——主箭头保持旧版 8.1px 原尺寸（同日反馈：放大后的整体感觉不喜欢，取消放大），次朝向刻度移到盘沿（r 8.8–12.4px、2.6px 圆头、墨黑不降透明度），8 向在 r≈10.6 处弧距约 8.1px 可数；`iconSize/anchor`、选中环、恢复徽标、聚合盘、回收站 X、无朝向圆点全部不动；仅改 `spotIcon` + 一条 CSS，零契约零 DB（详见 §7.2） | — |
@@ -204,7 +204,7 @@ interface FilterQuery {
   focal?: number;          // 目标焦段 mm
   focalTolerance?: number; // 默认 0.2
   focalBand?: 'wide'|'standard'|'tele'|'supertele'; // 快捷档
-  visitStatus?: 'unvisited'|'visited'|'shot'; // 拍摄状态单选（队列③）；缺省不筛
+  visitStatuses?: ('unvisited'|'visited'|'shot')[]; // 拍摄状态多选（队列③；缺省/空数组不筛，选中状态 OR）
   tags?: string[];         // AND 语义
   q?: string;              // 名称/备注关键词
 }
@@ -220,7 +220,7 @@ interface FilterQuery {
 
 | Method | Path | 请求 | 响应 |
 | --- | --- | --- | --- |
-| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,visitStatus,deleted`（均可省略；`deleted=1` 返回回收站集合） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
+| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,visitStatuses,deleted`（均可省略；`deleted=1` 返回回收站集合） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
 | POST | `/api/spots` | body: `SpotCreateInput` | `SpotDTO`（201） |
 | PATCH | `/api/spots/:id` | body: `SpotUpdateInput`（部分字段） | `SpotDTO` |
 | DELETE | `/api/spots/:id` | — | 204（**软删除**：打 deleted_at 进回收站，照片记录与文件保留） |
@@ -459,9 +459,9 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 ### 7.12 机位拍摄状态三态（2026-10 交付）
 
 - **作用与原则**：`visitStatus: 'unvisited' | 'visited' | 'shot'`（未去/去过未出片/已出片），解决「机位多了做拍摄计划不知选谁」。**状态一律手动标记，绝不从样张数量推导**（样张可能是参考图，出片与否只有用户自己知道）。
-- **契约与存储**：`SpotCreateInput.visitStatus: z.enum(VISIT_STATUSES).optional()`（`shared/types.ts` 的 `VISIT_STATUSES` 单一来源），缺省服务端落 `unvisited`；DB 加列 `visit_status TEXT NOT NULL DEFAULT 'unvisited'`——ALTER 带默认值自动覆盖存量行，**零回填零数据迁移**；`mappers.normalizeVisitStatus` 容错（脏值降级 unvisited）；`GET /api/spots?visitStatus=` 服务端筛选与前端内存筛选同一语义（`shared/filter.ts` 精确匹配，缺省不筛）。
-- **UI（用户拍板：统计行只在筛选模式下显示，不做常显）**：FilterBar 顶部「拍摄状态（统计 · 点击筛选）」行——三枚 chip 带库内计数（`未去 X · 去过未出片 Y · 已出片 Z`），**统计与单选筛选合一**（点击即筛选该状态，再点取消；计数按当前列表数据源统计、随 FilterBar 呈现故天然只在筛选模式下出现，桌面左列与手机抽屉一致）；SpotDetail 字段区「状态」行三键一键切换（即时 PATCH，当前态金色高亮，回收站已删除机位只读展示）；SpotCard 右簇徽标——`shot` 金色「已出片」、`visited` 灰色「去过」、`unvisited` 无徽标（默认态不加噪）；**地图 marker 不动**（金/红/绿三重语义已满载，防过载）。
-- **零新增依赖**；契约冒烟 +3（POST 缺省/显式/400、PATCH 改写、`?visitStatus=` 服务端筛选）。
+- **契约与存储**：`SpotCreateInput.visitStatus: z.enum(VISIT_STATUSES).optional()`（`shared/types.ts` 的 `VISIT_STATUSES` 单一来源），缺省服务端落 `unvisited`；DB 加列 `visit_status TEXT NOT NULL DEFAULT 'unvisited'`——ALTER 带默认值自动覆盖存量行，**零回填零数据迁移**；`mappers.normalizeVisitStatus` 容错（脏值降级 unvisited）。**筛选契约 2026-10-21 由单选改多选**：`FilterQuery.visitStatus` → `visitStatuses?: VisitStatus[]`，`GET /api/spots?visitStatus=` → `?visitStatuses=a,b`（逗号拆分 + 枚举过滤）；服务端筛选与前端内存筛选同一语义（`shared/filter.ts`：**选中状态之间 OR、命中任一即显示**；缺省/空数组不筛；与其他条件 AND）。
+- **UI（用户拍板：统计行只在筛选模式下显示，不做常显）**：FilterBar 顶部「拍摄状态（统计 · 点击筛选，可多选）」行——三枚 chip 带库内计数（`未去 X · 去过未出片 Y · 已出片 Z`），**统计与多选筛选合一**（点一次选中、再点取消；同时选中多个取 OR；三种全选等价于状态不筛；计数按当前列表数据源统计、随 FilterBar 呈现故天然只在筛选模式下出现，桌面左列与手机抽屉一致）；SpotDetail 字段区「状态」行三键一键切换（即时 PATCH，当前态金色高亮，回收站已删除机位只读展示）；SpotCard 右簇徽标——`shot` 金色「已出片」、`visited` 灰色「去过」、`unvisited` 无徽标（默认态不加噪）；**地图 marker 不动**（金/红/绿三重语义已满载，防过载）。
+- **零新增依赖**；契约冒烟 +3（POST 缺省/显式/400、PATCH 改写、`?visitStatuses=` 服务端筛选含多选 `visited,shot`）。
 - 走查记录（IAB + API 双轨，2026-10-15）：老库重启增量迁移 → 既有行自动 `unvisited` ✅；筛选面板 chips「未去 · 1 / 去过未出片 · 1 / 已出片 · 1」计数正确、点「已出片」→ 命中 1/共 3 + 卡片金徽标、再点取消 ✅；详情切「已出片 → 去过未出片」→ API 落库 `visited`（后复原）✅；marker 无任何新增视觉 ✅。走查注意：SW `registerType:'prompt'` 下新构建需点一次「立即刷新」提示条才生效（本机 3006 源预缓存了旧 bundle，首测未生效即此因）。
 
 ### 7.13 地图参考线工具（2026-10 交付，队列④首版；同日按用户反馈 v2/v3 迭代）

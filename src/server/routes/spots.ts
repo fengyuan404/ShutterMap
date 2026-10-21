@@ -69,7 +69,7 @@ export function spotRoutes(deps: AppDeps) {
       params.directionSectors?.length ||
       params.focal != null ||
       params.focalBand ||
-      params.visitStatus ||
+      params.visitStatuses?.length ||
       params.tags?.length
     ) {
       rows = rows.filter((r) =>

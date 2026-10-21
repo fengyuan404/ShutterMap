@@ -62,8 +62,8 @@ export interface FilterQuery {
   /** 默认 0.2 */
   focalTolerance?: number;
   focalBand?: 'wide' | 'standard' | 'tele' | 'supertele';
-  /** 拍摄状态单选（队列③）；缺省不筛 */
-  visitStatus?: VisitStatus;
+  /** 拍摄状态多选（队列③；2026-10 由单选改多选）：命中任一即算，缺省/空数组不筛 */
+  visitStatuses?: VisitStatus[];
   /** AND 语义 */
   tags?: string[];
   /** 名称/备注关键词 */

@@ -212,7 +212,7 @@ describe('PATCH /api/spots/:id', () => {
     expect(((await reset.json()) as SpotDTO).fovLengthM).toBeNull();
   });
 
-  it('visitStatus：改写 + ?visitStatus= 服务端筛选', async () => {
+  it('visitStatus：改写 + ?visitStatuses= 服务端筛选（多选 OR）', async () => {
     const kept = await createSpot({ name: 'status shot', visitStatus: 'shot' });
     const spot = await createSpot({ name: 'status patch' });
     const res = await app.request(`/api/spots/${spot.id}`, {
@@ -222,10 +222,16 @@ describe('PATCH /api/spots/:id', () => {
     });
     expect(((await res.json()) as SpotDTO).visitStatus).toBe('visited');
 
-    const shots = (await (await app.request('/api/spots?visitStatus=shot')).json()) as SpotDTO[];
+    const shots = (await (await app.request('/api/spots?visitStatuses=shot')).json()) as SpotDTO[];
     expect(shots.every((s) => s.visitStatus === 'shot')).toBe(true);
     expect(shots.some((s) => s.id === kept.id)).toBe(true);
     expect(shots.some((s) => s.id === spot.id)).toBe(false);
+
+    // 多选：visited,shot 两种状态都命中
+    const both = (await (await app.request('/api/spots?visitStatuses=visited,shot')).json()) as SpotDTO[];
+    expect(both.some((s) => s.id === kept.id)).toBe(true);
+    expect(both.some((s) => s.id === spot.id)).toBe(true);
+    expect(both.every((s) => s.visitStatus === 'visited' || s.visitStatus === 'shot')).toBe(true);
   });
 
   it('反例：朝向越界 → 400', async () => {

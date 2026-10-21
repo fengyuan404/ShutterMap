@@ -109,20 +109,32 @@ describe('标签 / 关键词 / 组合', () => {
     expect(spotMatchesQuery(spot({ directionsDeg: [90, 350] }), { directionSectors: ['N'] })).toBe(true);
   });
 
-  it('拍摄状态（队列③）：单选精确匹配，缺省不筛', () => {
-    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatus: 'shot' })).toBe(true);
-    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatus: 'visited' })).toBe(false);
-    expect(spotMatchesQuery(spot(), { visitStatus: 'unvisited' })).toBe(true);
+  it('拍摄状态（队列③，2026-10 改多选）：命中任一，缺省/空数组不筛', () => {
+    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatuses: ['shot'] })).toBe(true);
+    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatuses: ['visited'] })).toBe(false);
+    expect(spotMatchesQuery(spot(), { visitStatuses: ['unvisited'] })).toBe(true);
+    // 多选 OR：同时选中两种状态
+    expect(spotMatchesQuery(spot({ visitStatus: 'visited' }), { visitStatuses: ['visited', 'shot'] })).toBe(true);
+    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatuses: ['visited', 'shot'] })).toBe(true);
+    expect(spotMatchesQuery(spot({ visitStatus: 'unvisited' }), { visitStatuses: ['visited', 'shot'] })).toBe(false);
+    // 三种全选 = 状态条件不筛
+    expect(
+      spotMatchesQuery(spot({ visitStatus: 'unvisited' }), {
+        visitStatuses: ['unvisited', 'visited', 'shot'],
+      }),
+    ).toBe(true);
+    // 空数组不筛
+    expect(spotMatchesQuery(spot({ visitStatus: 'shot' }), { visitStatuses: [] })).toBe(true);
     // 与其他条件 AND
     expect(
       spotMatchesQuery(spot({ visitStatus: 'shot', focalMin: 100, focalMax: 100 }), {
-        visitStatus: 'shot',
+        visitStatuses: ['visited', 'shot'],
         focalBand: 'tele',
       }),
     ).toBe(true);
     expect(
       spotMatchesQuery(spot({ visitStatus: 'visited', focalMin: 100, focalMax: 100 }), {
-        visitStatus: 'shot',
+        visitStatuses: ['shot'],
         focalBand: 'tele',
       }),
     ).toBe(false);

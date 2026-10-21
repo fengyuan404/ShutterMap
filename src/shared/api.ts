@@ -201,7 +201,7 @@ export interface BackupResult {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/spots 查询参数（§6.1：bbox,dirSectors,focal,tol,tags,q）
+// GET /api/spots 查询参数（§6.1：bbox,dirSectors,focal,tol,tags,q,visitStatuses）
 // 编码/解析两端共用，保证语义一致；服务端保留筛选能力（§4）
 // ---------------------------------------------------------------------------
 
@@ -214,6 +214,9 @@ export interface SpotListParams extends FilterQuery {
 
 const isSector = (v: string): v is DirectionSector =>
   (DIRECTION_SECTORS as readonly string[]).includes(v);
+
+const isVisitStatus = (v: string): v is VisitStatus =>
+  (VISIT_STATUSES as readonly string[]).includes(v);
 
 export function parseSpotsQuery(q: Record<string, string | undefined>): SpotListParams {
   const p: SpotListParams = {};
@@ -228,9 +231,8 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   const tags = q.tags?.split(',').filter(Boolean);
   if (tags?.length) p.tags = tags;
   if (q.q) p.q = q.q;
-  if (q.visitStatus && (VISIT_STATUSES as readonly string[]).includes(q.visitStatus)) {
-    p.visitStatus = q.visitStatus as VisitStatus;
-  }
+  const statuses = q.visitStatuses?.split(',').filter(isVisitStatus);
+  if (statuses?.length) p.visitStatuses = statuses;
   if (q.deleted === '1' || q.deleted === 'true') p.deleted = true;
   return p;
 }
@@ -243,7 +245,7 @@ export function spotsQueryToString(p: SpotListParams): string {
   if (p.focalTolerance != null) qs.set('tol', String(p.focalTolerance));
   if (p.tags?.length) qs.set('tags', p.tags.join(','));
   if (p.q) qs.set('q', p.q);
-  if (p.visitStatus) qs.set('visitStatus', p.visitStatus);
+  if (p.visitStatuses?.length) qs.set('visitStatuses', p.visitStatuses.join(','));
   if (p.deleted) qs.set('deleted', '1');
   return qs.toString();
 }

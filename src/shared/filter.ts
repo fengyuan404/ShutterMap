@@ -88,9 +88,9 @@ export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): bool
     const [lo, hi] = FOCAL_BANDS[query.focalBand];
     if (!rangesOverlap(spotFocalRange(spot.focalMin, spot.focalMax), lo, hi)) return false;
   }
-  if (query.visitStatus) {
-    // 拍摄状态（队列③）：单选精确匹配（手动标记，不从样张推导）
-    if (spot.visitStatus !== query.visitStatus) return false;
+  if (query.visitStatuses?.length) {
+    // 拍摄状态（队列③，2026-10 由单选改多选）：命中任一选中状态即可（OR）；空数组不筛
+    if (!query.visitStatuses.includes(spot.visitStatus)) return false;
   }
   if (query.tags?.length) {
     const own = new Set(spot.tags);
