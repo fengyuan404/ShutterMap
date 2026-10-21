@@ -29,10 +29,18 @@ export default function UpdatePrompt() {
    * 不能只靠 updateServiceWorker——它内部只在 workbox 的 controlling 事件里 reload，
    * 而新 SW 激活后若不接管旧页面（缺 clientsClaim）该事件永不触发，表现为「点了没反应」；
    * 另外等待已消失（更新其实已激活）时消息是空发，也必须兜底刷新。
+   * 最后一道兜底：若等待中的 SW 仍未接管（个别环境会卡住消息/激活），注销注册表再刷新，
+   * 下次导航直接走网络拿最新构建——否则旧 SW 会一直把旧 bundle 发回来，形成死循环。
    */
   const applyUpdate = async () => {
     await updateServiceWorker(true);
     await waitForControllerChange(1500);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg?.waiting) await reg.unregister();
+    } catch {
+      // 注销失败不影响刷新（新 SW 若已激活，导航仍会走新版本）
+    }
     window.location.reload();
   };
 
