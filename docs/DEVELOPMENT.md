@@ -388,6 +388,7 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - `vite-plugin-pwa`：app shell（HTML/JS/CSS）precache；OSM/Esri 瓦片与 `/media/` 图片用 Workbox `CacheFirst` 运行时缓存（设容量上限，如 300 条/50MB，LRU 淘汰）——常用区域的地图和看过的样张在野外弱网下也能打开。**天地图瓦片按其条款不参与运行时缓存**（§7.1）。
 - **数据接口用 `NetworkFirst`（网络优先，超时 3s 回退缓存）**：增删改后的 invalidate-refetch 必须拿到最新数据，禁止 `StaleWhileRevalidate`（旧数据先返回会吞掉 refetch，表现为操作后必须手动刷新才生效——2026-09 踩坑记录）；离线时读缓存可看；离线新建机位（V3）可做 IndexedDB 队列，暂不做。
 - SW 更新策略 `registerType: 'prompt'`：检测到新版本不自动重载页面，由页面内提示条（UpdatePrompt 组件）请用户确认刷新，避免操作中组件状态归零。
+- **更新提示条的定位（2026-10 修复）**：提示条是 `fixed` 浮层，但 `.viewfinder` 的 `position: relative` 原先是**未分层**规则——Tailwind v4 的 `fixed` 在 `utilities` 层，未分层规则优先级更高，会把提示条压回 `relative` 并排到 100% 高地图之后，只剩 `bottom-5` 上移的 20px 露在屏幕边缘（看不见、点不到）。现 `.viewfinder` 的 position 已移入 `@layer components`；提示条位置改 `bottom-20 md:bottom-24`（避开底部「添加机位」），并用 `w-max max-w-[calc(100vw-1.5rem)] flex-wrap` 取宽（`left-1/2` + 自动宽度会被限制在 50vw，390px 屏上会压成 195px 两行）。**教训：自定义类与 Tailwind 工具类同元素叠加时，自定义声明必须放进对应 layer，否则会静默压过工具类。**
 
 ### 7.6 备份与迁移
 

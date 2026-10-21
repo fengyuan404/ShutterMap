@@ -38,9 +38,14 @@ body {
   overscroll-behavior: none;
 }
 
-/* 签名元素：取景器 L 形角线（四角） */
-.viewfinder {
-  position: relative;
+/* 签名元素：取景器 L 形角线（四角）
+   注意：position 声明必须放进 components 层——Tailwind v4 的工具类在 utilities 层，
+   未分层规则会压过任何工具类；此前 .viewfinder 未分层，导致同时写了 viewfinder + fixed
+   的 PWA 更新提示条被强制成 relative、掉到屏幕外（只剩 20px 边角可见、按钮点不到）。 */
+@layer components {
+  .viewfinder {
+    position: relative;
+  }
 }
 .viewfinder::before,
 .viewfinder::after,
