@@ -159,10 +159,17 @@ body {
   height: 15px;
 }
 /* 多方位方向层（优化队列⑤ v3 · 方案 A）：1 单位 = 1px 的整盘尺寸，
-   盘沿刻度（r 8.8–12.4px）在 15px 画布上放不下；未记录朝向圆点与回收站 X 仍用 15px */
+   盘沿刻度（r 8.8–12.4px）在 15px 画布上放不下；未记录朝向圆点与回收站 X 仍用 15px。
+   注意：30px 画布大于圆盘内容盒（30 − 2×border），grid 的 place-items:center 不会居中
+   （实测偏右下 1.6px，箭头跟着偏）；也不能按固定 2px 边框反推 left/top（IAB 等缩放环境
+   边框会渲染成 1.6px）。用 50% + translate 居中，与边框宽度/DPR 无关，页面中心恒等于圆盘中心。 */
 .spot-marker__disc svg.spot-marker__dirs {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: 30px;
   height: 30px;
+  transform: translate(-50%, -50%);
 }
 .spot-marker__ring {
   position: absolute;
