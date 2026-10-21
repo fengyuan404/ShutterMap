@@ -1,5 +1,21 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
+/** 等新 SW 接管当前页面；超时也返回（不依赖 workbox 的 controlling 事件是否可触发） */
+function waitForControllerChange(ms: number): Promise<void> {
+  if (!('serviceWorker' in navigator)) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      navigator.serviceWorker.removeEventListener('controllerchange', finish);
+      resolve();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', finish);
+    setTimeout(finish, ms);
+  });
+}
+
 /**
  * PWA 更新提示条：检测到新版本时由用户确认刷新（registerType: 'prompt'），
  * 不再自动强制刷新页面，避免操作中组件状态归零。
@@ -7,6 +23,18 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 export default function UpdatePrompt() {
   const { needRefresh, updateServiceWorker } = useRegisterSW();
   const dismiss = () => needRefresh[1](false);
+
+  /**
+   * 立即刷新：先让等待中的 SW skipWaiting，再等页面被新 SW 接管（最多 1.5s）后强制刷新。
+   * 不能只靠 updateServiceWorker——它内部只在 workbox 的 controlling 事件里 reload，
+   * 而新 SW 激活后若不接管旧页面（缺 clientsClaim）该事件永不触发，表现为「点了没反应」；
+   * 另外等待已消失（更新其实已激活）时消息是空发，也必须兜底刷新。
+   */
+  const applyUpdate = async () => {
+    await updateServiceWorker(true);
+    await waitForControllerChange(1500);
+    window.location.reload();
+  };
 
   if (!needRefresh[0]) return null;
 
@@ -16,7 +44,7 @@ export default function UpdatePrompt() {
       <span className="text-sm text-chalk">有新版本可用，刷新后生效</span>
       <button
         type="button"
-        onClick={() => updateServiceWorker(true)}
+        onClick={() => void applyUpdate()}
         className="rounded-full bg-gold px-3.5 py-1.5 text-xs font-medium text-ink"
       >
         立即刷新

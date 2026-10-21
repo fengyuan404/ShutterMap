@@ -30,6 +30,11 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // 关键：新 SW 激活后立即接管现有页面（clients.claim），页面才会收到 controllerchange。
+        // registerType: 'prompt' 只把 skipWaiting 交给用户点击触发；若缺 clientsClaim，
+        // 点击后新 SW 虽已激活，但旧页面不会被接管，workbox-window 的 controlling 事件不触发，
+        // 表现为「点立即刷新没有任何反应」（2026-10 实锤）。
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         runtimeCaching: [
           {

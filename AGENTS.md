@@ -233,6 +233,10 @@
   - 改法：`.viewfinder` 的 position 移入 `@layer components`（工具类在 `utilities` 层可正常覆盖）；提示条上移 `bottom-20 md:bottom-24` 避开底部「添加机位」；加 `w-max max-w-[calc(100vw-1.5rem)] flex-wrap justify-center`——`left-1/2` + 自动宽度会把可容纳宽度限制在 50vw（390px 屏上被压成 195px 两行），`w-max` 才能按内容取宽、再由 max-w 收口。
   - 实测（getBoundingClientRect）：900×780 → 高 47、宽 359、单行、bottom 96px；390×844 → 宽 359、单行、左右各 15px；320×700 → 宽 296、两行（换行不破词）；三档均完全在视口内（`fits: true`）。探针 `viewfinder fixed` 的 computed position 由 relative 变回 fixed。
   - **教训**：自定义类与 Tailwind 工具类同元素叠加时，自定义声明必须放进对应 layer；fixed 元素用 `left-1/2` 居中时务必显式 `w-max`/`w-fit`。
+- **PWA 更新按钮点击无反应修复（用户反馈：提示条已能看见，但点「立即刷新」毫无反应，点「稍后」正常）**（typecheck ✅ · 测试 140/140 ✅ · build ✅ · 产物 + 消息发送断言 ✅）：
+  - 根因：`registerType: 'prompt'` 生成的 SW **没有 `clientsClaim`**（vite-plugin-pwa 只在 autoUpdate 时强制开启）。点击 → workbox 向 waiting 发 `SKIP_WAITING` → 新 SW 激活但**不接管旧页面** → 页面收不到 `controllerchange` → workbox-window 的 `controlling` 回调（唯一的自动 reload 路径）永不执行 → 看起来没反应；再次点击时 `registration.waiting` 已清空，`messageSkipWaiting` 直接空发，所以反复点、重启服务都一样。
+  - 改法：① `vite.config.ts` 的 `workbox.clientsClaim = true`（`skipWaiting` 仍为 false，新 SW 仍等用户确认后才激活，激活即接管）；② UpdatePrompt 的「立即刷新」改为 `updateServiceWorker(true)` → 等 `controllerchange`（最多 1.5s）→ 无条件 `location.reload()`，不依赖库的 `controlling/isUpdate`，等待已消失时也能兜底。
+  - 验证：`dist/sw.js` 含 `clientsClaim()`；3013 实测点击会向 waiting worker 发送 `{type:'SKIP_WAITING'}`（hook 掉 `ServiceWorker.prototype.postMessage` 证实）。**环境限制**：本轮 IAB 标签页 `document.hidden=true`，内嵌浏览器冻结了 SW 消息处理（直接 `registration.waiting.postMessage` 也不产生 statechange），无法在本会话完成「激活 → 接管 → 自动刷新」端到端验证；需在可见的真实浏览器硬刷新一次后复验（用户侧 3001 复验）。
 - 视觉验证方式：ZCode 内嵌浏览器（IAB）实测截图，见下"已知问题"的自动化注意点。
 
 ### 已知问题 / 技术债
