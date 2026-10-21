@@ -119,15 +119,15 @@ const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近�
  */
 function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIcon {
   const deleted = spot.deletedAt != null;
-  // 多方位图标（优化队列⑤ v3 · 方案 A「表盘刻度」，2026-10-21 用户拍板）：
-  // 方向层用整盘 30px（1 单位 = 1px）——主箭头（录入顺序第一个）实心 11.4px，
+  // 多方位图标（优化队列⑤ v3 · 方案 A「表盘刻度」，2026-10-21 用户拍板；同日反馈迭代）：
+  // 方向层用整盘 30px（1 单位 = 1px）——主箭头（录入顺序第一个）保持旧版 8.1px 原尺寸（用户不要放大），
   // 其余朝向为贴盘沿的墨黑圆头刻度（r 8.8–12.4px、2.6px 宽、不降透明度）。
   // 旧版方向层只有 15px（24 viewBox），刻度距圆心仅 1.75–4.63px，8 向必然连成一点。
   const arrows = (fill: string) =>
     spot.directionsDeg
       .map((d, i) =>
         i === 0
-          ? `<g transform="translate(15 15) rotate(${d})"><path d="M0 -7 L5 4.4 L0 1.6 L-5 4.4 Z" fill="${fill}" stroke="${fill}" stroke-width="0.9" stroke-linejoin="round"/></g>`
+          ? `<g transform="translate(15 15) rotate(${d})"><path d="M0 -4.7 L3.5 3.44 L0 1.31 L-3.5 3.44 Z" fill="${fill}"/></g>`
           : `<g transform="translate(15 15) rotate(${d})"><path d="M0 -12.4 V-8.8" fill="none" stroke="${fill}" stroke-width="2.6" stroke-linecap="round"/></g>`,
       )
       .join('');
