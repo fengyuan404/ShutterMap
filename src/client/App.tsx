@@ -7,6 +7,7 @@ import PhotoViewer from './components/PhotoViewer';
 import FilterBar from './components/FilterBar';
 import SpotCard from './components/SpotCard';
 import BackupManager from './components/BackupManager';
+import ExportPanel from './components/ExportPanel';
 import UpdatePrompt from './components/UpdatePrompt';
 import SvgFilters from './components/SvgFilters';
 import { spotMatchesQuery } from '../shared/filter';
@@ -55,6 +56,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [trashMode, setTrashMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [confirmPurge, setConfirmPurge] = useState(false);
@@ -131,6 +133,12 @@ export default function App() {
   const filteredMap = useMemo(
     () => (hasFilter ? mapSpots.filter((s) => spotMatchesQuery(s, filter)) : mapSpots),
     [mapSpots, filter, hasFilter],
+  );
+  /** 导出候选（§7.14）：始终基于未删除机位（回收站条目不参与导出），随当前筛选联动 */
+  const exportableIds = useMemo(
+    () =>
+      (hasFilter ? activeSpots.filter((s) => spotMatchesQuery(s, filter)) : activeSpots).map((s) => s.id),
+    [activeSpots, filter, hasFilter],
   );
   const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
 
@@ -784,6 +792,18 @@ export default function App() {
           </button>
           <button
             type="button"
+            onClick={() => setExportOpen(true)}
+            aria-label="导出机位"
+            title="导出机位到高德「地图标记」（生成批量导入 xlsx，野外手机高德查看导航）"
+            className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-line bg-panel/85 text-fog backdrop-blur transition-colors hover:text-chalk"
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 15V3m0 0L8 7m4-4l4 4" />
+              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+            </svg>
+          </button>
+          <button
+            type="button"
             onClick={() => setFilterOpen(!filterOpen)}
             className={`relative flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs backdrop-blur transition-colors ${
               hasFilter
@@ -1013,6 +1033,16 @@ export default function App() {
 
       {/* 备份管理 */}
       {backupOpen && <BackupManager onClose={() => setBackupOpen(false)} />}
+
+      {/* 导出机位（§7.14）：回收站模式下「当前筛选命中」无意义，强制「全部未删除」 */}
+      {exportOpen && (
+        <ExportPanel
+          onClose={() => setExportOpen(false)}
+          filteredIds={exportableIds}
+          totalCount={activeSpots.length}
+          hasFilter={hasFilter && !trashMode}
+        />
+      )}
 
       {/* 恢复撤销（仅回收站操作产生，底部中央无冲突） */}
       {undoIds && (

@@ -76,6 +76,7 @@
 | **多方位标点图标 v3 · 方案 A「表盘刻度」（2026-10-21 已交付）** | 可视化对比后用户选定 A：**方向层改用整盘 30px（viewBox 30）**——主箭头保持旧版 8.1px 原尺寸（同日反馈：放大后的整体感觉不喜欢，取消放大），次朝向刻度移到盘沿（r 8.8–12.4px、2.6px 圆头、墨黑不降透明度），8 向在 r≈10.6 处弧距约 8.1px 可数；`iconSize/anchor`、选中环、恢复徽标、聚合盘、回收站 X、无朝向圆点全部不动；仅改 `spotIcon` + 一条 CSS，零契约零 DB（详见 §7.2） | — |
 | **FOV 锥长滑块（2026-10 已交付，优化队列⑥）** | FovSection 在数值输入/快捷档之外增加拖动滑块改锥长，三向联动；量程 10–10000m——**刻度用户拍板为线性**（队列曾建议对数，不采纳；低段精调依赖数值输入/快捷档，日后换对数只改两个纯函数）；~150ms 节流即时 PATCH + 松手/change 兜底；换算纯函数 `sliderToFovLength`/`fovLengthToSlider` 进 shared 带单测 | — |
 | **参考线延伸线（2026-10 已交付，优化队列⑦）** | 在已画线段一端沿「背离另一端」射线延伸：**双击端点切换创建/移除**（默认长度=主线长度，两端各至多一条可并存；拖回端点 <10m 也视为收回）；尾点可拖但**约束在射线上**（`projectPointOnRay` 投影 + clamp ≥0，只能改长度不能改方向）；主线端点移动时延伸线实时跟随且保持长度重投影；**样式拍板：红色虚线但不降透明度**（仅以虚线区分主线）；`shared/geo.ts` 纯函数带单测；RefLineLayer v3 命令式 store 扩展 | — |
+| **机位导出·高德「地图标记」（2026-10 已交付，见 §7.14）** | `GET /api/export?format=amap`：工具栏「导出」→ 面板选范围（当前筛选命中 / 全部未删除）与文件夹（默认 `ShutterMap`）→ 生成官方模板填数 xlsx（GCJ-02 输出端转换、状态映射颜色、字段进描述列）；PC 上传 wia.amap.com、手机高德 App 内「地图标记」小程序查看导航，零基础设施完全离线 | — |
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——导出路由已随 amap 格式落地（§7.14），geojson 格式与 import 仍待实现；`data/` 目录整目录拷贝即全量备份 | — |
 | 天地图影像档（**未实现**） | img_w + cia_w：带中文注记的卫星图，底图注记粒度天花板的补位方案；接入成本与矢量档相同（§7.1） | — |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
@@ -492,7 +493,9 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **契约**：`GET /api/export?format=amap&ids=&folder=`（`ExportParams`/`parseExportQuery` 见 §6.2，format 必填）；响应 xlsx 附件（`attachment; filename="shuttermap-amap-YYYYMMDD-HHmm.xlsx"`，ASCII 文件名规避编码问题）；只导出未删除机位（回收站条目永不出现在导出）；命中 0 个机位 → 400「没有可导出的机位」。GeoJSON 格式仍在候选队列。
 - **实现（零新依赖）**：`services/zip.ts` 自研 zip 读写（Node 内置 `zlib.deflateRawSync` + CRC32 查表；**EOCD 字段偏移是硬规范**——曾把 cdOffset 写到 14 与 cdSize 重叠，产出结构损坏的 zip，回读自检抓出）；`services/amapExport.ts` 读取 `assets/amap-template.xlsx`（官方模板原件入库约 1.9MB，模块级缓存；**高德改版模板时到 wia.amap.com 批量导入页重新下载替换该文件即可**），仅替换 sheet1 数据区——示例行删除、机位行以 inlineStr 单元格写入（与模板示例同构，XML 转义 `& < > "`），其余 sheet/样式/图片字节原样保留后重新打包。**SW 运行时缓存对 `/api/export` 保持关闭**（vite.config.ts 负向先行排除）：导出是 MB 级二进制下载，进 50 条上限的 api 缓存会挤掉正常接口数据、离线时还会回放旧文件。
 - **字段映射**：名称←机位名（40 字截断，空名→「未命名机位」）；经纬度←`wgs84ToGcj02` 输出 6 位小数（输出端转换，存储仍 WGS-84 §7.1）；地址←空；**颜色←拍摄状态**（unvisited=1 蓝 / visited=3 青 / shot=5 金，与项目徽标语义一致）；描述←`朝向：东90°/西265°；焦段：28-75mm；状态：已出片；标签：…；备注：…`（600 字截断、换行→「；」、定焦显示单值）；文件夹←查询参数 folder（缺省 `ShutterMap`）。
+- **前端（ExportPanel）**：工具栏「导出机位」按钮（备份旁，箭头出托盘图标）→ Modal 面板：范围二选一（当前筛选命中 N / 全部 M；候选 `exportableIds` 始终基于未删除机位、随筛选联动，回收站模式强制默认「全部」）、文件夹输入（默认 `ShutterMap`，支持 `a/b` 多级、留空不分组）、上传/查看/重复管理说明；下载走 `lib/api.ts` 的 `downloadExport`（fetch+blob + 从 Content-Disposition 取文件名，非 JSON 错误也能拿到 `{error}` 文案），成功提示带文件名与机位数。
 - **验证（2026-10-25）**：typecheck + 测试 155/155（gcj02 真机锚点向量、模板填数 zip 回读自检：条目数一致/行数/示例行清除/XML 转义、契约冒烟 6 条）；隔离服务端到端（建点→导出→解包断言 + 400 反例）。**真机闭环（用户验收）**：三个郑州机位上传后位置零目视偏差（GCJ-02 精度实战合格）、颜色 2 蓝 + 1 金正确、描述完整、手机高德 App 内「地图标记」小程序查看 + 导航动线顺畅。
+- **走查记录（IAB，2026-10-25，3016 隔离服务 + 4 种子机位含 1 软删除）**：无筛选默认「全部 3 个」（软删除不计入），生成下载提示 `shuttermap-amap-*.xlsx（3 个机位）`✅；设「夜间」标签筛选后重开面板默认「当前筛选命中 1 个」、下载 1 个机位 ✅；回收站模式强制默认「全部」且计数排除回收站条目 ✅；390×844 手机视口导出按钮 30×30 可见、无横向溢出，面板内容盒 366×576 完整在视口内（遮罩层 0.4px 亚像素溢出属 fixed 取整伪影，非缺陷）✅。IAB Playwright click 超时（已知环境坑），全程页面内 `el.click()`。
 
 ---
 
@@ -508,7 +511,7 @@ shutter-map/
 │  │  ├─ App.tsx              # 应用外壳：布局/筛选状态/地图-列表联动编排
 │  │  ├─ components/          # MapView（marker/聚合/太阳线/FOV 渲染均内联为其子层）/ SpotForm / SpotDetail /
 │  │  │                       #   SpotCard / FilterBar / PlaceSearch / CompassControl / PhotoViewer /
-│  │  │                       #   BackupManager / Modal / SvgFilters / UpdatePrompt
+│  │  │                       #   BackupManager / ExportPanel（§7.14）/ Modal / SvgFilters / UpdatePrompt
 │  │  ├─ hooks/               # useSpots / usePhotos / useConfig
 │  │  ├─ lib/api.ts           # api.get/post/... 泛型封装，绑定 shared/api.ts 契约
 │  │  ├─ lib/search.ts        # 搜索编排：天地图视野内搜索（直连）→ 服务端代理回退（§7.8）

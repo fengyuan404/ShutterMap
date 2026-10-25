@@ -2,11 +2,12 @@
  * fetch 封装：泛型绑定 shared/api.ts 契约类型（§6.4）。
  * 错误统一抛 ApiRequestError（message 来自响应 { error }）。
  */
-import { geocodeQueryToString, spotsQueryToString } from '../../shared/api';
+import { exportQueryToString, geocodeQueryToString, spotsQueryToString } from '../../shared/api';
 import type {
   AppConfigDTO,
   BackupInfo,
   BackupResult,
+  ExportParams,
   GeocodeResult,
   HealthResponse,
   PhotoDTO,
@@ -83,6 +84,27 @@ export const api = {
 
   listBackups: () => request<BackupInfo[]>('/api/backups'),
   createBackup: () => request<BackupResult>('/api/backups', { method: 'POST' }),
+
+  /** 导出机位（§7.14）：二进制下载不走 request<T>（非 JSON），单独处理错误与文件名 */
+  downloadExport: async (params: ExportParams): Promise<{ blob: Blob; filename: string }> => {
+    let res: Response;
+    try {
+      res = await fetch(`/api/export?${exportQueryToString(params)}`);
+    } catch {
+      throw new ApiRequestError('网络请求失败，请检查服务是否启动', 0);
+    }
+    if (!res.ok) {
+      const data: unknown = await res.json().catch(() => null);
+      const message =
+        data && typeof data === 'object' && 'error' in data
+          ? String((data as { error: unknown }).error)
+          : `请求失败（HTTP ${res.status}）`;
+      throw new ApiRequestError(message, res.status);
+    }
+    const cd = res.headers.get('content-disposition') ?? '';
+    const match = /filename="([^"]+)"/.exec(cd);
+    return { blob: await res.blob(), filename: match?.[1] ?? 'shuttermap-amap.xlsx' };
+  },
 
   geocode: (q: string, opts?: { limit?: number; bbox?: [number, number, number, number] }) =>
     request<GeocodeResult[]>(`/api/geocode?${geocodeQueryToString({ q, ...opts })}`),
