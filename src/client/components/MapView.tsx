@@ -4,8 +4,9 @@ import { MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvent
 import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
+import { normalizeBearing } from '../../shared/compass';
 import { fovConePoints, horizontalFovDeg } from '../../shared/fov';
-import { initialBearingDeg, projectPointOnRay } from '../../shared/geo';
+import { haversineDistanceM, initialBearingDeg, projectPointOnRay } from '../../shared/geo';
 import { destinationPoint } from '../../shared/sun';
 import type { MapBounds } from '../lib/search';
 
@@ -489,6 +490,24 @@ const refExtTailIcon: L.DivIcon = L.divIcon({
   iconAnchor: [11, 11],
 });
 
+/** 参考线中点徽标（v1 有、v2 按当时反馈移除，2026-10-25 应需求恢复并升级为「度数 · 线长」）：
+ *  墨黑底 pill + 红色小箭头（随 A→B 方位角旋转）+ 度数与线长。结构固定、类名锚定——
+ *  拖动中由 refreshBadge 直接改 transform/textContent，不重建 DOM（零闪烁零重建） */
+const refBadgeIcon: L.DivIcon = L.divIcon({
+  className: 'refline-badge-wrap',
+  html:
+    '<span class="refline-badge">' +
+    '<svg class="refline-badge__arrow" viewBox="0 0 24 24"><path d="M12 3l6 9.5h-4V21h-4v-8.5H6z" fill="#ef4444"/></svg>' +
+    '<span class="refline-badge__text"></span>' +
+    '</span>',
+  iconSize: [0, 0],
+  iconAnchor: [0, 0],
+});
+
+/** 线长展示：<1km 取整米，≥1km 一位小数公里 */
+const formatRefLengthM = (m: number): string =>
+  m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(1)}km`;
+
 /** 延伸线最短保留长度（米）：尾点拖回比这更短视为收回（App 建延伸默认值也用它兜底） */
 export const MIN_EXT_LENGTH_M = 10;
 
@@ -500,6 +519,8 @@ export const MIN_EXT_LENGTH_M = 10;
  * （增删线/端点、dragend 提交后的 setLatLng 与拖动终态一致，无视觉跳变）。
  * v3.1（队列⑦）：延伸线并入同一命令式 store——尾点拖动在 drag 内做射线投影约束（只能改长度、不能改方向），
  * 主线端点拖动时延伸线起点/方向实时跟随、尾点保持长度重新投影（拍板）；「结束参考线」清场连延伸线一并回收。
+ * v3.2（2026-10-25 用户需求，恢复 v1 曾有的角度展示并升级）：每条线一枚中点徽标（A→B 罗盘方位角 + 线长），
+ * 全部由几何派生零独立状态，端点拖动中实时跟随；徽标非交互（interactive=false）不挡地图点击。
  */
 function RefLineLayer({
   line,
@@ -520,8 +541,16 @@ function RefLineLayer({
     endpoints: Array<{ a: L.Marker; b: L.Marker }>;
     extLines: L.Polyline[];
     extTails: Array<{ a: L.Marker | null; b: L.Marker | null }>;
+    badges: L.Marker[];
     pending: L.Marker | null;
-  }>({ polylines: [], endpoints: [], extLines: [], extTails: [], pending: null });
+  }>({
+    polylines: [],
+    endpoints: [],
+    extLines: [],
+    extTails: [],
+    badges: [],
+    pending: null,
+  });
   /** 最新 props 镜像：命令式 drag 处理器创建一次长期存活，读它防闭包过期（如拖动中读延伸长度） */
   const lineRef = useRef(line);
 
@@ -568,6 +597,22 @@ function RefLineLayer({
       segments.push([[origin.lat, origin.lng], tail]);
     });
     store.extLines[idx]?.setLatLngs(segments);
+  };
+
+  /** 中点徽标刷新：A→B 罗盘方位角（取整归一）+ 线长 + 算术中点定位；直接改 icon 内部节点，零重建 */
+  const refreshBadge = (idx: number) => {
+    const badge = storeRef.current.badges[idx];
+    const c = pairCoords(idx);
+    if (!badge || !c) return;
+    const bearing = normalizeBearing(initialBearingDeg(c.a.lat, c.a.lng, c.b.lat, c.b.lng));
+    const dist = haversineDistanceM(c.a.lat, c.a.lng, c.b.lat, c.b.lng);
+    badge.setLatLng([(c.a.lat + c.b.lat) / 2, (c.a.lng + c.b.lng) / 2]);
+    const icon = (badge as unknown as { _icon?: HTMLElement })._icon;
+    if (!icon) return;
+    const arrow = icon.querySelector<SVGElement>('.refline-badge__arrow');
+    if (arrow) arrow.style.transform = `rotate(${bearing}deg)`;
+    const text = icon.querySelector<HTMLElement>('.refline-badge__text');
+    if (text) text.textContent = `${bearing}° · ${formatRefLengthM(dist)}`;
   };
 
   /** 创建延伸尾点（可拖、约束在射线上；双击收回） */
@@ -622,6 +667,19 @@ function RefLineLayer({
       store.polylines.pop()?.remove();
     }
 
+    // —— 中点徽标 marker：数量对齐（非交互不挡点击；内容与位置由 refreshBadge 统一刷）——
+    while (store.badges.length < line.pairs.length) {
+      store.badges.push(
+        L.marker([0, 0], {
+          icon: refBadgeIcon,
+          interactive: false,
+          keyboard: false,
+          zIndexOffset: 1400,
+        }).addTo(map),
+      );
+    }
+    while (store.badges.length > line.pairs.length) store.badges.pop()?.remove();
+
     // —— 延伸线 polyline（每线一条 polyline 载两段延伸）与尾点 marker：数量对齐 ——
     while (store.extLines.length < line.pairs.length) {
       store.extLines.push(
@@ -663,6 +721,8 @@ function RefLineLayer({
           }
           // 该端与另一端的延伸线实时跟随（尾点保持长度重新投影 —— 拍板）
           refreshExtGeometry(idx);
+          // 中点徽标实时跟随（方位角/线长/位置全部由拖动后的几何派生）
+          refreshBadge(idx);
         });
         m.on('dragend', (e) => {
           const ll = (e.target as L.Marker).getLatLng();
@@ -687,6 +747,7 @@ function RefLineLayer({
       ]);
       store.endpoints[i]?.a.setLatLng([p.a.lat, p.a.lng]);
       store.endpoints[i]?.b.setLatLng([p.b.lat, p.b.lng]);
+      refreshBadge(i);
       // 延伸线：尾点按需增删 + 坐标全量刷新（命令式同步必须覆盖全部几何 —— v3 教训）
       const holder = store.extTails[i];
       const segments: Array<Array<[number, number]>> = [];
@@ -748,8 +809,16 @@ function RefLineLayer({
         t.a?.remove();
         t.b?.remove();
       });
+      store.badges.forEach((m) => m.remove());
       store.pending?.remove();
-      storeRef.current = { polylines: [], endpoints: [], extLines: [], extTails: [], pending: null };
+      storeRef.current = {
+        polylines: [],
+        endpoints: [],
+        extLines: [],
+        extTails: [],
+        badges: [],
+        pending: null,
+      };
     },
     [map],
   );
