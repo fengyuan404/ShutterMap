@@ -4,7 +4,7 @@ import { MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvent
 import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
-import { compassAngleFromVector, normalizeBearing } from '../../shared/compass';
+import { normalizeBearing } from '../../shared/compass';
 import { fovConePoints, horizontalFovDeg } from '../../shared/fov';
 import { haversineDistanceM, initialBearingDeg, projectPointOnRay } from '../../shared/geo';
 import { destinationPoint } from '../../shared/sun';
@@ -490,16 +490,13 @@ const refExtTailIcon: L.DivIcon = L.divIcon({
   iconAnchor: [11, 11],
 });
 
-/** 参考线中点徽标（v1 有、v2 按当时反馈移除，2026-10-25 应需求恢复并升级为「度数 · 线长」）：
- *  墨黑底 pill + 红色小箭头（随 A→B 方位角旋转）+ 度数与线长。结构固定、类名锚定——
+/** 参考线中点徽标（v1 有、v2 按当时反馈移除，2026-10-25 应需求恢复并升级为「度数 · 线长」；
+ *  同日再迭代：删箭头、pill 贴线旁放置）：
+ *  墨黑底 pill + 度数与线长文本。结构固定、类名锚定——
  *  拖动中由 refreshBadge 直接改 transform/textContent，不重建 DOM（零闪烁零重建） */
 const refBadgeIcon: L.DivIcon = L.divIcon({
   className: 'refline-badge-wrap',
-  html:
-    '<span class="refline-badge">' +
-    '<svg class="refline-badge__arrow" viewBox="0 0 24 24"><path d="M12 3l6 9.5h-4V21h-4v-8.5H6z" fill="#ef4444"/></svg>' +
-    '<span class="refline-badge__text"></span>' +
-    '</span>',
+  html: '<span class="refline-badge"></span>',
   iconSize: [0, 0],
   iconAnchor: [0, 0],
 });
@@ -513,6 +510,8 @@ const formatRefLengthM = (m: number): string =>
  *  线屏长 < BADGE_MIN_SCALE×pillWidth + BADGE_FIT_SLACK_PX（连下限缩放都放不下）→ 整枚隐藏 */
 const BADGE_MIN_SCALE = 0.55;
 const BADGE_FIT_SLACK_PX = 16;
+/** pill 贴线偏移的间隙（px，v3.4：pill 底边与线的净距） */
+const BADGE_OFFSET_GAP_PX = 6;
 
 /** 延伸线最短保留长度（米）：尾点拖回比这更短视为收回（App 建延伸默认值也用它兜底） */
 export const MIN_EXT_LENGTH_M = 10;
@@ -527,9 +526,11 @@ export const MIN_EXT_LENGTH_M = 10;
  * 主线端点拖动时延伸线起点/方向实时跟随、尾点保持长度重新投影（拍板）；「结束参考线」清场连延伸线一并回收。
  * v3.2（2026-10-25 用户需求，恢复 v1 曾有的角度展示并升级）：每条线一枚中点徽标（A→B 罗盘方位角 + 线长），
  * 全部由几何派生零独立状态，端点拖动中实时跟随；徽标非交互（interactive=false）不挡地图点击。
- * v3.3（同日迭代）：徽标姿态沿屏——旋转贴线（屏幕角，Leaflet 折线是投影平面直线；西半圈翻转保文字可读，
- * 箭头本地补偿仍指向 B）+ 屏长自适应（线变短先等比缩小到 0.55×、再短整枚隐藏）；地图缩放不经过 React，
+ * v3.3（同日迭代）：徽标姿态沿屏——旋转贴线（屏幕角，Leaflet 折线是投影平面直线；西半圈翻转保文字可读）
+ * + 屏长自适应（线变短先等比缩小到 0.55×、再短整枚隐藏）；地图缩放不经过 React，
  * 补挂 zoomend/moveend 对全部徽标重算（moveend 覆盖平移边缘态）。
+ * v3.4（同日再迭代，用户反馈两轮收敛）：删箭头（纯文本徽标）；**不随线旋转、保持水平**，
+ * 位置 = 线段中点正上方贴线（底边间隙 = BADGE_OFFSET_GAP_PX 随 scale 缩放），水平与线中点对齐。
  */
 function RefLineLayer({
   line,
@@ -608,10 +609,10 @@ function RefLineLayer({
     store.extLines[idx]?.setLatLngs(segments);
   };
 
-  /** 中点徽标刷新（v3.3：姿态沿屏、数值沿地）：
-   *  数值 = 大地测量（initialBearingDeg / haversineDistanceM）；姿态 = 屏幕几何——
-   *  Leaflet 折线是投影平面直线，贴线旋转必须用屏幕角（compassAngleFromVector 复用），
-   *  朝左（90–270°）自动翻转 180° 保文字不倒立，箭头本地反向补偿后世界方向仍指向 B；
+  /** 中点徽标刷新（v3.4：水平 pill 贴线旁 + 沿线水平居中；v3.3 屏长自适应保留）：
+   *  数值 = 大地测量（initialBearingDeg / haversineDistanceM）；
+   *  位置 = 线段中点正上方贴线（pill 底边与线的间隙 = BADGE_OFFSET_GAP_PX，随 scale 缩放），
+   *  水平方向与线段中点对齐——**不随线旋转、保持水平可读**（用户拍板「水平居中」）；
    *  屏长自适应：线比徽标短先等比缩小（下限 BADGE_MIN_SCALE），连下限都放不下整枚隐藏；
    *  直接改 icon 内部节点（不 setIcon 重建），端点拖动与 zoomend/moveend 均实时调用 */
   const refreshBadge = (idx: number) => {
@@ -620,30 +621,25 @@ function RefLineLayer({
     if (!badge || !c) return;
     const bearing = normalizeBearing(initialBearingDeg(c.a.lat, c.a.lng, c.b.lat, c.b.lng));
     const dist = haversineDistanceM(c.a.lat, c.a.lng, c.b.lat, c.b.lng);
-    badge.setLatLng([(c.a.lat + c.b.lat) / 2, (c.a.lng + c.b.lng) / 2]);
     const icon = (badge as unknown as { _icon?: HTMLElement })._icon;
     if (!icon) return;
     const pill = icon.querySelector<HTMLElement>('.refline-badge');
-    const arrow = icon.querySelector<SVGElement>('.refline-badge__arrow');
-    const text = icon.querySelector<HTMLElement>('.refline-badge__text');
-    if (!pill || !arrow || !text) return;
-    text.textContent = `${bearing}° · ${formatRefLengthM(dist)}`;
+    if (!pill) return;
+    pill.textContent = `${bearing}° · ${formatRefLengthM(dist)}`;
+    // 屏长自适应：visibility 不影响布局宽度，offsetWidth 随时可测（display:none 会测到 0）
     const aPt = map.latLngToContainerPoint(c.a);
     const bPt = map.latLngToContainerPoint(c.b);
-    const screenAngle = compassAngleFromVector(bPt.x - aPt.x, bPt.y - aPt.y);
-    const flipped = screenAngle > 90 && screenAngle < 270;
-    const pillAngle = flipped ? screenAngle - 180 : screenAngle;
-    // 箭头原生朝上（北），本地转 90° 指向 pill 右端；翻转时转 270° 指左端，世界方向仍 = screenAngle
-    const arrowLocal = (flipped ? screenAngle - pillAngle : 0) + 90;
-    // 屏长自适应：visibility 不影响布局宽度，offsetWidth 随时可测（display:none 会测到 0）
     const linePx = aPt.distanceTo(bPt);
     const pillW = pill.offsetWidth;
     const tooShort = linePx < BADGE_MIN_SCALE * pillW + BADGE_FIT_SLACK_PX;
     pill.style.visibility = tooShort ? 'hidden' : '';
     if (tooShort) return;
     const scale = Math.min(1, Math.max(BADGE_MIN_SCALE, linePx / (pillW + BADGE_FIT_SLACK_PX)));
-    pill.style.transform = `translate(-50%,-50%) rotate(${pillAngle}deg) scale(${scale})`;
-    arrow.style.transform = `rotate(${arrowLocal}deg)`;
+    pill.style.transform = `translate(-50%,-50%) scale(${scale})`;
+    // 位置：线段中点正上方贴线（底边间隙随 scale 缩放），水平与线中点对齐
+    const offsetPx = (pill.offsetHeight / 2) * scale + BADGE_OFFSET_GAP_PX;
+    const pos = map.containerPointToLatLng([(aPt.x + bPt.x) / 2, (aPt.y + bPt.y) / 2 - offsetPx]);
+    badge.setLatLng(pos);
   };
 
   /** 创建延伸尾点（可拖、约束在射线上；双击收回） */

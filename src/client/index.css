@@ -404,8 +404,9 @@ body {
   transform: translate(-50%, -50%) scale(1.3);
 }
 
-/* 中点徽标（v3.2 恢复并升级：度数 + 线长，用户拍板墨黑底白字红箭头）：
-   wrap 为 0×0 锚点，pill 以线中点为中心 */
+/* 中点徽标（v3.2 恢复并升级：度数 + 线长，用户拍板墨黑底白字；v3.4 删箭头、pill 贴线旁）：
+   wrap 为 0×0 锚点，pill 中心由 refreshBadge 定位（线中点 + 垂直法向偏移），
+   旋转与缩放走 inline transform */
 .refline-badge-wrap {
   background: none;
   border: none;
@@ -415,9 +416,7 @@ body {
   left: 0;
   top: 0;
   transform: translate(-50%, -50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: inline-block;
   padding: 2px 8px;
   border-radius: 9999px;
   background: rgba(12, 10, 9, 0.88);
@@ -428,11 +427,5 @@ body {
   font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
-}
-.refline-badge__arrow {
-  display: block;
-  width: 10px;
-  height: 10px;
-  flex: none;
 }
 
