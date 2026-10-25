@@ -4,7 +4,7 @@ import { MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvent
 import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
-import { normalizeBearing } from '../../shared/compass';
+import { compassAngleFromVector, normalizeBearing } from '../../shared/compass';
 import { fovConePoints, horizontalFovDeg } from '../../shared/fov';
 import { haversineDistanceM, initialBearingDeg, projectPointOnRay } from '../../shared/geo';
 import { destinationPoint } from '../../shared/sun';
@@ -508,6 +508,12 @@ const refBadgeIcon: L.DivIcon = L.divIcon({
 const formatRefLengthM = (m: number): string =>
   m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(1)}km`;
 
+/** 中点徽标屏长自适应（2026-10-25 用户拍板「先缩小再隐藏」）：
+ *  scale = clamp(linePx / (pillWidth + BADGE_FIT_SLACK_PX), BADGE_MIN_SCALE, 1)；
+ *  线屏长 < BADGE_MIN_SCALE×pillWidth + BADGE_FIT_SLACK_PX（连下限缩放都放不下）→ 整枚隐藏 */
+const BADGE_MIN_SCALE = 0.55;
+const BADGE_FIT_SLACK_PX = 16;
+
 /** 延伸线最短保留长度（米）：尾点拖回比这更短视为收回（App 建延伸默认值也用它兜底） */
 export const MIN_EXT_LENGTH_M = 10;
 
@@ -521,6 +527,9 @@ export const MIN_EXT_LENGTH_M = 10;
  * 主线端点拖动时延伸线起点/方向实时跟随、尾点保持长度重新投影（拍板）；「结束参考线」清场连延伸线一并回收。
  * v3.2（2026-10-25 用户需求，恢复 v1 曾有的角度展示并升级）：每条线一枚中点徽标（A→B 罗盘方位角 + 线长），
  * 全部由几何派生零独立状态，端点拖动中实时跟随；徽标非交互（interactive=false）不挡地图点击。
+ * v3.3（同日迭代）：徽标姿态沿屏——旋转贴线（屏幕角，Leaflet 折线是投影平面直线；西半圈翻转保文字可读，
+ * 箭头本地补偿仍指向 B）+ 屏长自适应（线变短先等比缩小到 0.55×、再短整枚隐藏）；地图缩放不经过 React，
+ * 补挂 zoomend/moveend 对全部徽标重算（moveend 覆盖平移边缘态）。
  */
 function RefLineLayer({
   line,
@@ -599,7 +608,12 @@ function RefLineLayer({
     store.extLines[idx]?.setLatLngs(segments);
   };
 
-  /** 中点徽标刷新：A→B 罗盘方位角（取整归一）+ 线长 + 算术中点定位；直接改 icon 内部节点，零重建 */
+  /** 中点徽标刷新（v3.3：姿态沿屏、数值沿地）：
+   *  数值 = 大地测量（initialBearingDeg / haversineDistanceM）；姿态 = 屏幕几何——
+   *  Leaflet 折线是投影平面直线，贴线旋转必须用屏幕角（compassAngleFromVector 复用），
+   *  朝左（90–270°）自动翻转 180° 保文字不倒立，箭头本地反向补偿后世界方向仍指向 B；
+   *  屏长自适应：线比徽标短先等比缩小（下限 BADGE_MIN_SCALE），连下限都放不下整枚隐藏；
+   *  直接改 icon 内部节点（不 setIcon 重建），端点拖动与 zoomend/moveend 均实时调用 */
   const refreshBadge = (idx: number) => {
     const badge = storeRef.current.badges[idx];
     const c = pairCoords(idx);
@@ -609,10 +623,27 @@ function RefLineLayer({
     badge.setLatLng([(c.a.lat + c.b.lat) / 2, (c.a.lng + c.b.lng) / 2]);
     const icon = (badge as unknown as { _icon?: HTMLElement })._icon;
     if (!icon) return;
+    const pill = icon.querySelector<HTMLElement>('.refline-badge');
     const arrow = icon.querySelector<SVGElement>('.refline-badge__arrow');
-    if (arrow) arrow.style.transform = `rotate(${bearing}deg)`;
     const text = icon.querySelector<HTMLElement>('.refline-badge__text');
-    if (text) text.textContent = `${bearing}° · ${formatRefLengthM(dist)}`;
+    if (!pill || !arrow || !text) return;
+    text.textContent = `${bearing}° · ${formatRefLengthM(dist)}`;
+    const aPt = map.latLngToContainerPoint(c.a);
+    const bPt = map.latLngToContainerPoint(c.b);
+    const screenAngle = compassAngleFromVector(bPt.x - aPt.x, bPt.y - aPt.y);
+    const flipped = screenAngle > 90 && screenAngle < 270;
+    const pillAngle = flipped ? screenAngle - 180 : screenAngle;
+    // 箭头原生朝上（北），本地转 90° 指向 pill 右端；翻转时转 270° 指左端，世界方向仍 = screenAngle
+    const arrowLocal = (flipped ? screenAngle - pillAngle : 0) + 90;
+    // 屏长自适应：visibility 不影响布局宽度，offsetWidth 随时可测（display:none 会测到 0）
+    const linePx = aPt.distanceTo(bPt);
+    const pillW = pill.offsetWidth;
+    const tooShort = linePx < BADGE_MIN_SCALE * pillW + BADGE_FIT_SLACK_PX;
+    pill.style.visibility = tooShort ? 'hidden' : '';
+    if (tooShort) return;
+    const scale = Math.min(1, Math.max(BADGE_MIN_SCALE, linePx / (pillW + BADGE_FIT_SLACK_PX)));
+    pill.style.transform = `translate(-50%,-50%) rotate(${pillAngle}deg) scale(${scale})`;
+    arrow.style.transform = `rotate(${arrowLocal}deg)`;
   };
 
   /** 创建延伸尾点（可拖、约束在射线上；双击收回） */
@@ -794,6 +825,18 @@ function RefLineLayer({
       store.pending.setLatLng([line.pending.lat, line.pending.lng]);
     }
   });
+
+  // 地图缩放/平移不经过 React：zoomend 后线屏长变了，徽标的缩小/隐藏需重算
+  // （moveend 覆盖平移等边缘态；与 Leaflet marker 图标 zoomend 才重排的行为一致）
+  useEffect(() => {
+    const refresh = () => {
+      for (let i = 0; i < lineRef.current.pairs.length; i++) refreshBadge(i);
+    };
+    map.on('zoomend moveend', refresh);
+    return () => {
+      map.off('zoomend moveend', refresh);
+    };
+  }, [map]);
 
   // 卸载清理
   useEffect(
