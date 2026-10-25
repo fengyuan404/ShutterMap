@@ -835,47 +835,51 @@ export default function App() {
               </span>
             )}
           </button>
-          {/* 桌面：三档底图 segmented；手机换为单按钮循环切换（header 放不下四组控件） */}
-          <button
-            type="button"
-            onClick={() =>
-              setLayer(layerOptions[(Math.max(layerOptions.indexOf(layer), 0) + 1) % layerOptions.length])
-            }
-            aria-label="切换底图"
-            title="切换底图"
-            className="flex items-center gap-1.5 rounded-lg border border-line bg-panel/85 px-3 py-2 text-xs text-fog backdrop-blur transition-colors hover:text-chalk md:hidden"
-          >
-            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="4" width="9" height="9" rx="1.5" />
-              <rect x="12" y="11" width="9" height="9" rx="1.5" />
-            </svg>
-            {layerLabel[layer]}
-          </button>
-          <div className="hidden rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur md:flex">
-            {layerOptions.map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setLayer(value)}
-                title={value === 'tianditu' ? '天地图（中文注记更全）' : undefined}
-                className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
-                  layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
-                }`}
-              >
-                {layerLabel[value]}
-              </button>
-            ))}
+          {/* 底图切换控件（三档：标准/卫星/天地图，保持原样）+ 卫星档影像源子控件。
+              子控件渲染在底图控件正下方（§7.15 用户定稿 UI，2026-10-25 二次反馈：
+              不要独立按钮，选到卫星时在其下方出现源选项）。
+              桌面：三档 segmented；手机：单按钮循环（header 放不下四组控件）。 */}
+          <div className="flex flex-col items-end gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setLayer(layerOptions[(Math.max(layerOptions.indexOf(layer), 0) + 1) % layerOptions.length])
+              }
+              aria-label="切换底图"
+              title="切换底图"
+              className="flex items-center gap-1.5 rounded-lg border border-line bg-panel/85 px-3 py-2 text-xs text-fog backdrop-blur transition-colors hover:text-chalk md:hidden"
+            >
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="9" height="9" rx="1.5" />
+                <rect x="12" y="11" width="9" height="9" rx="1.5" />
+              </svg>
+              {layerLabel[layer]}
+            </button>
+            <div className="hidden rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur md:flex">
+              {layerOptions.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setLayer(value)}
+                  title={value === 'tianditu' ? '天地图（中文注记更全）' : undefined}
+                  className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
+                    layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
+                  }`}
+                >
+                  {layerLabel[value]}
+                </button>
+              ))}
+            </div>
+            {layer === 'satellite' && (
+              <SatSourcePicker
+                value={satSource}
+                onChange={setSatSource}
+                year={s2Year}
+                onYearChange={setS2Year}
+                tdtAvailable={!!tianditu}
+              />
+            )}
           </div>
-          {/* 卫星档激活时的影像源切换器（§7.15）：双端同一控件，放顶部工具栏（全局开关不放抽屉的教训） */}
-          {layer === 'satellite' && (
-            <SatSourcePicker
-              value={satSource}
-              onChange={setSatSource}
-              year={s2Year}
-              onYearChange={setS2Year}
-              tdtAvailable={!!tianditu}
-            />
-          )}
         </div>
       </header>
 
