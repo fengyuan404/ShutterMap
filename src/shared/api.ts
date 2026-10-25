@@ -154,6 +154,43 @@ export interface ImportResult {
 }
 
 // ---------------------------------------------------------------------------
+// 导出（GET /api/export，§7.14）：勾选机位带走查看/导入外部工具。
+// amap = 高德「地图标记」批量导入模板 xlsx（wia.amap.com 上传，PC 端；
+// 坐标在服务端输出端转 GCJ-02，存储全链路仍 WGS-84 §7.1）。
+// GeoJSON 格式仍在 V2 候选队列，未实现。
+// ---------------------------------------------------------------------------
+
+export const EXPORT_FORMATS = ['amap'] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+export interface ExportParams {
+  format: ExportFormat;
+  /** 指定导出的机位 id（逗号分隔）；缺省 = 全部未删除机位 */
+  ids?: string[];
+  /** 高德「文件夹」列的值（支持 a/b 多级分组）；缺省 'ShutterMap' */
+  folder?: string;
+}
+
+/** 解析导出查询参数；format 缺失/非法 → null（路由回 400） */
+export function parseExportQuery(q: Record<string, string | undefined>): ExportParams | null {
+  const format = q.format;
+  if (!(EXPORT_FORMATS as readonly string[]).includes(format ?? '')) return null;
+  const p: ExportParams = { format: format as ExportFormat };
+  const ids = q.ids?.split(',').filter(Boolean);
+  if (ids?.length) p.ids = ids;
+  const folder = q.folder?.trim().slice(0, 120);
+  if (folder) p.folder = folder;
+  return p;
+}
+
+export function exportQueryToString(p: ExportParams): string {
+  const qs = new URLSearchParams({ format: p.format });
+  if (p.ids?.length) qs.set('ids', p.ids.join(','));
+  if (p.folder) qs.set('folder', p.folder);
+  return qs.toString();
+}
+
+// ---------------------------------------------------------------------------
 // 运行时配置（GET /api/config，已登记 §6.1 端点总览；背景见 §7.1/§7.8）
 // 天地图 Key 只存服务端（SHUTTERMAP_TIANDITU_KEY），此处下发的是已拼好 tk 的
 // 瓦片 URL 模板（{s}/{x}/{y}/{z} 由 Leaflet 填充），Key 不进前端构建产物；

@@ -68,7 +68,9 @@ export default defineConfig({
             // 不能用 StaleWhileRevalidate——旧数据先返回会吞掉变更后的 refetch，
             // 导致增删改之后页面必须手动刷新才能看到新数据（在线时永远直达服务器，
             // 离线/超时才回退缓存，保住野外弱网可看）
-            urlPattern: /\/api\/.*/i,
+            // /api/export 刻意排除：导出是二进制下载（xlsx 可达数 MB），
+            // 进 50 条上限的 api 缓存会挤掉正常接口数据、离线时还会回放旧文件
+            urlPattern: /\/api\/(?!export).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api',

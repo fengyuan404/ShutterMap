@@ -76,7 +76,7 @@
 | **多方位标点图标 v3 · 方案 A「表盘刻度」（2026-10-21 已交付）** | 可视化对比后用户选定 A：**方向层改用整盘 30px（viewBox 30）**——主箭头保持旧版 8.1px 原尺寸（同日反馈：放大后的整体感觉不喜欢，取消放大），次朝向刻度移到盘沿（r 8.8–12.4px、2.6px 圆头、墨黑不降透明度），8 向在 r≈10.6 处弧距约 8.1px 可数；`iconSize/anchor`、选中环、恢复徽标、聚合盘、回收站 X、无朝向圆点全部不动；仅改 `spotIcon` + 一条 CSS，零契约零 DB（详见 §7.2） | — |
 | **FOV 锥长滑块（2026-10 已交付，优化队列⑥）** | FovSection 在数值输入/快捷档之外增加拖动滑块改锥长，三向联动；量程 10–10000m——**刻度用户拍板为线性**（队列曾建议对数，不采纳；低段精调依赖数值输入/快捷档，日后换对数只改两个纯函数）；~150ms 节流即时 PATCH + 松手/change 兜底；换算纯函数 `sliderToFovLength`/`fovLengthToSlider` 进 shared 带单测 | — |
 | **参考线延伸线（2026-10 已交付，优化队列⑦）** | 在已画线段一端沿「背离另一端」射线延伸：**双击端点切换创建/移除**（默认长度=主线长度，两端各至多一条可并存；拖回端点 <10m 也视为收回）；尾点可拖但**约束在射线上**（`projectPointOnRay` 投影 + clamp ≥0，只能改长度不能改方向）；主线端点移动时延伸线实时跟随且保持长度重投影；**样式拍板：红色虚线但不降透明度**（仅以虚线区分主线）；`shared/geo.ts` 纯函数带单测；RefLineLayer v3 命令式 store 扩展 | — |
-| GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——契约 §6.1 已定义、shared/api.ts 已有 `ImportResult`，路由待实现；`data/` 目录整目录拷贝即全量备份 | — |
+| GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——导出路由已随 amap 格式落地（§7.14），geojson 格式与 import 仍待实现；`data/` 目录整目录拷贝即全量备份 | — |
 | 天地图影像档（**未实现**） | img_w + cia_w：带中文注记的卫星图，底图注记粒度天花板的补位方案；接入成本与矢量档相同（§7.1） | — |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
 | 结构化“最佳时机”字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
@@ -236,7 +236,7 @@ interface FilterQuery {
 | POST | `/api/backups` | — | `BackupResult`（数据无变化时 `{changed:false}` 不重复备份） |
 | GET | `/api/config` | — | `AppConfigDTO`（契约补充：天地图瓦片模板 + 搜索 base URL 下发，Key 只在服务端；未配置时字段为 null） |
 | GET | `/media/{originals,web,thumbs}/...` | — | 静态图片 |
-| GET | `/api/export?format=geojson` | — | GeoJSON（照片以 URL 引用） |
+| GET | `/api/export?format=amap&ids=&folder=` | query：format 必填（当前仅 amap）；ids=逗号分隔机位 id（缺省=全部未删除）；folder=高德「文件夹」列（缺省 `ShutterMap`，支持 a/b 多级） | xlsx 附件（高德「地图标记」批量导入模板，坐标 GCJ-02 输出端转换 §7.14；geojson 格式未实现） |
 | POST | `/api/import` | body: GeoJSON | `{ imported: number }` |
 | GET | `/api/health` | — | `{ ok: true; version: string; spotCount: number }` |
 
@@ -301,6 +301,12 @@ export interface AppConfigDTO {
 // 备份（§6.1 GET/POST /api/backups）
 export interface BackupInfo { name: string; createdAt: string; sizeBytes: number; spotCount: number; }
 export interface BackupResult { changed: boolean; name?: string; createdAt?: string; sizeBytes?: number; spotCount?: number; }
+
+// 导出（§6.1 GET /api/export，§7.14）：amap = 高德「地图标记」批量导入模板 xlsx
+export const EXPORT_FORMATS = ['amap'] as const;
+export interface ExportParams { format: ExportFormat; ids?: string[]; folder?: string; }
+export function parseExportQuery(q): ExportParams | null;  // format 缺失/非法 → null → 400
+export function exportQueryToString(p): string;             // 客户端拼下载 URL
 ```
 
 示例——`POST /api/spots`：
@@ -347,6 +353,7 @@ export interface BackupResult { changed: boolean; name?: string; createdAt?: str
 ### 7.1 坐标体系（重要）
 
 - 全链路统一 **WGS-84**：OSM/Esri/天地图底图、地名搜索结果、手机 Geolocation 均为 WGS-84（天地图用 CGCS2000，与 WGS-84 同为地心坐标系、实现差异厘米级，机位米级精度下视为一致），**无任何偏移转换**。
+- **GCJ-02 输出端转换（导出专用，2026-10，§7.14）**：导出到高德「地图标记」时坐标在服务端经 `shared/gcj02.ts` 的 `wgs84ToGcj02` 换算（公开偏移多项式，境内亚米级、境外原样直通；三个郑州机位真机验证零目视偏差）——**仅输出端换算，存储与 API 全链路仍 WGS-84**；日后接高德底图时的显示转换可复用该模块。
 - **天地图矢量+注记已接入**（2026-09，`_w` 系列球面墨卡托切片，与 Leaflet 默认 CRS 一致，零投影改造）；接入高德/百度则必须做 GCJ-02/BD-09 ↔ WGS-84 转换（底图显示转换、存储仍是 WGS-84），图层结构已按 provider 预留。
 - **天地图 Key 安全提醒**：Key 分「浏览器端/服务端」权限类型且接口强校验（2026-09 实测：浏览器端 Key 调搜索接口时，服务端发起的请求一律 403「权限类型错误」——早前"一个 Key 通用、不分端"的记载已过时，以实测为准）。约定：① Key 一律经环境变量注入（`SHUTTERMAP_TIANDITU_KEY`，空串视为未配置），不硬编码、不提交进 git；② 一切模板经 `GET /api/config` 下发：瓦片模板由服务端拼好；搜索接口因强制浏览器访问，下发的是 base URL（含 tk）由浏览器直连（§7.8）；③ Key 必然出现在前端网络请求中，属浏览器端 Key 的正常形态，靠白名单 + 配额控制——**Key 需为「浏览器端」类型并把实际访问源（localhost、Tailscale 主机名/IP）加入白名单，否则瓦片 403**；④ 其瓦片与搜索条款禁止持久缓存/批量下载——Workbox 运行时缓存对 tianditu 域名族保持关闭（vite.config.ts 的 `map-tiles` 正则刻意不含，勿加）。
 
@@ -478,10 +485,19 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **走查记录（IAB，2026-10-15，v3 合成事件双程验证）**：多线连续绘制（2 点成 1 线、按钮「结束参考线 · 1 条」）✅；红色实线（无 dash）✅；中点徽标已移除 ✅；**端点拖动位移与拖动位移精确一致且可重复**（(500,650)→(740,470) = +240,-180；再拖 →(590,670) = -150,+200）——v1/v2 中该断言恒为 (0,0)，v3 转绿 ✅；拖拽释放无误加 pending（端点数守恒）✅；结束清场复位 ✅。走查环境坑（诚实记录）：IAB 的 cua 坐标点击在个别标签页会整体失效（连 React 按钮都无效果，重开标签页恢复）；页面会被 IAB 自动重载清零状态（断言前先确认工具态）；SW 预缓存换版需注销 SW+清缓存；`document.hidden=true` 冻结 rAF 时 MarkerDrag 的图标更新停摆但 `_latlng` 与状态仍正常。
 - **走查记录（IAB，2026-10-25，中点徽标）**：画线即出徽标、每线一枚、中点 = 两端算术中点（截图目检 pill 压线）✅；**度数三重闭环**——屏幕像素几何反推（atan2 保形投影）113.87°→114°、110.3°→110°、拖动逐点 115°→120°→125° ✅；**线长 Mercator 反演 haversine 精确闭环**（反演 21.77km ↔ 徽标 21.8km；14.3km ↔ 14.3km）✅；**拖动实时刷新**（drag 中途三步徽标逐步跟随、零 React 链路生效），dragend 提交后终态无跳变 ✅；结束清场 0 徽标 0 端点 ✅；手机视口 390×844 徽标完整可见（115×22px）、中点精确 ✅；computed style 与拍板一致（墨黑底 rgba(12,10,9,.88) / 白字 / 红箭头 #ef4444 rotate(方位角) / 等宽 11px 700）✅。环境坑（延续）：本轮 IAB cua 通道整体失效（全程用页面内合成 MouseEvent 替代——直接派发到 `.leaflet-container`，注意这会绕过端点 icon 的 click 抑制、点在端点经纬度上仍会放点）；截图绘制表面异常（瓦片黑屏但 SVG/marker 层可见），视觉以 DOM computed style + 裁剪截图双轨为准；地图视野曾被环境意外平移一次（参考线经纬度固定、跟随地图移动属正确行为）。
 
+### 7.14 机位导出·高德「地图标记」（2026-10 交付）
+
+- **场景**：电脑不在身边的外出拍摄——出门前把选定的机位导出、上传高德，野外直接用手机高德 App 查看机位（描述含朝向/焦段/状态/备注）并一键导航。与 PWA（需服务可达）互补：高德方案**零基础设施、完全离线可用**，代价是快照不实时（野外不能新建机位）、无方位线/样张照片。
+- **官方导入规格（wia.amap.com「地图标记」批量导入，PC 端操作；2026-10 实测）**：必须用官方 Excel 模板（「标记位置」9 列：名称/*经度/*纬度/*地址/颜色/图标(外轮廓)/图标(填充物)/描述/文件夹）；**坐标 GCJ-02（官方导入说明明文）**；有经纬度时地址可空（系统优先按坐标匹配）；名称 ≤40 字、描述 ≤600 字；颜色填系统色序号 1–8（1 蓝 #7E97FF / 3 青 #4CC7FF / 5 金 #FFBF00，不填默认蓝）；文件夹支持 `a/b` 多级自动创建；单次 ≤5 万行 / ≤20MB；重复导入不覆盖（"位置编码"仅存在于官方批量导出的数据，自编该列是否触发替换待验证——首版不做幂等更新，用文件夹分批 + 旧标记手动清理）。**CSV 实测被拒**（带 BOM 与不带 BOM 均报"不支持的文件格式"，帮助文案与实际行为不符）——故导出格式定为模板填数 xlsx。
+- **契约**：`GET /api/export?format=amap&ids=&folder=`（`ExportParams`/`parseExportQuery` 见 §6.2，format 必填）；响应 xlsx 附件（`attachment; filename="shuttermap-amap-YYYYMMDD-HHmm.xlsx"`，ASCII 文件名规避编码问题）；只导出未删除机位（回收站条目永不出现在导出）；命中 0 个机位 → 400「没有可导出的机位」。GeoJSON 格式仍在候选队列。
+- **实现（零新依赖）**：`services/zip.ts` 自研 zip 读写（Node 内置 `zlib.deflateRawSync` + CRC32 查表；**EOCD 字段偏移是硬规范**——曾把 cdOffset 写到 14 与 cdSize 重叠，产出结构损坏的 zip，回读自检抓出）；`services/amapExport.ts` 读取 `assets/amap-template.xlsx`（官方模板原件入库约 1.9MB，模块级缓存；**高德改版模板时到 wia.amap.com 批量导入页重新下载替换该文件即可**），仅替换 sheet1 数据区——示例行删除、机位行以 inlineStr 单元格写入（与模板示例同构，XML 转义 `& < > "`），其余 sheet/样式/图片字节原样保留后重新打包。**SW 运行时缓存对 `/api/export` 保持关闭**（vite.config.ts 负向先行排除）：导出是 MB 级二进制下载，进 50 条上限的 api 缓存会挤掉正常接口数据、离线时还会回放旧文件。
+- **字段映射**：名称←机位名（40 字截断，空名→「未命名机位」）；经纬度←`wgs84ToGcj02` 输出 6 位小数（输出端转换，存储仍 WGS-84 §7.1）；地址←空；**颜色←拍摄状态**（unvisited=1 蓝 / visited=3 青 / shot=5 金，与项目徽标语义一致）；描述←`朝向：东90°/西265°；焦段：28-75mm；状态：已出片；标签：…；备注：…`（600 字截断、换行→「；」、定焦显示单值）；文件夹←查询参数 folder（缺省 `ShutterMap`）。
+- **验证（2026-10-25）**：typecheck + 测试 155/155（gcj02 真机锚点向量、模板填数 zip 回读自检：条目数一致/行数/示例行清除/XML 转义、契约冒烟 6 条）；隔离服务端到端（建点→导出→解包断言 + 400 反例）。**真机闭环（用户验收）**：三个郑州机位上传后位置零目视偏差（GCJ-02 精度实战合格）、颜色 2 蓝 + 1 金正确、描述完整、手机高德 App 内「地图标记」小程序查看 + 导航动线顺畅。
 
 ---
 
 ## 8. 目录结构
+
 
 ```
 shutter-map/
@@ -499,8 +515,10 @@ shutter-map/
 │  │  └─ main.tsx
 │  ├─ server/
 │  │  ├─ index.ts             # Hono 入口：/api + 静态 dist + /media
-│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts / health.ts
-│  │  ├─ services/            # images.ts / exif.ts / geocoder.ts（视野偏置代理，§7.8 回退源）/ backup.ts（在线备份）
+│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts / health.ts / export.ts（§7.14）
+│  │  ├─ services/            # images.ts / exif.ts / geocoder.ts（视野偏置代理，§7.8 回退源）/ backup.ts（在线备份）/
+│  │  │                       #   zip.ts（自研 zip 读写，Node 内置 zlib）/ amapExport.ts（高德模板填数导出，§7.14）
+│  │  ├─ assets/              # amap-template.xlsx：高德「地图标记」批量导入官方模板原件（§7.14，改版时重下替换）
 │  │  └─ db.ts                # better-sqlite3 初始化 + migration
 │  ├─ shared/
 │  │  ├─ api.ts               # ★ 接口契约：zod schema + 请求/响应类型（两端唯一依赖）
@@ -508,6 +526,7 @@ shutter-map/
 │  │  ├─ filter.ts            # 朝向环形 / 焦段重叠 / 标签匹配（两端复用，Vitest 覆盖）
 │  │  ├─ compass.ts           # 罗盘角归一化 / 屏幕向量→罗盘角 / 多方位批量归一化（§7.2，Vitest 覆盖）
 │  │  ├─ geo.ts               # 球面几何纯逻辑：两点距离 / 初始航向 / 点向射线投影（§7.13 延伸线，Vitest 覆盖）
+│  │  ├─ gcj02.ts             # WGS-84 → GCJ-02 输出端转换（§7.14，Vitest 覆盖，真机锚点向量）
 │  │  ├─ cluster.ts           # 地图缩放网格聚合分组（§7.9，Vitest 覆盖）
 │  │  ├─ sun.ts               # 太阳方位/黄金时刻纯逻辑（§7.10，Vitest 覆盖）
 │  │  └─ fov.ts               # FOV 取景锥纯逻辑（§7.11，Vitest 覆盖）
