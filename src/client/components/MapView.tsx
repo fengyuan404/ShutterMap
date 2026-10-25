@@ -40,11 +40,9 @@ export interface FovCone {
 
 export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
 
-/** 卫星档影像源（§7.15）：esri=现行 World Imagery / tdt=天地图 img_w+cia_w / s2=EOX 无云镶嵌 */
-export type SatSource = 'esri' | 'tdt' | 's2';
-
-/** EOX s2cloudless 可用年份（2016 已下架，2018–2023 实测全部可用，§7.15） */
-export const S2CLOUDLESS_YEARS = [2018, 2019, 2020, 2021, 2022, 2023] as const;
+/** 卫星档影像源（§7.15）：esri=现行 World Imagery / tdt=天地图 img_w+cia_w
+ *  （s2cloudless 无云镶嵌曾接入，2026-10-25 用户反馈 10m 分辨率不满足需求已移除） */
+export type SatSource = 'esri' | 'tdt';
 
 /**
  * 参考线工具状态（队列④，会话级不落库、零契约）：
@@ -87,8 +85,6 @@ interface MapViewProps {
   layer: BaseLayer;
   /** 卫星档影像源（§7.15）；'tdt' 未配置 Key 时渲染层回落 esri */
   satSource: SatSource;
-  /** s2cloudless 年份（仅 satSource='s2' 生效，TileLayer key 含年份切换即重挂） */
-  s2Year: number;
   tianditu: TiandituLayers | null;
   flyTarget: FlyTarget | null;
   locating: boolean;
@@ -908,7 +904,6 @@ export default function MapView({
   movingPos,
   layer,
   satSource,
-  s2Year,
   tianditu,
   flyTarget,
   locating,
@@ -942,8 +937,8 @@ export default function MapView({
     >
       {/* 各 TileLayer 显式 key：切换必须卸载重挂。同位置 TileLayer 若复用实例走 setUrl 补丁更新，
           会导致 attribution 残留与瓦片淡入竞态（2026-09 踩坑，见 AGENTS.md）。
-          卫星档内影像源切换（§7.15）同理：esri/tdt 双层/s2 各为一组、key 互不相同，
-          s2 切年份 key 含年份。tdt 未配置 Key 时回落 esri（兜底，App 侧另有 clamp）。 */}
+          卫星档内影像源切换（§7.15）同理：esri/tdt 双层各为一组、key 互不相同；
+          tdt 未配置 Key 时回落 esri（兜底，App 侧另有 clamp）。 */}
       {layer === 'standard' ? (
         <TileLayer
           key="osm"
@@ -953,17 +948,7 @@ export default function MapView({
           maxZoom={19}
         />
       ) : layer === 'satellite' ? (
-        satSource === 's2' ? (
-          // EOX s2cloudless：Sentinel-2 去云镶嵌，全图保证无云（§7.15）；10m 原生约 z15，z16 起服务端放大
-          <TileLayer
-            key={`s2c-${s2Year}`}
-            className="tile-sat"
-            attribution='Sentinel-2 cloudless © <a href="https://s2maps.eu">EOX IT Services</a>（含修改的 Copernicus Sentinel 数据）'
-            url={`https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-${s2Year}_3857/default/g/{z}/{y}/{x}.jpg`}
-            maxNativeZoom={16}
-            maxZoom={19}
-          />
-        ) : satSource === 'tdt' && tianditu?.imgUrl && tianditu?.ciaUrl ? (
+        satSource === 'tdt' && tianditu?.imgUrl && tianditu?.ciaUrl ? (
           // 天地图影像：img_w 影像底图 + cia_w 影像注记双层；不套 tile-tdt 定向滤镜（那是矢量路网压紫配方）
           <>
             <TileLayer

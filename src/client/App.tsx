@@ -46,8 +46,6 @@ export default function App() {
   const [layer, setLayer] = useState<BaseLayer>('standard');
   /** 卫星档影像源（§7.15）：会话级，不落库 */
   const [satSource, setSatSource] = useState<SatSource>('esri');
-  /** s2cloudless 年份（仅无云镶嵌源生效） */
-  const [s2Year, setS2Year] = useState<number>(2023);
   const [placing, setPlacing] = useState(false);
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null);
   const [moving, setMoving] = useState<MovingState | null>(null);
@@ -657,7 +655,6 @@ export default function App() {
         movingPos={moving ? { lat: moving.lat, lng: moving.lng } : null}
         layer={layer}
         satSource={satSource}
-        s2Year={s2Year}
         tianditu={tianditu}
         flyTarget={flyTarget}
         locating={locating}
@@ -870,14 +867,9 @@ export default function App() {
                 </button>
               ))}
             </div>
-            {layer === 'satellite' && (
-              <SatSourcePicker
-                value={satSource}
-                onChange={setSatSource}
-                year={s2Year}
-                onYearChange={setS2Year}
-                tdtAvailable={!!tianditu}
-              />
+            {/* 源条仅在配置天地图 Key 后随卫星档出现（未配置时只有 Esri 一个源，切换条无意义） */}
+            {layer === 'satellite' && tianditu && (
+              <SatSourcePicker value={satSource} onChange={setSatSource} />
             )}
           </div>
         </div>
