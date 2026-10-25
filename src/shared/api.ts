@@ -191,10 +191,10 @@ export function exportQueryToString(p: ExportParams): string {
 }
 
 // ---------------------------------------------------------------------------
-// 运行时配置（GET /api/config，已登记 §6.1 端点总览；背景见 §7.1/§7.8）
+// 运行时配置（GET /api/config，已登记 §6.1 端点总览；背景见 §7.1/§7.8/§7.15）
 // 天地图 Key 只存服务端（SHUTTERMAP_TIANDITU_KEY），此处下发的是已拼好 tk 的
 // 瓦片 URL 模板（{s}/{x}/{y}/{z} 由 Leaflet 填充），Key 不进前端构建产物；
-// null = 服务端未配置，前端隐藏天地图图层入口。
+// null = 服务端未配置，前端隐藏天地图图层入口（影像源切换器内隐藏天地图影像项）。
 // ---------------------------------------------------------------------------
 
 export interface AppConfigDTO {
@@ -202,6 +202,10 @@ export interface AppConfigDTO {
   tiandituVecUrl: string | null;
   /** 天地图中文注记模板（T=cva_w，叠加在矢量底图上） */
   tiandituCvaUrl: string | null;
+  /** 天地图卫星影像模板（T=img_w，卫星档影像源之一，§7.15） */
+  tiandituImgUrl: string | null;
+  /** 天地图影像注记模板（T=cia_w，叠加在卫星影像上，与 img 配对下发） */
+  tiandituCiaUrl: string | null;
   /**
    * 天地图搜索接口 base URL（含 tk，客户端只追加 &postStr=…）。
    * 搜索接口强制浏览器端访问（服务端调用 403「权限类型错误」），

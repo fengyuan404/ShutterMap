@@ -40,6 +40,12 @@ export interface FovCone {
 
 export type BaseLayer = 'standard' | 'satellite' | 'tianditu';
 
+/** 卫星档影像源（§7.15）：esri=现行 World Imagery / tdt=天地图 img_w+cia_w / s2=EOX 无云镶嵌 */
+export type SatSource = 'esri' | 'tdt' | 's2';
+
+/** EOX s2cloudless 可用年份（2016 已下架，2018–2023 实测全部可用，§7.15） */
+export const S2CLOUDLESS_YEARS = [2018, 2019, 2020, 2021, 2022, 2023] as const;
+
 /**
  * 参考线工具状态（队列④，会话级不落库、零契约）：
  * pending=已放、待与下一点配对的点；pairs=已完成的线段（A→B，两端均可拖微调）；整个 prop 为 null=工具关闭。
@@ -67,6 +73,8 @@ export interface RefLineState {
 export interface TiandituLayers {
   vecUrl: string;
   cvaUrl: string;
+  imgUrl: string;
+  ciaUrl: string;
 }
 
 interface MapViewProps {
@@ -77,6 +85,10 @@ interface MapViewProps {
   movingId: string | null;
   movingPos: { lat: number; lng: number } | null;
   layer: BaseLayer;
+  /** 卫星档影像源（§7.15）；'tdt' 未配置 Key 时渲染层回落 esri */
+  satSource: SatSource;
+  /** s2cloudless 年份（仅 satSource='s2' 生效，TileLayer key 含年份切换即重挂） */
+  s2Year: number;
   tianditu: TiandituLayers | null;
   flyTarget: FlyTarget | null;
   locating: boolean;
@@ -895,6 +907,8 @@ export default function MapView({
   movingId,
   movingPos,
   layer,
+  satSource,
+  s2Year,
   tianditu,
   flyTarget,
   locating,
@@ -926,8 +940,10 @@ export default function MapView({
       attributionControl
       className={`h-full w-full${placing ? ' placing' : ''}${moving ? ' moving' : ''}${refLine ? ' refline' : ''}`}
     >
-      {/* 四层显式 key：切换必须卸载重挂。同位置 TileLayer 若复用实例走 setUrl 补丁更新，
-          会导致 attribution 残留与瓦片淡入竞态（2026-09 踩坑，见 AGENTS.md） */}
+      {/* 各 TileLayer 显式 key：切换必须卸载重挂。同位置 TileLayer 若复用实例走 setUrl 补丁更新，
+          会导致 attribution 残留与瓦片淡入竞态（2026-09 踩坑，见 AGENTS.md）。
+          卫星档内影像源切换（§7.15）同理：esri/tdt 双层/s2 各为一组、key 互不相同，
+          s2 切年份 key 含年份。tdt 未配置 Key 时回落 esri（兜底，App 侧另有 clamp）。 */}
       {layer === 'standard' ? (
         <TileLayer
           key="osm"
@@ -937,13 +953,46 @@ export default function MapView({
           maxZoom={19}
         />
       ) : layer === 'satellite' ? (
-        <TileLayer
-          key="esri"
-          className="tile-sat"
-          attribution="Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics"
-          url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-          maxZoom={19}
-        />
+        satSource === 's2' ? (
+          // EOX s2cloudless：Sentinel-2 去云镶嵌，全图保证无云（§7.15）；10m 原生约 z15，z16 起服务端放大
+          <TileLayer
+            key={`s2c-${s2Year}`}
+            className="tile-sat"
+            attribution='Sentinel-2 cloudless © <a href="https://s2maps.eu">EOX IT Services</a>（含修改的 Copernicus Sentinel 数据）'
+            url={`https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-${s2Year}_3857/default/g/{z}/{y}/{x}.jpg`}
+            maxNativeZoom={16}
+            maxZoom={19}
+          />
+        ) : satSource === 'tdt' && tianditu?.imgUrl && tianditu?.ciaUrl ? (
+          // 天地图影像：img_w 影像底图 + cia_w 影像注记双层；不套 tile-tdt 定向滤镜（那是矢量路网压紫配方）
+          <>
+            <TileLayer
+              key="tdt-img"
+              className="tile-sat"
+              attribution='&copy; <a href="https://www.tianditu.gov.cn/">天地图</a>'
+              url={tianditu.imgUrl}
+              subdomains="01234567"
+              maxNativeZoom={18}
+              maxZoom={19}
+            />
+            <TileLayer
+              key="tdt-cia"
+              className="tile-sat"
+              url={tianditu.ciaUrl}
+              subdomains="01234567"
+              maxNativeZoom={18}
+              maxZoom={19}
+            />
+          </>
+        ) : (
+          <TileLayer
+            key="esri"
+            className="tile-sat"
+            attribution="Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics"
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            maxZoom={19}
+          />
+        )
       ) : tianditu ? (
         // 天地图 CGCS2000 与 WGS-84 厘米级一致（§7.1），marker 无需任何纠偏；
         // 矢量底图 vec_w + 中文注记 cva_w 两层叠加（注记层解决小区名等显示不全）

@@ -20,7 +20,8 @@ import { usePhotoMutations, useSpotPhotos } from './hooks/usePhotos';
 import { useAppConfig } from './hooks/useConfig';
 import type { MapBounds } from './lib/search';
 import { MIN_EXT_LENGTH_M } from './components/MapView';
-import type { BaseLayer, FlyTarget, FovCone, RefLineState, SunLines } from './components/MapView';
+import type { BaseLayer, FlyTarget, FovCone, RefLineState, SatSource, SunLines } from './components/MapView';
+import SatSourcePicker from './components/SatSourcePicker';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
 import type { FilterQuery, VisitStatus } from '../shared/types';
 
@@ -43,6 +44,10 @@ export default function App() {
   const { create, update, remove, restore, purge } = useSpotMutations();
 
   const [layer, setLayer] = useState<BaseLayer>('standard');
+  /** 卫星档影像源（§7.15）：会话级，不落库 */
+  const [satSource, setSatSource] = useState<SatSource>('esri');
+  /** s2cloudless 年份（仅无云镶嵌源生效） */
+  const [s2Year, setS2Year] = useState<number>(2023);
   const [placing, setPlacing] = useState(false);
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null);
   const [moving, setMoving] = useState<MovingState | null>(null);
@@ -83,11 +88,13 @@ export default function App() {
   /** 地图当前视野（moveend 上报，ref 存储不触发重渲染）：供搜索做视野内查询/偏置 */
   const mapBoundsRef = useRef<MapBounds | null>(null);
   const getMapBounds = useCallback(() => mapBoundsRef.current, []);
-  /** 天地图瓦片模板；null = 服务端未配置 Key（图层入口禁用） */
+  /** 天地图瓦片模板；null = 服务端未配置 Key（矢量底图档与卫星档影像源项均不可用） */
   const tianditu = useMemo(() => {
     const vec = appConfig?.tiandituVecUrl;
     const cva = appConfig?.tiandituCvaUrl;
-    return vec && cva ? { vecUrl: vec, cvaUrl: cva } : null;
+    const img = appConfig?.tiandituImgUrl;
+    const cia = appConfig?.tiandituCiaUrl;
+    return vec && cva && img && cia ? { vecUrl: vec, cvaUrl: cva, imgUrl: img, ciaUrl: cia } : null;
   }, [appConfig]);
   /** 可选底图集合：未配置天地图 Key 时不出现该档 */
   const layerOptions = (tianditu
@@ -310,10 +317,12 @@ export default function App() {
   // 切换选中机位时重置 FOV 焦段勾选（回到默认最长焦端）
   useEffect(() => setFovFocals(null), [selectedId]);
 
-  // 天地图依赖服务端下发的模板；配置消失（如重启未带 Key）时退回标准图层
+  // 天地图依赖服务端下发的模板；配置消失（如重启未带 Key）时退回标准图层；
+  // 卫星档影像源同理：天地图影像不可用时回落 Esri 现行（§7.15）
   useEffect(() => {
     if (layer === 'tianditu' && !tianditu) setLayer('standard');
-  }, [layer, tianditu]);
+    if (satSource === 'tdt' && !tianditu) setSatSource('esri');
+  }, [layer, satSource, tianditu]);
 
   useEffect(() => {
     if (!flash) return;
@@ -647,6 +656,8 @@ export default function App() {
         movingId={moving?.spot.id ?? null}
         movingPos={moving ? { lat: moving.lat, lng: moving.lng } : null}
         layer={layer}
+        satSource={satSource}
+        s2Year={s2Year}
         tianditu={tianditu}
         flyTarget={flyTarget}
         locating={locating}
@@ -699,7 +710,10 @@ export default function App() {
           </div>
         </div>
 
-        <div className="pointer-events-auto flex shrink-0 flex-wrap justify-end items-start gap-2">
+        {/* min-w-0（不用 shrink-0）：允许右簇收缩到可用宽度，flex-wrap 才能在窄视口把放不下的
+            控件换到第二行——shrink-0 会让容器保持内容宽，手机端按钮溢出视口外（2026-10-25 实测
+            355px 视口下「切换底图」右缘 410px、影像源切换器右缘 563px，右簇 490px 单行不换行） */}
+        <div className="pointer-events-auto flex min-w-0 flex-wrap justify-end items-start gap-2">
           <button
             type="button"
             onClick={() => setClusterOn((v) => !v)}
@@ -852,6 +866,16 @@ export default function App() {
               </button>
             ))}
           </div>
+          {/* 卫星档激活时的影像源切换器（§7.15）：双端同一控件，放顶部工具栏（全局开关不放抽屉的教训） */}
+          {layer === 'satellite' && (
+            <SatSourcePicker
+              value={satSource}
+              onChange={setSatSource}
+              year={s2Year}
+              onYearChange={setS2Year}
+              tdtAvailable={!!tianditu}
+            />
+          )}
         </div>
       </header>
 

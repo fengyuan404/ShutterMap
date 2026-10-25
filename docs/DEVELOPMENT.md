@@ -36,7 +36,7 @@
 ### 2.1 MVP（M1–M4，第一期交付）
 
 **地图核心**
-- 底图图层切换：OpenStreetMap 标准图 / Esri World Imagery 卫星影像（均免费、无需 API Key）；可选第三档**天地图矢量图 + 中文注记**（服务端配置 `SHUTTERMAP_TIANDITU_KEY` 后出现，中文小区/楼栋注记更全；CGCS2000 与 WGS-84 厘米级一致、零纠偏，Key 管理见 §7.1）。天地图层配色 = 压暗基调 + SVG 定向滤镜（`tdt-calm`，只降高速紫色带饱和度，路网退后不抢机位标记，配方见 `SvgFilters.tsx`）；四个 TileLayer 均以显式 key 强制重挂——同位置复用 + setUrl 属性更新会引发 attribution 残留与瓦片淡入竞态。
+- 底图图层切换：OpenStreetMap 标准图 / Esri World Imagery 卫星影像（均免费、无需 API Key）；可选第三档**天地图矢量图 + 中文注记**（服务端配置 `SHUTTERMAP_TIANDITU_KEY` 后出现，中文小区/楼栋注记更全；CGCS2000 与 WGS-84 厘米级一致、零纠偏，Key 管理见 §7.1）。天地图层配色 = 压暗基调 + SVG 定向滤镜（`tdt-calm`，只降高速紫色带饱和度，路网退后不抢机位标记，配方见 `SvgFilters.tsx`）；所有 TileLayer 均以显式 key 强制重挂——同位置复用 + setUrl 属性更新会引发 attribution 残留与瓦片淡入竞态。**卫星档内可切换影像源**（Esri 现行 / 天地图影像 / 无云镶嵌 S2，见 §7.15），解决现行卫星图部分区域云层遮挡。
 - **地点搜索**：地图上的搜索框，输入地名/POI（支持中文，优先当前视野范围，§7.8），下拉候选（带行政区辅助分辨同名），选中后地图飞行定位并放置 10 秒落点图钉；定位后可直接在目标处点选建机位。
 - **建机位主流程（三步）**：点击"添加机位"进入放置模式 → 在地图上点选位置（或搜索定位后点选，或手机端用"标记我所在位置"）→ 弹出表单填写保存，添加成功。表单仅名称必填度最低（可为空，默认"未命名机位"），保证 10 秒内完成一个机位的录入；其余字段（朝向/焦段/标签/备注）随时可补。
 - 机位标记：标记点带朝向箭头（按朝向角度旋转）；点击查看详情；**位置不可直接拖动**——调整位置须在编辑表单点「更改位置」进入移动模式（拖动标记或点击地图取点，底部横幅实时显示草稿坐标），「确定」才落库、「取消」保持原位；防止手误拖动导致机位坐标永久偏移。
@@ -78,7 +78,7 @@
 | **参考线延伸线（2026-10 已交付，优化队列⑦）** | 在已画线段一端沿「背离另一端」射线延伸：**双击端点切换创建/移除**（默认长度=主线长度，两端各至多一条可并存；拖回端点 <10m 也视为收回）；尾点可拖但**约束在射线上**（`projectPointOnRay` 投影 + clamp ≥0，只能改长度不能改方向）；主线端点移动时延伸线实时跟随且保持长度重投影；**样式拍板：红色虚线但不降透明度**（仅以虚线区分主线）；`shared/geo.ts` 纯函数带单测；RefLineLayer v3 命令式 store 扩展 | — |
 | **机位导出·高德「地图标记」（2026-10 已交付，见 §7.14）** | `GET /api/export?format=amap`：工具栏「导出」→ 面板选范围（当前筛选命中 / 全部未删除）与文件夹（默认 `ShutterMap`）→ 生成官方模板填数 xlsx（GCJ-02 输出端转换、状态映射颜色、字段进描述列）；PC 上传 wia.amap.com、手机高德 App 内「地图标记」小程序查看导航，零基础设施完全离线 | — |
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——导出路由已随 amap 格式落地（§7.14），geojson 格式与 import 仍待实现；`data/` 目录整目录拷贝即全量备份 | — |
-| 天地图影像档（**未实现**） | img_w + cia_w：带中文注记的卫星图，底图注记粒度天花板的补位方案；接入成本与矢量档相同（§7.1） | — |
+| 卫星档影像源切换器（2026-10-25 已交付，见 §7.15） | 卫星档内单选影像源：**Esri 现行（默认）/ 天地图影像 img_w+cia_w（V2 候选「天地图影像档」并入本条交付）/ EOX s2cloudless 无云镶嵌（2018–2023 按年份切换）**——解决现行卫星图部分区域云层遮挡；含 Esri Wayback 国内不可达的实测记录（走代理环境可复活，架构已预留插槽） | — |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
 | 结构化“最佳时机”字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
 | HEIC 服务端转码评估 | 浏览器 canvas 或 libheif（§7.4）；相机直出 HEIC 才有实际需求 | — |
@@ -296,6 +296,8 @@ export interface GeocodeResult { name: string; lat: number; lng: number; region?
 export interface AppConfigDTO {
   tiandituVecUrl: string | null;    // 矢量底图瓦片模板（T=vec_w）
   tiandituCvaUrl: string | null;    // 中文注记瓦片模板（T=cva_w）
+  tiandituImgUrl: string | null;    // 卫星影像瓦片模板（T=img_w，§7.15 卫星档影像源）
+  tiandituCiaUrl: string | null;    // 影像注记瓦片模板（T=cia_w，叠加在影像上）
   tiandituSearchUrl: string | null; // 搜索接口 base URL（浏览器直连，§7.8）
 }
 
@@ -506,6 +508,24 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **验证（2026-10-25）**：typecheck + 测试 155/155（gcj02 真机锚点向量、模板填数 zip 回读自检：条目数一致/行数/示例行清除/XML 转义、契约冒烟 6 条）；隔离服务端到端（建点→导出→解包断言 + 400 反例）。**真机闭环（用户验收）**：三个郑州机位上传后位置零目视偏差（GCJ-02 精度实战合格）、颜色 2 蓝 + 1 金正确、描述完整、手机高德 App 内「地图标记」小程序查看 + 导航动线顺畅。
 - **走查记录（IAB，2026-10-25，3016 隔离服务 + 4 种子机位含 1 软删除）**：无筛选默认「全部 3 个」（软删除不计入），生成下载提示 `shuttermap-amap-*.xlsx（3 个机位）`✅；设「夜间」标签筛选后重开面板默认「当前筛选命中 1 个」、下载 1 个机位 ✅；回收站模式强制默认「全部」且计数排除回收站条目 ✅；390×844 手机视口导出按钮 30×30 可见、无横向溢出，面板内容盒 366×576 完整在视口内（遮罩层 0.4px 亚像素溢出属 fixed 取整伪影，非缺陷）✅。IAB Playwright click 超时（已知环境坑），全程页面内 `el.click()`。
 
+### 7.15 卫星档影像源切换器（2026-10 交付）
+
+- **背景**：Esri 现行卫星图部分区域有云层遮挡，希望切到无云影像参考（用户需求：在卫星图页面新增切换卫星图源的功能，天地图矢量档不动）。
+- **可行性实测（2026-10-25，本机网络）**：
+  - 「当前源的历史版本」= Esri World Imagery Wayback：官方产品，2014-02-20 起共 197 个版本快照（最新 2026-09-24），配置 JSON 在 `s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json`（该 S3 可达），瓦片模板 `https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/{release}/{z}/{y}/{x}`，与 Leaflet 直接兼容、免 Key。**但瓦片域名 `wayback.maptiles.arcgis.com` 在国内网络不可达**：DNS 应答轮换污染（先后解析到 103.246.246.144 / 202.160.130.52，均非 AWS CloudFront 正常段；223.5.5.5/119.29.29.29/8.8.8.8 UDP 查询被劫持返回空，DoH 亦超时），IPv4/双栈 TCP 连接 10s 超时；Esri Clarity（`clarity.maptiles.arcgis.com`）已 301 并入 wayback 同域同挂；同机 `server.arcgisonline.com` 秒通可对照，判定为针对性阻断而非本机网络问题。**将来部署环境若走代理（如 NAS + Tailscale 出口）可复活**——架构按多源切换器设计，再注册一个源即可。
+  - 「增加替代卫星源」可行：**天地图影像 img_w**（复用现有浏览器 Key；无 tk 请求实测返回 418，与 vec_w 同一 DataServer 鉴权机制，域名白名单同域生效）+ **EOX s2cloudless**（Sentinel-2 逐像素去云镶嵌，全图保证无云；**2018–2023 六个年份版本全部实测可用**（2016 已 404 下架）；10m 分辨率仅街区级（z14 可辨主干道/操场、无单体楼栋轮廓），定位是「有云时保底看清地面」+「不同年份地物变化参考」；免 Key，attribution CC BY 4.0；实测 ~1s 出图）。
+  - **不接入的源**：高德/腾讯卫星（GCJ-02 坐标系，破坏「坐标全链路 WGS-84」铁律且条款风险）、Google/Bing/Mapbox（Key/ToS 门槛，违背不新增重量级依赖约束）。
+- **契约**：`AppConfigDTO` 新增 `tiandituImgUrl` / `tiandituCiaUrl`（img_w/cia_w 已拼 tk 模板；null=未配置 Key）。零 DB、零新依赖。
+- **渲染（MapView 卫星分支按 `satSource: 'esri' | 'tdt' | 's2'` 渲染三组，沿用显式 key 强制重挂铁律）**：
+  - `esri`（默认）：现行 World_Imagery，逐像素不变；
+  - `tdt`：img_w 底图 + cia_w 影像注记双层（subdomains t0–t7、maxNativeZoom 18）；**不套 `tile-tdt` 定向滤镜**（那是矢量路网的压紫配方，影像不动滤镜不压暗）；
+  - `s2`：`https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-{year}_3857/default/g/{z}/{y}/{x}.jpg`（year ∈ 2018–2023，默认 2023；TileLayer key 含年份，切换即重挂）；maxNativeZoom 16（10m 原生约 z15、z16 为服务端放大）；attribution「Sentinel-2 cloudless © EOX IT Services（含修改的 Copernicus Sentinel 数据）」。
+- **UI（SatSourcePicker）**：卫星档激活时工具栏出现「影像源」popover 按钮（**双端同一控件，放顶部工具栏**——沿用「全局开关不放抽屉」教训）：面板内三个源单选 + s2 激活时 2018–2023 年份 chips；未配置 Key 时「天地图影像」项隐藏；`satSource='tdt'` 时 Key 消失（配置移除）自动回落 esri（与底图档 clamp 同型）。
+- **SW 缓存**：`tiles.maps.eox.at` 并入瓦片 CacheFirst 规则（与 OSM/Esri 同 cacheName，LRU 300 条/14 天）；天地图域名照旧排除（条款禁持久缓存）。
+- **走查记录（IAB，2026-10-25，3021 真 Key / 3022 无 Key 隔离服务 + 2 种子机位）**：无 Key 态——`/api/config` 五字段全 null、底图档仅「标准/卫星」、影像源面板仅两项（Esri/无云）天地图影像隐藏 ✅；真 Key 态——面板三项齐全（Esri 默认选中）；切无云镶嵌 → 24 张瓦片全部 `tiles.maps.eox.at`、attribution「Sentinel-2 cloudless © EOX IT Services（含修改的 Copernicus Sentinel 数据）」、年份 chips 2018–2023 出现，切 2018 → 24 张 `s2cloudless-2018` / 0 张 2023 残留（key 含年份强制重挂生效）✅；切天地图影像 → img_w 24 张 + cia_w 24 张双层（t0–t7 轮转、URL 带真实 tk）、attribution「© 天地图」✅；**marker 三源零漂移**（(659,326)/(591,365) 逐像素一致）✅；标准↔卫星档往返 picker 随层出现/消失、attribution 干净无残留 ✅；`dist/sw.js` 实含 `tiles\.maps\.eox\.at` CacheFirst（map-tiles）规则且不含 tianditu 域名 ✅；**img_w 真 Key 出图三重旁证**——curl（浏览器 UA+Referer）200 image/jpg、页面内资源计时真实传输 0.5–2.8s、同 Key 同机制 vec_w 在同一浏览器实渲 44 张（IAB 隐藏页冻结图像解码导致 naturalWidth 不就绪，像素级渲染未能在本环境直接取证，待用户可见浏览器复核）。
+- **顺带修复既有布局缺陷（手机视口工具栏溢出，走查中抓到）**：header 右簇原 `shrink-0` 阻止收缩，flex-wrap 永不触发——355px 视口（390 物理宽）下「切换底图」右缘 410px、影像源按钮右缘 563px 均在视口外不可见不可点（影像源切换器之前的所有走查均未覆盖此按钮故未暴露）。改 `min-w-0` 后手机端三行排布（y 12/50/91）全部入视口、面板 fits（87→343）；桌面 1280 回归单行无变化。**教训：走查工具栏类改动必须验证新增控件在窄视口下的位置，`shrink-0` 与 `flex-wrap` 是互斥意图。**
+- **走查环境坑（新增）**：① 天地图瓦片接口按 **User-Agent 拒非浏览器请求**（curl 默认 UA → 403「Key权限类型为:浏览器端，请使用浏览器访问」code 301012；带浏览器 UA 即 200）——验证瓦片可达性时 curl 必须带 `-A "Mozilla/…"`；② **IAB 隐藏页（document.hidden=true）会冻结跨域图像的解码/呈现**：Leaflet 瓦片 <img> 的 onload/naturalWidth 不就绪（`.leaflet-tile-loaded` 为 0）但网络层照常请求（PerformanceResourceTiming 可见真实传输时长）；`visibility.set(true)` 拉不起被遮挡的主窗口；同源 fetch 不受影响；判定方法=同源探针 + 资源计时对照；③ 跨域瓦片的 `encodedBodySize/transferSize` 恒为 0（无 Timing-Allow-Origin 头的隐私行为），不能用来判成败。
+
 ---
 
 ## 8. 目录结构
@@ -520,7 +540,7 @@ shutter-map/
 │  │  ├─ App.tsx              # 应用外壳：布局/筛选状态/地图-列表联动编排
 │  │  ├─ components/          # MapView（marker/聚合/太阳线/FOV 渲染均内联为其子层）/ SpotForm / SpotDetail /
 │  │  │                       #   SpotCard / FilterBar / PlaceSearch / CompassControl / PhotoViewer /
-│  │  │                       #   BackupManager / ExportPanel（§7.14）/ Modal / SvgFilters / UpdatePrompt
+│  │  │                       #   BackupManager / ExportPanel（§7.14）/ SatSourcePicker（§7.15）/ Modal / SvgFilters / UpdatePrompt
 │  │  ├─ hooks/               # useSpots / usePhotos / useConfig
 │  │  ├─ lib/api.ts           # api.get/post/... 泛型封装，绑定 shared/api.ts 契约
 │  │  ├─ lib/search.ts        # 搜索编排：天地图视野内搜索（直连）→ 服务端代理回退（§7.8）

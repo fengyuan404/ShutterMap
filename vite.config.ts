@@ -40,8 +40,9 @@ export default defineConfig({
           {
             // 瓦片：CacheFirst，LRU 300 条 / 14 天（§7.5 野外弱网可用）。
             // 天地图（t{0-7}.tianditu.gov.cn 瓦片 + api.tianditu.gov.cn 搜索接口）按其
-            // 服务条款禁止持久缓存/批量下载，刻意不在此列（§7.1/§7.8），勿加
-            urlPattern: /^https:\/\/(tile\.openstreetmap\.org|server\.arcgisonline\.com)\/.*/i,
+            // 服务条款禁止持久缓存/批量下载，刻意不在此列（§7.1/§7.8），勿加。
+            // tiles.maps.eox.at = 卫星档无云镶嵌 s2cloudless（§7.15，可缓存）
+            urlPattern: /^https:\/\/(tile\.openstreetmap\.org|server\.arcgisonline\.com|tiles\.maps\.eox\.at)\/.*/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'map-tiles',
