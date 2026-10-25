@@ -4,7 +4,7 @@ import { MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvent
 import type { SpotDTO } from '../../shared/api';
 import { UNCLUSTER_ZOOM, clusterSpots } from '../../shared/cluster';
 import type { SingleGroup } from '../../shared/cluster';
-import { normalizeBearing } from '../../shared/compass';
+import { compassAngleFromVector, normalizeBearing } from '../../shared/compass';
 import { fovConePoints, horizontalFovDeg } from '../../shared/fov';
 import { haversineDistanceM, initialBearingDeg, projectPointOnRay } from '../../shared/geo';
 import { destinationPoint } from '../../shared/sun';
@@ -529,8 +529,9 @@ export const MIN_EXT_LENGTH_M = 10;
  * v3.3（同日迭代）：徽标姿态沿屏——旋转贴线（屏幕角，Leaflet 折线是投影平面直线；西半圈翻转保文字可读）
  * + 屏长自适应（线变短先等比缩小到 0.55×、再短整枚隐藏）；地图缩放不经过 React，
  * 补挂 zoomend/moveend 对全部徽标重算（moveend 覆盖平移边缘态）。
- * v3.4（同日再迭代，用户反馈两轮收敛）：删箭头（纯文本徽标）；**不随线旋转、保持水平**，
- * 位置 = 线段中点正上方贴线（底边间隙 = BADGE_OFFSET_GAP_PX 随 scale 缩放），水平与线中点对齐。
+ * v3.5（同日再迭代，用户明确「和参考线水平」= **pill 与参考线平行**）：恢复 v3.3 的旋转贴线 + 法向偏出
+ * （平行贴在线旁、沿线居中、不压线），保留 v3.4 的删箭头（纯文本）。历史教训：v3.3 实现已满足该诉求，
+ * 但用户端 SW 旧 bundle 未换新导致误判，错误改成水平 pill（v3.4）后再被纠正回来。
  */
 function RefLineLayer({
   line,
@@ -609,10 +610,13 @@ function RefLineLayer({
     store.extLines[idx]?.setLatLngs(segments);
   };
 
-  /** 中点徽标刷新（v3.4：水平 pill 贴线旁 + 沿线水平居中；v3.3 屏长自适应保留）：
-   *  数值 = 大地测量（initialBearingDeg / haversineDistanceM）；
-   *  位置 = 线段中点正上方贴线（pill 底边与线的间隙 = BADGE_OFFSET_GAP_PX，随 scale 缩放），
-   *  水平方向与线段中点对齐——**不随线旋转、保持水平可读**（用户拍板「水平居中」）；
+  /** 中点徽标刷新（v3.5 最终形态：pill **与参考线平行**、贴线旁、沿线居中；屏长自适应保留）：
+   *  数值 = 大地测量（initialBearingDeg / haversineDistanceM）；姿态 = 屏幕几何——
+   *  平行旋转角 = screenAngle−90（CSS rotate 基线「水平向右」与罗盘基线「正北」差 90°，
+   *  直接 rotate(screenAngle) 会垂直于线——v3.3 数值断言同义反复掩盖了它，截图目检才实锤），
+   *  归入 (−90,90] 保文字不倒立；
+   *  位置 = 线中点沿「垂直于线」的法向偏出（半高×scale + 间隙）——pill 平行贴在线旁、
+   *  沿线方向仍居中、不遮挡线本体（法向统一屏幕朝上一侧，垂直线统一朝左）；
    *  屏长自适应：线比徽标短先等比缩小（下限 BADGE_MIN_SCALE），连下限都放不下整枚隐藏；
    *  直接改 icon 内部节点（不 setIcon 重建），端点拖动与 zoomend/moveend 均实时调用 */
   const refreshBadge = (idx: number) => {
@@ -629,16 +633,35 @@ function RefLineLayer({
     // 屏长自适应：visibility 不影响布局宽度，offsetWidth 随时可测（display:none 会测到 0）
     const aPt = map.latLngToContainerPoint(c.a);
     const bPt = map.latLngToContainerPoint(c.b);
+    const screenAngle = compassAngleFromVector(bPt.x - aPt.x, bPt.y - aPt.y);
+    // pill 长轴与线平行：CSS rotate 基线是「水平向右」，罗盘角基线是「正北」——
+    // rotate 必须为 screenAngle−90 才平行（此前直接 rotate(screenAngle) 实际与线垂直 90° 的根因）；
+    // 再归入 (−90,90]（轴线等价 ±180°）保文字不倒立
+    let pillAngle = screenAngle - 90;
+    if (pillAngle > 90) pillAngle -= 180;
+    if (pillAngle <= -90) pillAngle += 180;
     const linePx = aPt.distanceTo(bPt);
     const pillW = pill.offsetWidth;
     const tooShort = linePx < BADGE_MIN_SCALE * pillW + BADGE_FIT_SLACK_PX;
     pill.style.visibility = tooShort ? 'hidden' : '';
     if (tooShort) return;
     const scale = Math.min(1, Math.max(BADGE_MIN_SCALE, linePx / (pillW + BADGE_FIT_SLACK_PX)));
-    pill.style.transform = `translate(-50%,-50%) scale(${scale})`;
-    // 位置：线段中点正上方贴线（底边间隙随 scale 缩放），水平与线中点对齐
+    pill.style.transform = `translate(-50%,-50%) rotate(${pillAngle}deg) scale(${scale})`;
+    // 位置：线中点 + 垂直法向偏移（半高×scale + 间隙），pill 平行贴线、不压线
+    const dx = bPt.x - aPt.x;
+    const dy = bPt.y - aPt.y;
+    const len = Math.hypot(dx, dy) || 1;
+    let nx = -dy / len;
+    let ny = dx / len;
+    if (ny > 0 || (ny === 0 && nx > 0)) {
+      nx = -nx;
+      ny = -ny;
+    }
     const offsetPx = (pill.offsetHeight / 2) * scale + BADGE_OFFSET_GAP_PX;
-    const pos = map.containerPointToLatLng([(aPt.x + bPt.x) / 2, (aPt.y + bPt.y) / 2 - offsetPx]);
+    const pos = map.containerPointToLatLng([
+      (aPt.x + bPt.x) / 2 + nx * offsetPx,
+      (aPt.y + bPt.y) / 2 + ny * offsetPx,
+    ]);
     badge.setLatLng(pos);
   };
 
