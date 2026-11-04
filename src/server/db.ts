@@ -92,4 +92,9 @@ function migrate(db: Database.Database): void {
   if (!spotCols.some((c) => c.name === 'visit_status')) {
     db.exec("ALTER TABLE spots ADD COLUMN visit_status TEXT NOT NULL DEFAULT 'unvisited'");
   }
+
+  // 老库升级（区域标记 §7.16）：标记类型列，默认 'spot'（ALTER 带默认值存量行全部保持机位语义，零回填）
+  if (!spotCols.some((c) => c.name === 'kind')) {
+    db.exec("ALTER TABLE spots ADD COLUMN kind TEXT NOT NULL DEFAULT 'spot'");
+  }
 }

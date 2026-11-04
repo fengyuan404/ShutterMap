@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from './Modal';
 import CompassControl from './CompassControl';
+import { api } from '../lib/api';
 import { MAX_DIRECTIONS, normalizeDirectionsDeg } from '../../shared/compass';
 import { sectorOf } from './SpotDetail';
 import type { SpotCreateInput, SpotDTO } from '../../shared/api';
-import type { DirectionSector } from '../../shared/types';
+import type { DirectionSector, SpotKind } from '../../shared/types';
 
 const SECTOR_ZH: Record<DirectionSector, string> = {
   N: '北',
@@ -17,8 +18,14 @@ const SECTOR_ZH: Record<DirectionSector, string> = {
   NW: '西北',
 };
 
+const SPOT_KIND_ZH: Record<SpotKind, string> = {
+  spot: '机位',
+  area: '区域',
+};
+
 /** 表单未保存内容的快照：进入"更改位置"移动模式前暂存，返回时恢复 */
 export interface SpotFormDraft {
+  kind: SpotKind;
   name: string;
   directionsDeg: number[];
   focalMin: string;
@@ -47,7 +54,10 @@ interface SpotFormProps {
   onRelocate?: (draft: SpotFormDraft) => void;
 }
 
-/** 机位表单：名称可空（展示为"未命名机位"），保证 10 秒录入（§2.1） */
+/**
+ * 机位/区域表单（§7.16）：顶部类型二选一，区域隐藏朝向/焦段（纯减法，数据保留）；
+ * 名称可空（展示为"未命名机位/区域"），保证 10 秒录入（§2.1）
+ */
 export default function SpotForm({
   target,
   spot,
@@ -60,6 +70,9 @@ export default function SpotForm({
   onSubmit,
   onRelocate,
 }: SpotFormProps) {
+  // 标记类型（§7.16）：新建缺省机位；编辑可互转（朝向/焦段数据保留仅不再展示）
+  const [kind, setKind] = useState<SpotKind>(draft?.kind ?? spot?.kind ?? 'spot');
+  const isArea = kind === 'area';
   const [name, setName] = useState(draft?.name ?? spot?.name ?? '');
   // 多方位（队列①）：拨盘编辑当前选中方位，chips 增删；最多 MAX_DIRECTIONS 个
   const [directions, setDirections] = useState<number[]>(
@@ -83,6 +96,28 @@ export default function SpotForm({
     () => suggestions.filter((t) => !tags.includes(t)).slice(0, 8),
     [suggestions, tags],
   );
+
+  // 区域名称预填（§7.16）：新建区域时用反查地名填默认名（景区/山名直接可读）；
+  // 仅在用户尚未输入时回填（name 仍为空才写），失败静默——点选建点本就有坐标，预填是增益不是依赖
+  const prefillTriedRef = useRef('');
+  useEffect(() => {
+    if (!isArea || spot) return;
+    const key = `${target.lat},${target.lng}`;
+    if (prefillTriedRef.current === key) return;
+    prefillTriedRef.current = key;
+    let cancelled = false;
+    api
+      .reverseGeocode(target.lat, target.lng)
+      .then((r) => {
+        if (!cancelled && r.name && name === '') setName(r.name.slice(0, 120));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // name 故意不入依赖：预填只在拿到结果时判断一次当前值
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isArea, spot, target.lat, target.lng]);
 
   const sel = Math.min(selIdx, Math.max(directions.length - 1, 0));
   const activeDirection = directions.length > 0 ? directions[sel] : null;
@@ -127,9 +162,10 @@ export default function SpotForm({
       name: name.trim().slice(0, 120),
       lat: target.lat,
       lng: target.lng,
-      directionsDeg: normalizeDirectionsDeg(directions),
-      focalMin: lo,
-      focalMax: hi,
+      kind,
+      directionsDeg: isArea ? [] : normalizeDirectionsDeg(directions),
+      focalMin: isArea ? null : lo,
+      focalMax: isArea ? null : hi,
       tags: tags.length ? tags : undefined,
       notes: notes || undefined,
     });
@@ -137,8 +173,8 @@ export default function SpotForm({
 
   return (
     <Modal
-      title={spot ? '编辑机位' : '新机位'}
-      eyebrow={spot ? `EDIT · ${spot.id}` : 'NEW SPOT'}
+      title={spot ? (isArea ? '编辑区域' : '编辑机位') : isArea ? '新区域' : '新机位'}
+      eyebrow={spot ? `EDIT · ${spot.id}` : isArea ? 'NEW AREA' : 'NEW SPOT'}
       onClose={onCancel}
     >
       <form
@@ -148,6 +184,35 @@ export default function SpotForm({
           submit();
         }}
       >
+        {/* 标记类型（§7.16）：二选一；区域=大范围自然风光目的地（景区/徒步路线），机位=精确点位 */}
+        <div>
+          <span className="mb-1 block text-xs text-fog">类型</span>
+          <div className="flex gap-1.5">
+            {(['spot', 'area'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setKind(k)}
+                aria-pressed={kind === k}
+                title={
+                  k === 'area'
+                    ? '区域：大范围自然风光目的地（景区/徒步路线/起点），无需精确点位'
+                    : '机位：精确点位（城市机位，精确到楼）'
+                }
+                className={`flex-1 rounded-md border px-3 py-2 text-sm transition-colors ${
+                  kind === k
+                    ? k === 'area'
+                      ? 'border-area/60 bg-area/15 text-area'
+                      : 'border-gold/60 bg-gold/15 text-gold'
+                    : 'border-line text-fog hover:text-chalk'
+                }`}
+              >
+                {SPOT_KIND_ZH[k]}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <label className="block">
           <span className="mb-1 block text-xs text-fog">名称</span>
           <input
@@ -155,11 +220,13 @@ export default function SpotForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
-            placeholder="未命名机位"
+            placeholder={isArea ? '未命名区域（会尝试按位置自动填入地名）' : '未命名机位'}
             className="w-full rounded-md border border-line bg-white/[0.04] px-3 py-2 text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none"
           />
         </label>
 
+        {/* 朝向/焦段为机位语义（区域是纯减法，数据保留只是不再展示，转回机位数据还在） */}
+        {!isArea && (
         <div className="rounded-md border border-line bg-white/[0.02] p-3">
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="text-xs text-fog">朝向（镜头指向，正北为 0°，可记多个）</span>
@@ -210,7 +277,9 @@ export default function SpotForm({
             </div>
           )}
         </div>
+        )}
 
+        {!isArea && (
         <div>
           <span className="mb-1 block text-xs text-fog">焦段（mm，可留空）</span>
           {spot && spot.focalMin == null && focalSuggestion != null && focalMin === '' && (
@@ -266,6 +335,7 @@ export default function SpotForm({
             </label>
           </div>
         </div>
+        )}
 
         <div>
           <span className="mb-1 block text-xs text-fog">标签（回车添加）</span>
@@ -331,6 +401,7 @@ export default function SpotForm({
               type="button"
               onClick={() =>
                 onRelocate({
+                  kind,
                   name,
                   directionsDeg: normalizeDirectionsDeg(directions),
                   focalMin,
@@ -366,7 +437,7 @@ export default function SpotForm({
             disabled={saving}
             className="rounded-md bg-gold px-4 py-2 text-sm font-medium text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            {saving ? '保存中…' : '保存机位'}
+            {saving ? '保存中…' : isArea ? '保存区域' : '保存机位'}
           </button>
         </div>
       </form>

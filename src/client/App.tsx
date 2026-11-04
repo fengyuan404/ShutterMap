@@ -23,7 +23,7 @@ import { MIN_EXT_LENGTH_M } from './components/MapView';
 import type { BaseLayer, FlyTarget, FovCone, RefLineState, SatSource, SunLines } from './components/MapView';
 import SatSourcePicker from './components/SatSourcePicker';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
-import type { FilterQuery, VisitStatus } from '../shared/types';
+import type { FilterQuery, SpotKind, VisitStatus } from '../shared/types';
 
 /** 表单目标：新建（坐标）或编辑（机位） */
 interface FormTarget {
@@ -70,6 +70,8 @@ export default function App() {
   const [undoIds, setUndoIds] = useState<string[] | null>(null);
   /** 低缩放级别聚合邻近机位（§7.9），默认开启 */
   const [clusterOn, setClusterOn] = useState(true);
+  /** 区域名称标签开关（§7.16 拍板：做但默认关）：开 = 区域 marker 常显名称 pill */
+  const [areaNames, setAreaNames] = useState(false);
   /** 搜索落点图钉：选中候选后飞行定位的目标标记，10 秒自动消失 */
   const [searchPin, setSearchPin] = useState<{ lat: number; lng: number } | null>(null);
   /** 参考线工具（队列④，会话级不落库）：非 null=工具开启；pending=待配对点，pairs=已完成线段（可多条） */
@@ -113,6 +115,7 @@ export default function App() {
   );
   const hasFilter =
     !!filter.q ||
+    !!filter.kinds?.length ||
     !!filter.directionSectors?.length ||
     filter.focal != null ||
     !!filter.focalBand ||
@@ -120,6 +123,7 @@ export default function App() {
     !!filter.tags?.length;
   const filterCount =
     (filter.q ? 1 : 0) +
+    (filter.kinds?.length ? 1 : 0) +
     (filter.directionSectors?.length ? 1 : 0) +
     (filter.focal != null ? 1 : 0) +
     (filter.focalBand ? 1 : 0) +
@@ -147,12 +151,26 @@ export default function App() {
   );
   const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
 
-  /** 拍摄状态统计（队列③，拍板：只在筛选模式下显示——随 FilterBar 呈现）：按当前列表数据源统计 */
-  const visitCounts = useMemo(() => {
-    const counts = { unvisited: 0, visited: 0, shot: 0 };
-    for (const s of spots) counts[s.visitStatus] += 1;
+  /** 标记类型计数（§7.16）：类型 chips 上的「机位 N / 区域 M」，按当前列表数据源统计 */
+  const kindCounts = useMemo(() => {
+    const counts = { spot: 0, area: 0 };
+    for (const s of spots) counts[s.kind] += 1;
     return counts;
   }, [spots]);
+
+  /**
+   * 拍摄状态统计（队列③，拍板：只在筛选模式下显示——随 FilterBar 呈现）：
+   * 按当前列表数据源统计，且**跟随类型筛选联动**（§7.16 拍板——筛了「仅区域」时统计的就是区域的
+   * 未去/去过/出片，避免"筛了区域但计数含机位"的心智错位；其余条件不联动，与既有行为一致）
+   */
+  const visitCounts = useMemo(() => {
+    const scoped = filter.kinds?.length
+      ? spots.filter((s) => filter.kinds!.includes(s.kind))
+      : spots;
+    const counts = { unvisited: 0, visited: 0, shot: 0 };
+    for (const s of scoped) counts[s.visitStatus] += 1;
+    return counts;
+  }, [spots, filter.kinds]);
 
   const sunDate = useMemo(() => fromDateKey(sunDateKey), [sunDateKey]);
   /** 最佳光线（太阳方位对齐机位朝向的时刻）：排序开启时对当前列表逐机位计算 */
@@ -207,6 +225,20 @@ export default function App() {
   const setVisitStatus = (status: VisitStatus) => {
     if (!selected) return;
     update.mutate({ id: selected.id, patch: { visitStatus: status } }, { onError: flashError });
+  };
+
+  /** 区域↔机位互转（§7.16）：即时 PATCH kind，转换后打开编辑表单（转机位时可补朝向/焦段） */
+  const convertKind = async (kind: SpotKind) => {
+    if (!selected) return;
+    try {
+      const updated = await update.mutateAsync({ id: selected.id, patch: { kind } });
+      setSelectedId(updated.id);
+      setFormDraft(null);
+      setFormTarget({ lat: updated.lat, lng: updated.lng, spot: updated });
+      setFlash(kind === 'area' ? '已转为区域' : '已转为机位，可补充朝向与焦段');
+    } catch (err) {
+      flashError(err);
+    }
   };
 
   /** 参考线工具开关（队列④）：关闭即清全部线；开启时进入连续绘制状态 */
@@ -514,7 +546,13 @@ export default function App() {
   const filterAndList = (alwaysList: boolean) => (
     <>
       {filterOpen && (
-        <FilterBar value={filter} allTags={allTags} visitCounts={visitCounts} onChange={setFilter} />
+        <FilterBar
+          value={filter}
+          allTags={allTags}
+          kindCounts={kindCounts}
+          visitCounts={visitCounts}
+          onChange={setFilter}
+        />
       )}
       {(alwaysList || filterOpen || hasFilter || trashMode) && (
         <div className="mt-2">
@@ -661,6 +699,7 @@ export default function App() {
         trashMode={trashMode}
         restoredIds={recentlyRestoredIds}
         cluster={clusterOn}
+        areaNames={areaNames}
         onSelect={(s) => setSelectedId(s.id)}
         onPick={(lat, lng) => {
           if (moving) {
@@ -728,6 +767,24 @@ export default function App() {
               <circle cx="9.2" cy="9.8" r="1.5" fill="currentColor" stroke="none" />
               <circle cx="15" cy="9" r="1.5" fill="currentColor" stroke="none" />
               <circle cx="12" cy="14.8" r="1.5" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          {/* 区域名称标签开关（§7.16 拍板：默认关）：开 = 区域 marker 常显名称（规划职责刚需） */}
+          <button
+            type="button"
+            onClick={() => setAreaNames((v) => !v)}
+            aria-label="区域名称"
+            aria-pressed={areaNames}
+            title={areaNames ? '区域名称：开（区域标记旁常显名称）' : '区域名称：关（点击开启，区域标记旁常显名称）'}
+            className={`grid h-[30px] w-[30px] place-items-center rounded-lg border backdrop-blur transition-colors ${
+              areaNames
+                ? 'border-area/60 bg-area/15 text-area'
+                : 'border-line bg-panel/85 text-fog hover:text-chalk'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+              <path d="M3 19L9.5 8l3.5 6L16 11l5 8z" />
+              <path d="M14 5.5h1M17.5 5.5h.01" strokeLinecap="round" />
             </svg>
           </button>
           {refLine ? (
@@ -888,6 +945,7 @@ export default function App() {
             fovLengthM={resolveFovLengthM(selected.fovLengthM)}
             onFovLengthChange={updateFovLength}
             onSetVisitStatus={setVisitStatus}
+            onConvertKind={(k) => void convertKind(k)}
             sunDate={sunDateKey}
             onSunDateChange={setSunDateKey}
             onClose={() => setSelectedId(null)}

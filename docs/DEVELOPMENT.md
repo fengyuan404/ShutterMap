@@ -79,6 +79,7 @@
 | **机位导出·高德「地图标记」（2026-10 已交付，见 §7.14）** | `GET /api/export?format=amap`：工具栏「导出」→ 面板选范围（当前筛选命中 / 全部未删除）与文件夹（默认 `ShutterMap`）→ 生成官方模板填数 xlsx（GCJ-02 输出端转换、状态映射颜色、字段进描述列）；PC 上传 wia.amap.com、手机高德 App 内「地图标记」小程序查看导航，零基础设施完全离线 | — |
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——导出路由已随 amap 格式落地（§7.14），geojson 格式与 import 仍待实现；`data/` 目录整目录拷贝即全量备份 | — |
 | 卫星档影像源切换器（2026-10-25 已交付，见 §7.15） | 卫星档内单选影像源：**Esri 现行（默认）/ 天地图影像 img_w+cia_w**（V2 候选「天地图影像档」并入本条交付），解决现行卫星图部分区域云层遮挡；含 Esri Wayback 国内不可达的实测记录（走代理环境可复活，架构已预留插槽） | — |
+| **区域标记（2026-11 已交付，见 §7.16）** | 第二类标记「区域」（`kind: 'spot' \| 'area'`，复用 spots 实体）：面向**自然风光大范围目的地**（景区/徒步路线/起点）——城市机位精确到楼，区域只锚定"这一片值得去"；标记职责（收藏目的地）+ 规划职责（看点位分布形成地理骨架排旅行动线）。类型筛选进 FilterBar（多选 OR，同屏/仅机位/仅区域）；区域 marker 青绿圆盘 + 双峰剪影 + 可开关的常显名称标签；区域完整复用拍摄状态三态（想去/去过/出片即旅行规划语义）；表单隐藏朝向/焦段/FOV 区块；不参与聚合（渲染走独立通路留后路）；高德导出包含区域（描述加【区域】前缀）；reverse geocode 预填地名 | — |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
 | 结构化“最佳时机”字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
 | HEIC 服务端转码评估 | 浏览器 canvas 或 libheif（§7.4）；相机直出 HEIC 才有实际需求 | — |
@@ -158,6 +159,7 @@ CREATE TABLE spots (
   directions_deg TEXT NOT NULL DEFAULT '[]',   -- 朝向数组 JSON（多方位，空数组=未记录）；遗留列 direction_deg 保留不再读写
   fov_length_m  INTEGER,                       -- FOV 锥长（米，队列②）；NULL=默认 DEFAULT_FOV_LENGTH_M
   visit_status  TEXT NOT NULL DEFAULT 'unvisited', -- 拍摄状态三态（队列③）；ALTER 带默认值自动覆盖存量行，零回填
+  kind          TEXT NOT NULL DEFAULT 'spot',     -- 标记类型（区域标记，§7.16）：'spot'=机位（精确点位）/ 'area'=区域（大范围目的地）；存量行自动为机位，零回填
   focal_min     INTEGER,                       -- mm；定焦则 min=max
   focal_max     INTEGER,
   tags          TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
@@ -190,9 +192,10 @@ TS 共享类型（`src/shared/types.ts`）：
 ```ts
 interface Spot {
   id: string; name: string; lat: number; lng: number;
+  kind: 'spot' | 'area';   // 标记类型（§7.16）：机位=精确点位 / 区域=大范围自然风光目的地
   directionsDeg: number[];   // 拍摄朝向数组（多方位）；空数组=未记录
   fovLengthM: number | null; // FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放
-  visitStatus: VisitStatus;  // 拍摄状态（队列③）：'unvisited'|'visited'|'shot'，手动标记
+  visitStatus: VisitStatus;  // 拍摄状态（队列③）：'unvisited'|'visited'|'shot'，手动标记；区域复用（想去/去过/出片）
   focalMin: number | null; focalMax: number | null;
   tags: string[]; notes: string;
   coverPhotoId: string | null;
@@ -201,6 +204,7 @@ interface Spot {
 }
 
 interface FilterQuery {
+  kinds?: ('spot' | 'area')[];  // 标记类型多选（§7.16）：命中任一即显示（OR）；缺省/空数组/双全选=不筛
   directionSectors?: Array<'N'|'NE'|'E'|'SE'|'S'|'SW'|'W'|'NW'>;
   focal?: number;          // 目标焦段 mm
   focalTolerance?: number; // 默认 0.2
@@ -221,7 +225,7 @@ interface FilterQuery {
 
 | Method | Path | 请求 | 响应 |
 | --- | --- | --- | --- |
-| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,visitStatuses,deleted`（均可省略；`deleted=1` 返回回收站集合） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
+| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,visitStatuses,kinds,deleted`（均可省略；`deleted=1` 返回回收站集合；`kinds=spot,area` 类型筛选，§7.16） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
 | POST | `/api/spots` | body: `SpotCreateInput` | `SpotDTO`（201） |
 | PATCH | `/api/spots/:id` | body: `SpotUpdateInput`（部分字段） | `SpotDTO` |
 | DELETE | `/api/spots/:id` | — | 204（**软删除**：打 deleted_at 进回收站，照片记录与文件保留） |
@@ -258,6 +262,8 @@ export const SpotCreateInput = z.object({
   fovLengthM: z.number().int().min(MIN_FOV_LENGTH_M).max(MAX_FOV_LENGTH_M).nullable().optional(),
   // 拍摄状态（队列③）：手动标记；缺省由服务端落 'unvisited'
   visitStatus: z.enum(VISIT_STATUSES).optional(),
+  // 标记类型（区域标记，§7.16）：'spot'=机位（精确点位，默认）/ 'area'=区域（大范围自然风光目的地）
+  kind: z.enum(SPOT_KINDS).optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -282,6 +288,7 @@ export interface PhotoDTO {
 
 export interface SpotDTO extends Omit<SpotCreateInput, never> {
   id: string; name: string;
+  kind: 'spot' | 'area';    // 标记类型（§7.16）：机位=精确点位 / 区域=大范围目的地
   tags: string[]; notes: string;
   coverPhotoId: string | null;
   coverThumbUrl: string | null;
@@ -525,6 +532,33 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **走查记录（IAB，2026-10-25，3021 真 Key / 3022 无 Key 隔离服务 + 2 种子机位）**：无 Key 态——`/api/config` 五字段全 null、底图档仅「标准/卫星」、影像源面板仅两项（Esri/无云）天地图影像隐藏 ✅；真 Key 态——面板三项齐全（Esri 默认选中）；切无云镶嵌 → 24 张瓦片全部 `tiles.maps.eox.at`、attribution「Sentinel-2 cloudless © EOX IT Services（含修改的 Copernicus Sentinel 数据）」、年份 chips 2018–2023 出现，切 2018 → 24 张 `s2cloudless-2018` / 0 张 2023 残留（key 含年份强制重挂生效）✅；切天地图影像 → img_w 24 张 + cia_w 24 张双层（t0–t7 轮转、URL 带真实 tk）、attribution「© 天地图」✅；**marker 三源零漂移**（(659,326)/(591,365) 逐像素一致）✅；标准↔卫星档往返 picker 随层出现/消失、attribution 干净无残留 ✅；`dist/sw.js` 实含 `tiles\.maps\.eox\.at` CacheFirst（map-tiles）规则且不含 tianditu 域名 ✅；**img_w 真 Key 出图三重旁证**——curl（浏览器 UA+Referer）200 image/jpg、页面内资源计时真实传输 0.5–2.8s、同 Key 同机制 vec_w 在同一浏览器实渲 44 张（IAB 隐藏页冻结图像解码导致 naturalWidth 不就绪，像素级渲染未能在本环境直接取证，待用户可见浏览器复核）。**s2 移除后复验（同日第三次走查）**：源条两项（Esri/天地图影像）位于卫星档正下方、天地图影像 img_w 24 + cia_w 24、marker 零漂移（(601,329)/(533,368) 与移除前逐像素一致）。
 - **顺带修复既有布局缺陷（手机视口工具栏溢出，走查中抓到）**：header 右簇原 `shrink-0` 阻止收缩，flex-wrap 永不触发——355px 视口（390 物理宽）下「切换底图」右缘 410px、影像源按钮右缘 563px 均在视口外不可见不可点（影像源切换器之前的所有走查均未覆盖此按钮故未暴露）。改 `min-w-0` 后手机端三行排布（y 12/50/91）全部入视口、面板 fits（87→343）；桌面 1280 回归单行无变化。**教训：走查工具栏类改动必须验证新增控件在窄视口下的位置，`shrink-0` 与 `flex-wrap` 是互斥意图。**
 - **走查环境坑（新增）**：① 天地图瓦片接口按 **User-Agent 拒非浏览器请求**（curl 默认 UA → 403「Key权限类型为:浏览器端，请使用浏览器访问」code 301012；带浏览器 UA 即 200）——验证瓦片可达性时 curl 必须带 `-A "Mozilla/…"`；② **IAB 隐藏页（document.hidden=true）会冻结跨域图像的解码/呈现**：Leaflet 瓦片 <img> 的 onload/naturalWidth 不就绪（`.leaflet-tile-loaded` 为 0）但网络层照常请求（PerformanceResourceTiming 可见真实传输时长）；`visibility.set(true)` 拉不起被遮挡的主窗口；同源 fetch 不受影响；判定方法=同源探针 + 资源计时对照；③ 跨域瓦片的 `encodedBodySize/transferSize` 恒为 0（无 Timing-Allow-Origin 头的隐私行为），不能用来判成败。
+
+### 7.16 区域标记（2026-11 交付）
+
+- **背景与定位**：城市机位「精确到楼」的 POI 语义之外，存在**大范围自然风光目的地**（景区/徒步路线/某条线上的自然风光）——没有一个必须站上去的精确点位，标记价值在"这一片值得去 + 它在哪"。区域标记承担两职：**标记职责**（收藏想去的地方）与**规划职责**（点位分布本身就是信息——看散布形成地理骨架、排旅行动线；配合参考线工具可量两地面距/方位即动线里程）。GIS 对偶：机位 = POI（点），区域 = AOI（面语义、点锚定，v1 不做范围圈——用户拍板不做半径圆）。
+- **架构决策（复用机位实体）**：区域不是新表新路由，而是 `spots.kind: 'spot' | 'area'` 字段——样张/标签/备注/回收站/备份/搜索/导出全部免费复用；语义差异全部是**减法**（区域无朝向/焦段/FOV，这些字段本就可空，现有降级路径直接走）；「区域 ↔ 机位」互转（踩点后发现精确点位）就是 PATCH 一个字段。独立实体会让每项基础设施双份，且区域与机位永远无法同屏。
+- **契约**：`shared/types.ts` 单一来源 `SPOT_KINDS = ['spot','area']`；`SpotCreateInput.kind: z.enum(SPOT_KINDS).optional()`（缺省服务端落 `'spot'`）、`SpotDTO.kind` 必返；筛选 `FilterQuery.kinds?: SpotKind[]` → `GET /api/spots?kinds=spot,area`（逗号拆分 + 枚举过滤，`parseSpotsQuery`/`spotsQueryToString` 跟随）；语义与 visitStatuses 同构：**选中 OR、缺省/空数组/双全选不筛、与其他条件 AND**。
+- **DB**：`kind TEXT NOT NULL DEFAULT 'spot'`——PRAGMA+ALTER 模式第五用，ALTER 带默认值自动覆盖存量行（**存量数据天然全是机位**，零回填）；`mappers.normalizeSpotKind` 容错（脏值降级 spot）。
+- **筛选 UI（用户拍板：不做独立工具栏视图开关，进 FilterBar）**：筛选面板顶部「类型」行两枚多选 chips（机位 / 区域，OR 语义与 visitStatuses 一致：不选=全部同屏、只选一个=单独显示）；拍摄状态统计行的计数**跟随当前类型筛选联动**（仅区域时统计的就是区域的未去/去过/出片，避免"筛了区域但计数含机位"的心智错位）；`hasFilter`/`filterCount` 计入 kinds。
+- **地图图标（用户拍板：圆形保留 + 双峰剪影）**：区域 marker 与机位同构的 30px 圆盘（`iconSize/anchor` 不变、点击热区/Leaflet 定位不变），**色相换青绿**（与机位金色、参考线红、恢复辉光绿拉开距离），内部符号为**双峰剪影**（自然语义；区域无朝向不需要方向层，图标比机位简洁）。配套：选中取景环青绿、回收站态沿用暗红盘 + X（`.is-deleted` 逻辑复用，kind 不改回收站视觉）、恢复辉光复用。色相经预览页比选后定稿（实现前不碰仓库的会话内对比页）。
+- **名称标签（用户拍板：做，但默认关 + 工具栏开关）**：区域 marker 常显名称 pill（规划职责刚需——全国视野下认得出哪个点是哪；机位不常显名，密集会碰撞）；工具栏图标开关「区域名称」（默认**关**，与聚合/回收站开关同款交互）；pill 墨黑底白字（复用参考线徽标视觉语言），挂在 marker 正下方；空名/回收站态不显示。
+- **表单（SpotForm）**：顶部「类型」二选一（机位 / 区域），编辑可互转（朝向/焦段数据保留仅不再展示，转回机位数据还在）；选区域后**隐藏**朝向罗盘、焦段、FOV 锥长区块（纯隐藏不置灰）；新建区域时用已有 `/api/geocode/reverse` **预填地名**作默认名（景区/山名直接可读，比「未命名机位」体验好）。
+- **详情/卡片**：SpotDetail kind 徽标（区域款青绿）；区域隐藏朝向/FOV 区块；「状态」三键照常（核心字段：想去/去过/出片 = 旅行规划语义）；日出日落光线面板保留（对规划住宿/赶路有用），最佳光线因无朝向自然显示"无朝向"沉底零改动；底部「转为机位/转为区域」一键按钮（PATCH kind + 打开编辑表单补字段）。SpotCard 类型徽标 + 区域款封面占位（山形图标）。
+- **聚合后路（用户拍板：v1 不参与聚合，但留后路）**：`SpotLayer` 内把数据分两路——机位走现有 `clusterSpots` + marker 路径**一字不动**；区域走独立 marker 列表（任何缩放级别逐点渲染、永不进聚合输入）。后路 = `clusterSpots` 输入本就是 `Spot[]`，将来把区域数组喂进去即可（函数零改造 + 单独画簇）。
+- **导出**：高德导出**包含区域**（用户拍板）：描述列加「【区域】」前缀、颜色沿用状态色（外出时区域也有导航价值）；`amapDescription`/`amapRows` 加 kind 分支，零契约变更。
+- **测试**：filter +4（kinds 空=不筛/单选/双全选=不筛/与 visitStatuses AND）；spots 契约冒烟 +6（POST kind 缺省与显式、400 反例 `kind=park`、PATCH 互转、`?kinds=area` 服务端筛选、老库迁移专项存量行 kind='spot'）；amapExport +1（区域描述前缀）；cluster 测试零改动。
+- **走查记录（IAB，2026-11-04，3031 隔离服务 + 临时数据目录；种子 = 3 机位 + 3 区域，含空名区域与 1 软删除区域）**：
+  - **API 双轨**：POST kind 缺省 spot / 显式 area 落库 ✅；软删除后 `?deleted=1` 可见 ✅；`?kinds=area` 服务端筛选只返回区域（2 条，`every kind==='area'`）✅；老库迁移由契约冒烟单测覆盖（手工老 schema 库 → openDatabase → 存量行 `kind='spot'`）✅。
+  - **图标与标记**：地图 5 个 marker = 3 机位 + 2 区域；区域盘 `rgb(45,212,191)`（#2dd4bf）30×30、viewBox 30、双峰 path 正确、无方向层；机位盘金色 `rgb(245,179,43)` 带 dirs 层逐像素无变化；区域不进聚合输入（机位聚合路径零回归）✅。
+  - **名称标签**：默认无 pill；点工具栏「区域名称」→ `aria-pressed=true` + 按钮青色激活态 + 仅具名区域出 1 枚 pill（空名区域不显示）；pill 墨黑底白字 10px、`pointer-events:none` 不挡交互；手机 390×844 完整可见 ✅。
+  - **类型筛选与统计联动**：FilterBar 类型 chips「机位 · 3 / 区域 · 2」；点「区域」→ 命中 2/共 5、地图 spot marker 0 / area 2、列表卡片区域徽标 ×2；**状态统计当场切换到区域口径**（未去·1 / 去过·0 / 已出片·1）✅。
+  - **详情/卡片**：区域详情 eyebrow `AREA · id` + 区域徽标，dl 仅 状态/坐标/更新（**朝向/焦段行隐藏**）、FOV 区块不渲染、SUN 面板保留（无朝向故无最佳光线行）；卡片区域款显示山形占位 + 区域徽标 + 无朝向行 ✅。
+  - **互转动线**：详情「转为机位 →」→ PATCH 落库 `kind='spot'`（API 复核）+ 编辑表单打开且类型选中「机位」（金色激活）、朝向/焦段区块恢复可补；表单内切「区域」→ 两区块当场隐藏 ✅（种子已还原）。
+  - **表单与预填**：新建放置 → 类型默认机位；切区域后区块隐藏、占位文案「未命名区域（会尝试按位置自动填入地名）」、按钮「保存区域」；秦岭山区坐标 `/api/geocode/reverse` 返回空名 → **预填按设计静默跳过**（降级正确），城市坐标（郑州 34.7466,113.6254）返回「交通银行 · 郑州市 · 河南省」证明链路完好 ✅。
+  - **回收站/恢复**：软删除区域 = 暗红盘 rgb(127,29,29) + X（13px）、无双峰、无名称 pill；恢复后青绿盘 + 「已恢复」徽标 + 名称 pill + 撤销 toast；撤销后回回收站 ✅。
+  - **手机视口 390×844**：无横向溢出，工具栏含新增「区域名称」按钮全部入视口（右缘 264px），名称 pill 完整（右缘 28px）；抽屉内筛选面板类型/状态 chips 正常（chips 双份 = 桌面隐藏列 + 手机抽屉两个实例的既有结构，非缺陷）✅。
+  - **截图目检**（天地图底图）：青绿双峰盘、名称 pill、机位金色盘、类型 chips、卡片徽标渲染正确、无回归 ✅。
+  - **观察**：区域色 #2dd4bf 在浅色底图（天地图/标准）上依赖墨黑描边保证可辨；预览页已备选 B 湖青/ C 苔绿，换色相只改 `index.css` 的 `--color-area` 一处。
 
 ---
 

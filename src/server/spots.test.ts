@@ -115,6 +115,15 @@ describe('POST /api/spots', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('kind（区域标记 §7.16）：缺省 spot；显式 area 落库；非法值 → 400', async () => {
+    const d = await createSpot({ name: '默认类型' });
+    expect(d.kind).toBe('spot');
+    const a = await createSpot({ name: '贡嘎山 · 西坡', kind: 'area' });
+    expect(a.kind).toBe('area');
+    const bad = await app.request('/api/spots', json({ lat: 1, lng: 1, kind: 'park' }));
+    expect(bad.status).toBe(400);
+  });
+
   it('name 缺省 → 空串（展示为未命名机位）', async () => {
     const spot = await createSpot({ name: undefined });
     expect(spot.name).toBe('');
@@ -171,6 +180,35 @@ describe('GET /api/spots', () => {
     expect(filtered).toHaveLength(1);
     expect(filtered[0].name).toBe('环形东侧');
   });
+
+  it('?kinds= 服务端筛选（区域标记 §7.16，OR 语义）', async () => {
+    const area = await createSpot({ name: '亚丁 · 洛绒牛场', kind: 'area', lat: 29.1, lng: 100.3 });
+    await createSpot({ name: '普通机位甲', lat: 29.2, lng: 100.4 });
+
+    const onlyArea = (await (await app.request('/api/spots?kinds=area')).json()) as SpotDTO[];
+    expect(onlyArea.some((s) => s.id === area.id)).toBe(true);
+    expect(onlyArea.every((s) => s.kind === 'area')).toBe(true);
+
+    // 双全选 = 不筛（列表至少含 area + spot 各一）
+    const both = (await (await app.request('/api/spots?kinds=spot,area')).json()) as SpotDTO[];
+    expect(both.some((s) => s.kind === 'area')).toBe(true);
+    expect(both.some((s) => s.kind === 'spot')).toBe(true);
+
+    // 与 visitStatuses AND：区域 + 已出片
+    const areaShot = (await createSpot({
+      name: '已出片的区域',
+      kind: 'area',
+      visitStatus: 'shot',
+      lat: 29.3,
+      lng: 100.5,
+    })) as SpotDTO;
+    const combo = (await (await app.request('/api/spots?kinds=area&visitStatuses=shot')).json()) as SpotDTO[];
+    expect(combo.some((s) => s.id === areaShot.id)).toBe(true);
+    expect(combo.every((s) => s.kind === 'area' && s.visitStatus === 'shot')).toBe(true);
+    // 普通已出片机位不因状态命中而进入区域筛选
+    const shotSpot = await createSpot({ name: '已出片机位', visitStatus: 'shot', lat: 29.4, lng: 100.6 });
+    expect(combo.some((s) => s.id === shotSpot.id)).toBe(false);
+  });
 });
 
 describe('PATCH /api/spots/:id', () => {
@@ -210,6 +248,35 @@ describe('PATCH /api/spots/:id', () => {
       headers: { 'content-type': 'application/json' },
     });
     expect(((await reset.json()) as SpotDTO).fovLengthM).toBeNull();
+  });
+
+  it('kind（区域标记 §7.16）：PATCH 区域↔机位互转（朝向等字段保留不丢）', async () => {
+    const spot = await createSpot({ name: '互转测试', directionsDeg: [180], focalMin: 24, focalMax: 70 });
+    const toArea = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ kind: 'area' }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(toArea.status).toBe(200);
+    const asArea = (await toArea.json()) as SpotDTO;
+    expect(asArea.kind).toBe('area');
+    // 数据保留仅不再展示：转回机位朝向/焦段还在
+    expect(asArea.directionsDeg).toEqual([180]);
+    expect(asArea.focalMin).toBe(24);
+
+    const back = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ kind: 'spot' }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(((await back.json()) as SpotDTO).kind).toBe('spot');
+
+    const bad = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ kind: 'zone' }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(bad.status).toBe(400);
   });
 
   it('visitStatus：改写 + ?visitStatuses= 服务端筛选（多选 OR）', async () => {
@@ -392,10 +459,12 @@ describe('多方位 DB 迁移（队列①）', () => {
       // openDatabase 触发迁移：加列 + 幂等回填
       const migrated = openDatabase(dir);
       const rows = migrated
-        .prepare('SELECT id, directions_deg FROM spots ORDER BY id')
-        .all() as Array<{ id: string; directions_deg: string }>;
+        .prepare('SELECT id, directions_deg, kind FROM spots ORDER BY id')
+        .all() as Array<{ id: string; directions_deg: string; kind: string }>;
       expect(JSON.parse(rows.find((r) => r.id === 'legacy01')!.directions_deg)).toEqual([258]);
       expect(JSON.parse(rows.find((r) => r.id === 'legacy02')!.directions_deg)).toEqual([]);
+      // 区域标记（§7.16）：老库无 kind 列 → ALTER 带默认值，存量行全部保持机位语义
+      expect(rows.every((r) => r.kind === 'spot')).toBe(true);
       migrated.close();
     } finally {
       legacy?.close();

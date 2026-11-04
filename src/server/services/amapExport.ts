@@ -50,9 +50,10 @@ const focalText = (min: number | null, max: number | null): string | null => {
   return `${min ?? '?'}-${max ?? '?'}mm`;
 };
 
-/** 描述列：朝向/焦段/状态/标签/备注拼为一段文字（600 字截断；备注换行替换为「；」） */
+/** 描述列：区域标记加【区域】前缀（§7.16）；朝向/焦段/状态/标签/备注拼为一段文字（600 字截断；备注换行替换为「；」） */
 export function amapDescription(spot: SpotDTO): string {
   const parts: string[] = [];
+  if (spot.kind === 'area') parts.push('【区域】');
   if (spot.directionsDeg.length > 0) {
     parts.push('朝向：' + spot.directionsDeg.map(dirText).join('/'));
   }
@@ -69,7 +70,8 @@ export function amapDescription(spot: SpotDTO): string {
 export function amapRows(spots: SpotDTO[], folder: string): string[][] {
   return spots.map((s) => {
     const g = wgs84ToGcj02(s.lat, s.lng);
-    const name = (s.name || '未命名机位').slice(0, AMAP_NAME_MAX);
+    // 空名兜底按类型称呼（§7.16）：区域不是"机位"
+    const name = (s.name || (s.kind === 'area' ? '未命名区域' : '未命名机位')).slice(0, AMAP_NAME_MAX);
     return [
       name,
       g.lng.toFixed(6),

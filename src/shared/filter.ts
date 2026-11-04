@@ -62,11 +62,16 @@ export const rangesOverlap = (
 
 export type FilterableSpot = Pick<
   Spot,
-  'name' | 'notes' | 'tags' | 'directionsDeg' | 'focalMin' | 'focalMax' | 'visitStatus'
+  'name' | 'notes' | 'tags' | 'kind' | 'directionsDeg' | 'focalMin' | 'focalMax' | 'visitStatus'
 >;
 
 /** 机位是否命中筛选条件；未设置的条件全部忽略，命中的条件之间 AND */
 export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): boolean {
+  if (query.kinds?.length) {
+    // 标记类型（§7.16）：与 visitStatuses 同构——命中任一选中类型即可（OR）；
+    // 双全选等价不筛由「全枚举都命中」自然成立，无需特判
+    if (!query.kinds.includes(spot.kind)) return false;
+  }
   if (query.q) {
     const kw = query.q.trim().toLowerCase();
     if (kw && !spot.name.toLowerCase().includes(kw) && !spot.notes.toLowerCase().includes(kw)) {

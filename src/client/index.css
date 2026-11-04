@@ -11,6 +11,7 @@
   --color-panel: #1c1917;
   --color-gold: #f5b32b;
   --color-gold-dim: #b07d14;
+  --color-area: #2dd4bf;
   --color-chalk: #e7e5e4;
   --color-fog: #a8a29e;
   --color-line: rgba(255, 255, 255, 0.09);
@@ -195,6 +196,43 @@ body {
 }
 .spot-marker:hover .spot-marker__disc {
   transform: scale(1.08);
+}
+
+/* 区域标记（§7.16，用户拍板：圆形 + 双峰剪影）：青绿圆盘与机位金色/参考线红/恢复绿拉开距离；
+   色相默认 A 青绿 #2dd4bf（预览页比选中），换色相只改 @theme 的 --color-area 一处 */
+.spot-marker.is-area .spot-marker__disc {
+  background: var(--color-area);
+}
+.spot-marker.is-area .spot-marker__disc svg {
+  width: 17px;
+  height: 17px;
+}
+.spot-marker.is-area .spot-marker__ring {
+  border-color: var(--color-area);
+}
+.spot-marker.is-area.is-selected .spot-marker__disc {
+  box-shadow:
+    0 0 0 3px rgba(45, 212, 191, 0.35),
+    0 1px 6px rgba(0, 0, 0, 0.5);
+}
+/* 区域名称标签（规划职责刚需）：墨黑底白字 pill 挂在 marker 正下方，不挡交互 */
+.spot-marker__name {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: rgba(12, 10, 9, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.92);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
 }
 
 /* 回收站机位：暗红圆盘 + 红色取景环 */

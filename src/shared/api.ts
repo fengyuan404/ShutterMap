@@ -4,8 +4,8 @@
  */
 import { z } from 'zod';
 import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M } from './fov';
-import { DIRECTION_SECTORS, VISIT_STATUSES } from './types';
-import type { DirectionSector, FilterQuery, PhotoExif, VisitStatus } from './types';
+import { DIRECTION_SECTORS, SPOT_KINDS, VISIT_STATUSES } from './types';
+import type { DirectionSector, FilterQuery, PhotoExif, SpotKind, VisitStatus } from './types';
 
 // ---------------------------------------------------------------------------
 // 机位 Spot
@@ -26,6 +26,8 @@ export const SpotCreateInput = z.object({
   fovLengthM: z.number().int().min(MIN_FOV_LENGTH_M).max(MAX_FOV_LENGTH_M).nullable().optional(),
   // 拍摄状态（队列③）：手动标记；缺省由服务端落 'unvisited'
   visitStatus: z.enum(VISIT_STATUSES).optional(),
+  // 标记类型（区域标记，§7.16）：'spot'=机位（精确点位，默认）/ 'area'=区域（大范围自然风光目的地）
+  kind: z.enum(SPOT_KINDS).optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -44,6 +46,8 @@ export interface SpotDTO {
   name: string;
   lat: number;
   lng: number;
+  /** 标记类型（§7.16）：'spot'=机位（精确点位）/ 'area'=区域（大范围目的地） */
+  kind: SpotKind;
   directionsDeg: number[];
   /** FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放 */
   fovLengthM: number | null;
@@ -259,6 +263,9 @@ const isSector = (v: string): v is DirectionSector =>
 const isVisitStatus = (v: string): v is VisitStatus =>
   (VISIT_STATUSES as readonly string[]).includes(v);
 
+const isSpotKind = (v: string): v is SpotKind =>
+  (SPOT_KINDS as readonly string[]).includes(v);
+
 export function parseSpotsQuery(q: Record<string, string | undefined>): SpotListParams {
   const p: SpotListParams = {};
   const bbox = q.bbox?.split(',').map(Number);
@@ -274,6 +281,8 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   if (q.q) p.q = q.q;
   const statuses = q.visitStatuses?.split(',').filter(isVisitStatus);
   if (statuses?.length) p.visitStatuses = statuses;
+  const kinds = q.kinds?.split(',').filter(isSpotKind);
+  if (kinds?.length) p.kinds = kinds;
   if (q.deleted === '1' || q.deleted === 'true') p.deleted = true;
   return p;
 }
@@ -287,6 +296,7 @@ export function spotsQueryToString(p: SpotListParams): string {
   if (p.tags?.length) qs.set('tags', p.tags.join(','));
   if (p.q) qs.set('q', p.q);
   if (p.visitStatuses?.length) qs.set('visitStatuses', p.visitStatuses.join(','));
+  if (p.kinds?.length) qs.set('kinds', p.kinds.join(','));
   if (p.deleted) qs.set('deleted', '1');
   return qs.toString();
 }

@@ -13,6 +13,7 @@ const spot = (over: Partial<FilterableSpot> = {}): FilterableSpot => ({
   name: '',
   notes: '',
   tags: [],
+  kind: 'spot',
   directionsDeg: [],
   focalMin: null,
   focalMax: null,
@@ -136,6 +137,39 @@ describe('标签 / 关键词 / 组合', () => {
       spotMatchesQuery(spot({ visitStatus: 'visited', focalMin: 100, focalMax: 100 }), {
         visitStatuses: ['shot'],
         focalBand: 'tele',
+      }),
+    ).toBe(false);
+  });
+
+  it('标记类型（区域标记 §7.16）：命中任一选中类型（OR），缺省/空数组/双全选不筛', () => {
+    expect(spotMatchesQuery(spot({ kind: 'area' }), { kinds: ['area'] })).toBe(true);
+    expect(spotMatchesQuery(spot({ kind: 'spot' }), { kinds: ['area'] })).toBe(false);
+    expect(spotMatchesQuery(spot({ kind: 'spot' }), { kinds: ['spot'] })).toBe(true);
+    // 多选 OR：同时选中两种类型
+    expect(spotMatchesQuery(spot({ kind: 'area' }), { kinds: ['spot', 'area'] })).toBe(true);
+    expect(spotMatchesQuery(spot({ kind: 'spot' }), { kinds: ['spot', 'area'] })).toBe(true);
+    // 双全选 = 类型条件不筛（对任何 kind 都命中）
+    expect(spotMatchesQuery(spot({ kind: 'area' }), { kinds: ['area', 'spot'] })).toBe(true);
+    // 缺省 / 空数组不筛
+    expect(spotMatchesQuery(spot({ kind: 'area' }), {})).toBe(true);
+    expect(spotMatchesQuery(spot({ kind: 'spot' }), { kinds: [] })).toBe(true);
+    // 与其他条件 AND：区域 + 状态组合
+    expect(
+      spotMatchesQuery(spot({ kind: 'area', visitStatus: 'shot' }), {
+        kinds: ['area'],
+        visitStatuses: ['shot'],
+      }),
+    ).toBe(true);
+    expect(
+      spotMatchesQuery(spot({ kind: 'area', visitStatus: 'unvisited' }), {
+        kinds: ['area'],
+        visitStatuses: ['shot'],
+      }),
+    ).toBe(false);
+    expect(
+      spotMatchesQuery(spot({ kind: 'spot', visitStatus: 'shot' }), {
+        kinds: ['area'],
+        visitStatuses: ['shot'],
       }),
     ).toBe(false);
   });

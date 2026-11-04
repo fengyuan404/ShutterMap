@@ -100,6 +100,8 @@ interface MapViewProps {
   onBoundsChange?: (bounds: MapBounds) => void;
   /** 低缩放级别聚合邻近机位（§7.9），默认开启 */
   cluster?: boolean;
+  /** 区域名称标签开关（§7.16 拍板：默认关）：开 = 区域 marker 常显名称 pill */
+  areaNames?: boolean;
   /** 搜索落点图钉：选中搜索结果后飞行的目标位置，短暂高亮（App 侧 10 秒自动清除） */
   searchPin?: { lat: number; lng: number } | null;
   /** 选中机位的日出/日落方位线；null = 不画 */
@@ -124,10 +126,15 @@ const DEFAULT_CENTER: [number, number] = [39.909, 116.397]; // 天安门附近�
 
 /**
  * 机位标记：金色圆盘 + 朝向箭头；回收站机位为暗红圆盘 + 叉线；
- * 刚恢复的机位加绿色虚线光环；选中态加取景环
+ * 刚恢复的机位加绿色虚线光环；选中态加取景环。
+ * 区域标记（§7.16，用户拍板：圆形 + 双峰剪影）：青绿圆盘 + 墨黑双峰剪影（区域无朝向不需要方向层），
+ * showName 时在盘下方挂名称 pill（规划职责——全国视野认得出哪个点是哪）；空名/回收站态不显示。
  */
-function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIcon {
+const AREA_PEAKS_PATH = 'M3 21.5 L10.8 12 L15.4 18 L20.5 8.5 L27 21.5 Z';
+
+function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean, showName: boolean): L.DivIcon {
   const deleted = spot.deletedAt != null;
+  const isArea = spot.kind === 'area';
   // 多方位图标（优化队列⑤ v3 · 方案 A「表盘刻度」，2026-10-21 用户拍板；同日反馈迭代）：
   // 方向层用整盘 30px（1 单位 = 1px）——主箭头（录入顺序第一个）保持旧版 8.1px 原尺寸（用户不要放大），
   // 其余朝向为贴盘沿的墨黑圆头刻度（r 8.8–12.4px、2.6px 宽、不降透明度）。
@@ -142,18 +149,24 @@ function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean): L.DivIco
       .join('');
   const inner = deleted
     ? `<svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8" stroke="#fecaca" stroke-width="2.4" stroke-linecap="round"/></svg>`
-    : spot.directionsDeg.length > 0
-      ? `<svg viewBox="0 0 30 30" class="spot-marker__dirs">${arrows('#0c0a09')}</svg>`
-      : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
+    : isArea
+      ? `<svg viewBox="0 0 30 30"><path d="${AREA_PEAKS_PATH}" fill="#0c0a09"/></svg>`
+      : spot.directionsDeg.length > 0
+        ? `<svg viewBox="0 0 30 30" class="spot-marker__dirs">${arrows('#0c0a09')}</svg>`
+        : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
   return L.divIcon({
-    className: `spot-marker${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,
+    className: `spot-marker${isArea ? ' is-area' : ''}${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,
     html: `<span class="spot-marker__disc">${inner}</span><span class="spot-marker__ring"></span>${
       restored ? '<span class="spot-marker__badge">已恢复</span>' : ''
-    }`,
+    }${showName && !deleted && isArea && spot.name ? `<span class="spot-marker__name">${escapeHtml(spot.name)}</span>` : ''}`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
   });
 }
+
+/** marker html 内嵌文本的 HTML 转义（区域名称进 divIcon html） */
+const escapeHtml = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** 聚合圆盘：金色数字盘；整簇已删除变红；金红混合加右上红角标（回收站双显） */
 function clusterIcon(count: number, deletedCount: number): L.DivIcon {
@@ -319,6 +332,9 @@ function MapControls({
  * 机位标记层（MapContainer 内，持地图实例）：
  * 低缩放级别把邻近机位聚合为数字圆盘（点击飞近展开），高缩放级别逐点渲染。
  * 选中 / 移动中 / 刚恢复的机位强制独立，不参与聚合。
+ * 区域标记（§7.16 拍板：v1 不参与聚合，留后路）：数据在入口处按 kind 分流——
+ * 机位数组走 clusterSpots 聚合路径一字不动；区域数组走独立 marker 列表（任何缩放级别逐点渲染，
+ * 永不进聚合输入）。后路 = 将来把 areaSpots 喂给 clusterSpots（输入本就是 Spot[]，零改造）单独画簇即可。
  */
 function SpotLayer({
   spots,
@@ -327,12 +343,13 @@ function SpotLayer({
   movingPos,
   restoredIds,
   cluster,
+  areaNames,
   onSelect,
   onMove,
 }: Pick<
   MapViewProps,
   'spots' | 'selectedId' | 'movingId' | 'movingPos' | 'restoredIds' | 'onSelect' | 'onMove'
-> & { cluster: boolean }) {
+> & { cluster: boolean; areaNames: boolean }) {
   const map = useMap();
   const [zoom, setZoom] = useState(() => map.getZoom());
   useMapEvents({
@@ -348,44 +365,51 @@ function SpotLayer({
     return ids;
   }, [selectedId, movingId, restoredIds]);
 
+  /** 单点 marker 渲染（机位与区域共用；选中/移动/恢复高亮对两种 kind 一致生效） */
+  const renderSingle = (s: SpotDTO) => {
+    const pos =
+      movingId === s.id && movingPos
+        ? ([movingPos.lat, movingPos.lng] as [number, number])
+        : ([s.lat, s.lng] as [number, number]);
+    return (
+      <Marker
+        key={s.id}
+        position={pos}
+        icon={spotIcon(s, s.id === selectedId, restoredIds.has(s.id), areaNames)}
+        zIndexOffset={restoredIds.has(s.id) ? 1000 : 0}
+        draggable={s.id === movingId}
+        eventHandlers={{
+          click: () => onSelect(s),
+          dragend: (e) => {
+            const p = (e.target as L.Marker).getLatLng();
+            onMove(s.id, p.lat, p.lng);
+          },
+        }}
+      />
+    );
+  };
+
+  // 区域分流：不进聚合输入，独立逐点渲染（将来聚合 = 喂给 clusterSpots，见组件头注释）
+  const areaSpots = useMemo(() => spots.filter((s) => s.kind === 'area'), [spots]);
+  const spotSpots = useMemo(() => spots.filter((s) => s.kind !== 'area'), [spots]);
+
   const groups = useMemo(() => {
-    if (!clustering) return spots.map((spot) => ({ kind: 'single' as const, spot }));
+    if (!clustering) return spotSpots.map((spot) => ({ kind: 'single' as const, spot }));
     const solo: SingleGroup[] = [];
     const rest: SpotDTO[] = [];
-    for (const s of spots) {
+    for (const s of spotSpots) {
       if (soloIds.has(s.id)) solo.push({ kind: 'single', spot: s });
       else rest.push(s);
     }
     return [...solo, ...clusterSpots(rest, zoom)];
-  }, [spots, clustering, zoom, soloIds]);
+  }, [spotSpots, clustering, zoom, soloIds]);
 
   return (
     <>
+      {areaSpots.map(renderSingle)}
       {groups.map((g) =>
         g.kind === 'single' ? (
-          (() => {
-            const s = g.spot;
-            const pos =
-              movingId === s.id && movingPos
-                ? ([movingPos.lat, movingPos.lng] as [number, number])
-                : ([s.lat, s.lng] as [number, number]);
-            return (
-              <Marker
-                key={s.id}
-                position={pos}
-                icon={spotIcon(s, s.id === selectedId, restoredIds.has(s.id))}
-                zIndexOffset={restoredIds.has(s.id) ? 1000 : 0}
-                draggable={s.id === movingId}
-                eventHandlers={{
-                  click: () => onSelect(s),
-                  dragend: (e) => {
-                    const p = (e.target as L.Marker).getLatLng();
-                    onMove(s.id, p.lat, p.lng);
-                  },
-                }}
-              />
-            );
-          })()
+          renderSingle(g.spot)
         ) : (
           <Marker
             key={`cluster:${g.cellKey}`}
@@ -916,6 +940,7 @@ export default function MapView({
   onLocate,
   onBoundsChange,
   cluster = true,
+  areaNames = false,
   searchPin,
   sunLines,
   fovCone,
@@ -1022,6 +1047,7 @@ export default function MapView({
         movingPos={movingPos}
         restoredIds={restoredIds}
         cluster={cluster}
+        areaNames={areaNames}
         onSelect={onSelect}
         onMove={onMove}
       />

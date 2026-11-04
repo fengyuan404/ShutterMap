@@ -7,12 +7,21 @@ export type DirectionSector = (typeof DIRECTION_SECTORS)[number];
 export const VISIT_STATUSES = ['unvisited', 'visited', 'shot'] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 
+/**
+ * 标记类型（区域标记，DEVELOPMENT.md §7.16）：机位=精确点位（POI 语义），
+ * 区域=大范围自然风光目的地（景区/徒步路线，AOI 语义、点锚定）；复用 spots 实体。
+ */
+export const SPOT_KINDS = ['spot', 'area'] as const;
+export type SpotKind = (typeof SPOT_KINDS)[number];
+
 export interface Spot {
   id: string;
   /** 允许空串，展示为"未命名机位" */
   name: string;
   lat: number;
   lng: number;
+  /** 标记类型（§7.16）：'spot'=机位 / 'area'=区域（大范围目的地） */
+  kind: SpotKind;
   /** 拍摄朝向（可多个，扇形）：每项 0-359、正北=0 顺时针；空数组=未记录 */
   directionsDeg: number[];
   /** FOV 锥长（米，队列②）：null=默认（DEFAULT_FOV_LENGTH_M），固定不随地图缩放 */
@@ -56,6 +65,8 @@ export interface Photo {
 }
 
 export interface FilterQuery {
+  /** 标记类型多选（§7.16）：命中任一即显示（OR）；缺省/空数组/双全选=不筛 */
+  kinds?: SpotKind[];
   directionSectors?: DirectionSector[];
   /** 目标焦段 mm */
   focal?: number;

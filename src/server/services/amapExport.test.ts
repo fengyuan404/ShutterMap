@@ -19,6 +19,7 @@ const spot = (over: Partial<SpotDTO>): SpotDTO => ({
   name: '测试机位',
   lat: 34.812638,
   lng: 113.677519,
+  kind: 'spot',
   directionsDeg: [225],
   fovLengthM: null,
   visitStatus: 'unvisited',
@@ -97,6 +98,12 @@ describe('amapRows 字段映射（§7.14）', () => {
 
   it('无朝向/无焦段/无标签/无备注时描述仍有状态字段', () => {
     expect(amapDescription(spot({ directionsDeg: [] }))).toBe('状态：未去');
+  });
+
+  it('区域标记（§7.16）：描述加【区域】前缀；空名兜底「未命名区域」', () => {
+    expect(amapDescription(spot({ kind: 'area', directionsDeg: [] }))).toBe('【区域】；状态：未去');
+    const row = amapRows([spot({ kind: 'area', name: '' })], AMAP_DEFAULT_FOLDER)[0];
+    expect(row[0]).toBe('未命名区域');
   });
 });
 

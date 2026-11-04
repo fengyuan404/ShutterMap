@@ -359,6 +359,8 @@ interface SpotDetailProps {
   onFovLengthChange: (m: number) => void;
   /** 拍摄状态一键切换（队列③，即时 PATCH）；回收站模式只读展示 */
   onSetVisitStatus: (status: VisitStatus) => void;
+  /** 区域↔机位互转（§7.16，即时 PATCH kind；转换后打开编辑表单补字段） */
+  onConvertKind: (kind: 'spot' | 'area') => void;
   /** 太阳光线选定日期（'YYYY-MM-DD'），与列表最佳光线排序共享 */
   sunDate: string;
   onSunDateChange: (key: string) => void;
@@ -386,6 +388,7 @@ export default function SpotDetail({
   fovLengthM,
   onFovLengthChange,
   onSetVisitStatus,
+  onConvertKind,
   sunDate,
   onSunDateChange,
   onEdit,
@@ -399,15 +402,23 @@ export default function SpotDetail({
   const [confirming, setConfirming] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const deleted = spot.deletedAt != null;
+  const isArea = spot.kind === 'area';
 
   return (
     <div className="viewfinder flex h-full max-h-[inherit] flex-col overflow-hidden rounded-xl border border-line bg-panel/90 shadow-2xl shadow-black/50 backdrop-blur">
       <span className="vf-b" />
       <header className="flex items-start justify-between gap-2 border-b border-line px-4 pb-3 pt-4">
         <div className="min-w-0">
-          <p className="font-mono text-[10px] tracking-[0.25em] text-gold">SPOT · {spot.id}</p>
+          <p className="flex items-center gap-2 font-mono text-[10px] tracking-[0.25em] text-gold">
+            {isArea ? 'AREA' : 'SPOT'} · {spot.id}
+            {isArea && (
+              <span className="rounded border border-area/40 bg-area/10 px-1.5 py-0.5 text-[10px] tracking-normal text-area">
+                区域
+              </span>
+            )}
+          </p>
           <h2 className="mt-1 truncate text-lg font-medium text-chalk">
-            {spot.name || '未命名机位'}
+            {spot.name || (isArea ? '未命名区域' : '未命名机位')}
           </h2>
           {deleted && (
             <p className="mt-1 inline-block rounded border border-red-400/50 bg-red-400/10 px-1.5 py-0.5 text-[10px] text-red-300">
@@ -429,28 +440,33 @@ export default function SpotDetail({
 
       <div className="flex-1 overflow-y-auto px-4 py-4 text-sm">
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3">
-          <dt className="text-xs text-fog">朝向</dt>
-          <dd className="flex flex-wrap items-center gap-x-3 gap-y-1 text-chalk">
-            {spot.directionsDeg.length > 0 ? (
-              spot.directionsDeg.map((d) => {
-                const sec = sectorOf(d);
-                return (
-                  <span key={d} className="flex items-center gap-1.5">
-                    <svg viewBox="0 0 24 24" className="h-4 w-4" style={{ transform: `rotate(${d}deg)` }}>
-                      <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
-                    </svg>
-                    <span className="font-mono">{d}°</span>
-                    {sec && <span className="text-fog">{SECTOR_ZH[sec]}</span>}
-                  </span>
-                );
-              })
-            ) : (
-              <span className="text-fog">未记录</span>
-            )}
-          </dd>
+          {/* 朝向/焦段为机位语义，区域隐藏（数据保留，转回机位即恢复展示） */}
+          {!isArea && (
+            <>
+              <dt className="text-xs text-fog">朝向</dt>
+              <dd className="flex flex-wrap items-center gap-x-3 gap-y-1 text-chalk">
+                {spot.directionsDeg.length > 0 ? (
+                  spot.directionsDeg.map((d) => {
+                    const sec = sectorOf(d);
+                    return (
+                      <span key={d} className="flex items-center gap-1.5">
+                        <svg viewBox="0 0 24 24" className="h-4 w-4" style={{ transform: `rotate(${d}deg)` }}>
+                          <path d="M12 4.5l5.6 13-5.6-3.4-5.6 3.4z" fill="var(--color-gold)" />
+                        </svg>
+                        <span className="font-mono">{d}°</span>
+                        {sec && <span className="text-fog">{SECTOR_ZH[sec]}</span>}
+                      </span>
+                    );
+                  })
+                ) : (
+                  <span className="text-fog">未记录</span>
+                )}
+              </dd>
 
-          <dt className="text-xs text-fog">焦段</dt>
-          <dd className="font-mono text-chalk">{focalText(spot.focalMin, spot.focalMax)}</dd>
+              <dt className="text-xs text-fog">焦段</dt>
+              <dd className="font-mono text-chalk">{focalText(spot.focalMin, spot.focalMax)}</dd>
+            </>
+          )}
 
           <dt className="text-xs text-fog">状态</dt>
           <dd className="flex flex-wrap items-center gap-1.5">
@@ -487,6 +503,18 @@ export default function SpotDetail({
           <dt className="text-xs text-fog">更新</dt>
           <dd className="text-xs text-fog">{new Date(spot.updatedAt).toLocaleString()}</dd>
         </dl>
+
+        {/* 区域↔机位互转（§7.16）：踩点后发现精确点位即转机位（补朝向/焦段），反向同理 */}
+        {!deleted && (
+          <button
+            type="button"
+            onClick={() => onConvertKind(isArea ? 'spot' : 'area')}
+            title={isArea ? '转为机位：适合此地已有精确出片点位，转换后可在编辑表单补充朝向/焦段' : '转为区域：不再需要精确点位，改为大范围目的地标记'}
+            className="mt-3 rounded border border-line px-2.5 py-1 text-xs text-fog transition-colors hover:border-area/50 hover:text-area"
+          >
+            {isArea ? '转为机位 →' : '转为区域 →'}
+          </button>
+        )}
 
         {spot.tags.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-1.5">

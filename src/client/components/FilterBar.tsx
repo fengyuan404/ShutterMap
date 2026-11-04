@@ -1,5 +1,5 @@
-import { DIRECTION_SECTORS, VISIT_STATUSES } from '../../shared/types';
-import type { DirectionSector, FilterQuery, VisitStatus } from '../../shared/types';
+import { DIRECTION_SECTORS, SPOT_KINDS, VISIT_STATUSES } from '../../shared/types';
+import type { DirectionSector, FilterQuery, SpotKind, VisitStatus } from '../../shared/types';
 
 const SECTOR_ZH: Record<DirectionSector, string> = {
   N: '北',
@@ -18,6 +18,11 @@ const VISIT_STATUS_ZH: Record<VisitStatus, string> = {
   shot: '已出片',
 };
 
+const SPOT_KIND_ZH: Record<SpotKind, string> = {
+  spot: '机位',
+  area: '区域',
+};
+
 const BANDS: Array<{ value: NonNullable<FilterQuery['focalBand']>; label: string }> = [
   { value: 'wide', label: '广角 ≤35' },
   { value: 'standard', label: '标准 24–70' },
@@ -30,7 +35,9 @@ const TOLERANCES = [0.1, 0.2, 0.3];
 interface FilterBarProps {
   value: FilterQuery;
   allTags: string[];
-  /** 拍摄状态计数（队列③拍板：统计行只在筛选模式下显示——随本面板呈现；按当前列表数据源统计） */
+  /** 标记类型计数（§7.16）：chips 上的「机位 N / 区域 M」 */
+  kindCounts: Record<SpotKind, number>;
+  /** 拍摄状态计数（队列③拍板：统计行只在筛选模式下显示——随本面板呈现；App 侧已按类型筛选联动） */
   visitCounts: Record<VisitStatus, number>;
   onChange: (next: FilterQuery) => void;
 }
@@ -42,13 +49,21 @@ const chip = (active: boolean) =>
       : 'border-line text-fog hover:border-fog/40 hover:text-chalk'
   }`;
 
-/** 检索筛选面板（§2.1）：拍摄状态统计/单选（队列③）+ 朝向扇区 / 焦段容差 / 快捷档 / 标签 / 关键词，条件间 AND */
-export default function FilterBar({ value, allTags, visitCounts, onChange }: FilterBarProps) {
+/** 检索筛选面板（§2.1）：标记类型 + 拍摄状态统计/多选（队列③）+ 朝向扇区 / 焦段容差 / 快捷档 / 标签 / 关键词，条件间 AND */
+export default function FilterBar({ value, allTags, kindCounts, visitCounts, onChange }: FilterBarProps) {
   const toggleSector = (s: DirectionSector) => {
     const set = new Set(value.directionSectors ?? []);
     if (set.has(s)) set.delete(s);
     else set.add(s);
     onChange({ ...value, directionSectors: [...set] });
+  };
+
+  /** 标记类型（§7.16 拍板：进筛选面板，多选 OR 与 visitStatuses 同构）：不选=全部同屏、只选一个=单独显示 */
+  const toggleKind = (k: SpotKind) => {
+    const set = new Set(value.kinds ?? []);
+    if (set.has(k)) set.delete(k);
+    else set.add(k);
+    onChange({ ...value, kinds: [...set] });
   };
 
   const toggleTag = (t: string) => {
@@ -71,6 +86,36 @@ export default function FilterBar({ value, allTags, visitCounts, onChange }: Fil
       <span className="vf-b" />
 
       <div>
+        <span className="mb-1 block text-[11px] text-fog">类型（统计 · 点击筛选，可多选）</span>
+        <div className="flex flex-wrap gap-1.5">
+          {SPOT_KINDS.map((k) => {
+            const active = (value.kinds ?? []).includes(k);
+            // 区域选中态用区域色（青绿）与机位金色区分，其余态复用 chip()
+            const cls = !active
+              ? chip(false)
+              : k === 'area'
+                ? 'rounded border border-area/60 bg-area/15 px-2 py-1 text-xs text-area transition-colors'
+                : chip(true);
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => toggleKind(k)}
+                title={`${
+                  k === 'area'
+                    ? '区域=大范围自然风光目的地（景区/徒步路线）'
+                    : '机位=精确点位（城市机位）'
+                }；当前共 ${kindCounts[k]} 个；可多选，命中任一即显示`}
+                className={cls}
+              >
+                {SPOT_KIND_ZH[k]} · {kindCounts[k]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="mt-3">
         <span className="mb-1 block text-[11px] text-fog">拍摄状态（统计 · 点击筛选，可多选）</span>
         <div className="flex flex-wrap gap-1.5">
           {VISIT_STATUSES.map((st) => {
