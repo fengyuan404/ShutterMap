@@ -562,7 +562,29 @@ export default function App() {
     setConfirmPurge(false);
   };
 
-  /** 筛选面板 + 结果列表（桌面在左列内联，手机在底部抽屉内复用）；抽屉里始终显示列表 */
+  /** 顶部「筛选」总开关（方案 B，2026-11-08 用户拍板）：桌面切换面板+列表；
+   * 手机同时切换底部抽屉（点筛选直接打开抽屉+面板，再点一起收起）。
+   * 筛选条件不清空，地图继续按条件过滤（按钮角标提示生效中）。 */
+  const toggleFilterPanel = () => {
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      if (filterOpen) {
+        setFilterOpen(false);
+        setDrawerOpen(false);
+      } else {
+        setFilterOpen(true);
+        setDrawerOpen(true);
+      }
+      return;
+    }
+    setFilterOpen((v) => !v);
+  };
+
+  /**
+   * 筛选面板 + 结果列表（桌面在左列内联，手机在底部抽屉内复用）。
+   * 方案 B（2026-11-08 用户拍板）：顶部「筛选」是筛选工作区总开关——关闭时面板与结果一起收起
+   * （筛选条件保留、地图继续按条件过滤，按钮数字角标提示生效中）；手机点「筛选」直接打开抽屉+面板，
+   * 再点一起收起。回收站模式仍强制显示列表（批量勾选/恢复需要）。
+   */
   const filterAndList = (alwaysList: boolean) => (
     <>
       {filterOpen && (
@@ -575,7 +597,7 @@ export default function App() {
           onChange={setFilter}
         />
       )}
-      {(alwaysList || filterOpen || hasFilter || trashMode) && (
+      {(alwaysList || filterOpen || trashMode) && (
         <div className="mt-2">
           <p className="mb-1.5 px-1 text-[11px] text-fog">
             {trashMode
@@ -893,7 +915,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setFilterOpen(!filterOpen)}
+            onClick={toggleFilterPanel}
             className={`relative flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs backdrop-blur transition-colors ${
               hasFilter
                 ? 'border-gold/60 bg-gold/15 text-gold'
