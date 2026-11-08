@@ -72,6 +72,7 @@ export function spotRoutes(deps: AppDeps) {
       params.q ||
       params.directionSectors?.length ||
       (params.focalMin != null && params.focalMax != null) ||
+      params.primeOnly ||
       params.focalBand ||
       params.visitStatuses?.length ||
       params.kinds?.length ||

@@ -235,6 +235,7 @@ describe('GET /api/spots', () => {
     const superzoom = await createSpot({ name: '焦段28-200', focalMin: 28, focalMax: 200, lat: 31.3, lng: 102.3 });
     const longer = await createSpot({ name: '焦段76-200', focalMin: 76, focalMax: 200, lat: 31.4, lng: 102.4 });
     const tooLong = await createSpot({ name: '焦段83-200', focalMin: 83, focalMax: 200, lat: 31.5, lng: 102.5 });
+    const prime = await createSpot({ name: '定焦50', focalMin: 50, focalMax: 50, lat: 31.6, lng: 102.6 });
 
     const base = (await (await app.request('/api/spots?focalMin=28&focalMax=75')).json()) as SpotDTO[];
     const ids = new Set(base.map((s) => s.id));
@@ -259,6 +260,16 @@ describe('GET /api/spots', () => {
       await app.request('/api/spots?focalMin=75&focalMax=28')
     ).json()) as SpotDTO[];
     expect(reversed.some((s) => s.id === normal.id)).toBe(true);
+
+    // 仅定焦（?prime=1）：只返回焦段 min=max 的机位；与范围 AND 时 50 定焦命中、24-70 变焦不命中
+    const primeOnly = (await (await app.request('/api/spots?prime=1')).json()) as SpotDTO[];
+    expect(primeOnly.some((s) => s.id === prime.id)).toBe(true);
+    expect(primeOnly.some((s) => s.id === normal.id)).toBe(false);
+    const primeRange = (await (
+      await app.request('/api/spots?focalMin=28&focalMax=75&prime=1')
+    ).json()) as SpotDTO[];
+    expect(primeRange.some((s) => s.id === prime.id)).toBe(true);
+    expect(primeRange.some((s) => s.id === normal.id)).toBe(false);
   });
 
   it('?explore= 与 ?kinds= 服务端筛选：机位/探索同层 OR（机位不含探索）', async () => {

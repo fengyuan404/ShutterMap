@@ -249,6 +249,21 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
         {(value.focalMin == null) !== (value.focalMax == null) && (
           <p className="mt-1 text-[10px] text-fog/70">两端都填才生效；单边需求用下方快捷档</p>
         )}
+        {/* 仅定焦（2026-11-08）：只显示焦段记录为单值的机位（归一化 min=max）；可单独用，也可与范围 AND */}
+        <label
+          className="mt-1.5 flex items-center gap-1.5 text-[11px] text-fog"
+          title="只显示定焦机位（焦段只记录一个值）；可与上方范围筛选同时生效"
+        >
+          <input
+            type="checkbox"
+            checked={!!value.primeOnly}
+            onChange={(e) =>
+              onChange({ ...value, primeOnly: e.target.checked || undefined })
+            }
+            className="accent-gold"
+          />
+          仅定焦
+        </label>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {BANDS.map((b) => (
             <button

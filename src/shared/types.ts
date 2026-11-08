@@ -88,6 +88,8 @@ export interface FilterQuery {
    * 缺省 0=不放宽；匹配仍为「机位焦段区间与查询区间有交集」。
    */
   focalMaxTolerance?: number;
+  /** 仅定焦（2026-11-08）：机位焦段只记录一个值（归一化后 min=max）；可与范围筛选同时生效 */
+  primeOnly?: boolean;
   focalBand?: 'wide' | 'standard' | 'tele' | 'supertele';
   /** 拍摄状态多选（队列③；2026-10 由单选改多选）：命中任一即算，缺省/空数组不筛 */
   visitStatuses?: VisitStatus[];

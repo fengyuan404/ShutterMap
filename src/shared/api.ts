@@ -250,7 +250,7 @@ export interface BackupResult {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/spots 查询参数（§6.1：bbox,dirSectors,focalMin,focalMax,focalMaxTolerance,tags,q,visitStatuses）
+// GET /api/spots 查询参数（§6.1：bbox,dirSectors,focalMin,focalMax,focalMaxTolerance,prime,tags,q,visitStatuses）
 // 编码/解析两端共用，保证语义一致；服务端保留筛选能力（§4）
 // ---------------------------------------------------------------------------
 
@@ -283,6 +283,7 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   if (q.focalMaxTolerance && Number.isFinite(+q.focalMaxTolerance)) {
     p.focalMaxTolerance = +q.focalMaxTolerance;
   }
+  if (q.prime === '1' || q.prime === 'true') p.primeOnly = true;
   const tags = q.tags?.split(',').filter(Boolean);
   if (tags?.length) p.tags = tags;
   if (q.q) p.q = q.q;
@@ -303,6 +304,7 @@ export function spotsQueryToString(p: SpotListParams): string {
   if (p.focalMin != null) qs.set('focalMin', String(p.focalMin));
   if (p.focalMax != null) qs.set('focalMax', String(p.focalMax));
   if (p.focalMaxTolerance != null) qs.set('focalMaxTolerance', String(p.focalMaxTolerance));
+  if (p.primeOnly) qs.set('prime', '1');
   if (p.tags?.length) qs.set('tags', p.tags.join(','));
   if (p.q) qs.set('q', p.q);
   if (p.visitStatuses?.length) qs.set('visitStatuses', p.visitStatuses.join(','));

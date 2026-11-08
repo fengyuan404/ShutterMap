@@ -119,6 +119,12 @@ export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): bool
     );
     if (!rangesOverlap(spotFocalRange(spot.focalMin, spot.focalMax), lo, hi)) return false;
   }
+  if (query.primeOnly) {
+    // 仅定焦（2026-11-08）：机位焦段归一化后上下限相等（与表单「定焦」= min=max 一致；
+    // 只录一端时 spotFocalRange 也视为单值）。未记录焦段不命中。
+    const r = spotFocalRange(spot.focalMin, spot.focalMax);
+    if (!r || r[0] !== r[1]) return false;
+  }
   if (query.focalBand) {
     const [lo, hi] = FOCAL_BANDS[query.focalBand];
     if (!rangesOverlap(spotFocalRange(spot.focalMin, spot.focalMax), lo, hi)) return false;

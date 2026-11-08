@@ -105,6 +105,29 @@ describe('焦段区间匹配（§7.3）', () => {
     expect(spotMatchesQuery(spot(), { focalMin: 28, focalMax: 75 })).toBe(false);
   });
 
+  it('spotMatchesQuery：仅定焦（归一化 min=max），可与范围 AND', () => {
+    expect(spotMatchesQuery(spot({ focalMin: 50, focalMax: 50 }), { primeOnly: true })).toBe(true);
+    // 只录一端按现有语义也视为单值
+    expect(spotMatchesQuery(spot({ focalMin: 50, focalMax: null }), { primeOnly: true })).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), { primeOnly: true })).toBe(false);
+    expect(spotMatchesQuery(spot(), { primeOnly: true })).toBe(false);
+    // 与焦段范围 AND：50 定焦命中 28–75，24–70 变焦不命中
+    expect(
+      spotMatchesQuery(spot({ focalMin: 50, focalMax: 50 }), {
+        focalMin: 28,
+        focalMax: 75,
+        primeOnly: true,
+      }),
+    ).toBe(true);
+    expect(
+      spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), {
+        focalMin: 28,
+        focalMax: 75,
+        primeOnly: true,
+      }),
+    ).toBe(false);
+  });
+
   it('spotMatchesQuery：快捷档位', () => {
     expect(spotMatchesQuery(spot({ focalMin: 14, focalMax: 24 }), { focalBand: 'wide' })).toBe(true);
     expect(spotMatchesQuery(spot({ focalMin: 50, focalMax: 50 }), { focalBand: 'wide' })).toBe(false);
