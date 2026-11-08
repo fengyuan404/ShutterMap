@@ -211,21 +211,40 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
             placeholder="最长"
             className="w-20 rounded-md border border-line bg-white/[0.04] px-2.5 py-1.5 font-mono text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none"
           />
-          {/* 只放宽最长端（用户拍板：不够长可裁切，不够广拍不到）；最广端永不放宽 */}
-          <button
-            type="button"
-            onClick={() =>
-              onChange({
-                ...value,
-                focalMaxTolerance: value.focalMaxTolerance === 0.1 ? undefined : 0.1,
-              })
-            }
-            disabled={value.focalMin == null || value.focalMax == null}
-            title="只把最长端放宽 10%（如 28–75 → 28–82.5）；最广端不放宽"
-            className={chip(value.focalMaxTolerance === 0.1)}
+          {/* 只放宽最长端（用户拍板：不够长可裁切，不够广拍不到）；最广端永不放宽。
+              容差为自定义百分比：0/留空=不放宽，10=最长端 +10%（28–75 → 28–82.5）。 */}
+          <label
+            className="flex items-center gap-1 text-[11px] text-fog"
+            title="只放宽最长端；0 或留空 = 不放宽（最广端永不放宽）"
           >
-            最长 +10%
-          </button>
+            最长 +
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={100}
+              step={1}
+              aria-label="最长端容差百分比"
+              value={
+                value.focalMaxTolerance != null
+                  ? Math.round(value.focalMaxTolerance * 100)
+                  : ''
+              }
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  focalMaxTolerance:
+                    e.target.value === ''
+                      ? undefined
+                      : Math.min(Math.max(Number(e.target.value), 0), 100) / 100,
+                })
+              }
+              disabled={value.focalMin == null || value.focalMax == null}
+              placeholder="0"
+              className="w-14 rounded-md border border-line bg-white/[0.04] px-2 py-1.5 font-mono text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none disabled:opacity-40"
+            />
+            %
+          </label>
         </div>
         {(value.focalMin == null) !== (value.focalMax == null) && (
           <p className="mt-1 text-[10px] text-fog/70">两端都填才生效；单边需求用下方快捷档</p>

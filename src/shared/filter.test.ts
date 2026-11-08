@@ -49,6 +49,10 @@ describe('焦段区间匹配（§7.3）', () => {
     expect(focalQueryRange(28, 75)).toEqual([28, 75]);
     const [, hi] = focalQueryRange(28, 75, 0.1);
     expect(hi).toBeCloseTo(82.5, 6);
+    expect(focalQueryRange(28, 75, 0.2)[1]).toBeCloseTo(90, 6);
+    expect(focalQueryRange(28, 75, 1)[1]).toBeCloseTo(150, 6);
+    // 超过 100% 按 100% 收口
+    expect(focalQueryRange(28, 75, 2)[1]).toBeCloseTo(150, 6);
     expect(focalQueryRange(28, 75, 0.1)[0]).toBe(28);
     expect(focalQueryRange(75, 28, 0.1)).toEqual([28, focalQueryRange(28, 75, 0.1)[1]]);
     // 非法/负容差降级为不放宽
@@ -85,6 +89,10 @@ describe('焦段区间匹配（§7.3）', () => {
     expect(
       spotMatchesQuery(spot({ focalMin: 83, focalMax: 200 }), { ...q, focalMaxTolerance: 0.1 }),
     ).toBe(false);
+    // 自定义 20%：上限 90，83–200 与 [28,90] 相交 → 命中
+    expect(
+      spotMatchesQuery(spot({ focalMin: 83, focalMax: 200 }), { ...q, focalMaxTolerance: 0.2 }),
+    ).toBe(true);
     // 反向输入按同一范围处理
     expect(
       spotMatchesQuery(spot({ focalMin: 28, focalMax: 75 }), { focalMin: 75, focalMax: 28 }),
