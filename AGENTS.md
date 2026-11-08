@@ -346,6 +346,12 @@
 
 - [x] **① 区域标记 v1（全链路，单项一个提交）**：契约先行（`SPOT_KINDS`/`kind`/`kinds` 筛选，语义与 visitStatuses 同构 OR）→ DB `kind` 列（PRAGMA+ALTER 第五用，存量行自动 spot 零回填）→ 服务端 POST/PATCH/GET 筛选 + amapExport 区域分支 → 客户端（FilterBar 类型 chips 多选 + 状态统计联动、表单类型二选一 + 区域隐藏朝向/焦段/FOV + reverse geocode 预填地名、详情/卡片徽标 + 互转按钮、名称标签工具栏开关默认关）→ 地图（`spotIcon` 青绿圆盘 + 双峰剪影、名称 pill、SpotLayer 区域独立通路聚合留后路）。**已拍板项**：类型筛选进 FilterBar 不做独立视图开关｜名称标签默认关带开关｜区域复用三态状态｜v1 不聚合留后路｜半径圆不做｜高德导出包含区域（【区域】前缀）｜图标圆形+双峰（色相经预览页比选）｜reverse geocode 预填地名。——**2026-11-04 已交付**（见 §3 明细与 DEVELOPMENT.md §7.16）。
 
+### 探索机位队列（2026-11-08 用户立项，设计与拍板项已定稿）
+
+> 背景：对着地图探索新机位时，仅看底图难以判断点位「有没有东西可拍、是否如预想」——需要一类与已确认机位区分、可后续转正的「待确认点位」。**范围拍板：仅机位（`kind='spot'`）可勾选，区域不提供**。设计全文见 DEVELOPMENT.md §7.17。
+
+- [ ] **① 探索机位 v1（全链路，单项一个提交）**：契约先行（`Spot.isExplore` / `SpotCreateInput.isExplore` / `SpotDTO.isExplore` / `FilterQuery.explore` + `?explore=1`）→ DB `is_explore INTEGER NOT NULL DEFAULT 0`（PRAGMA+ALTER 第六用，零回填）→ 服务端（POST/PATCH 目标为探索态时强制 `unvisited`；PATCH 1→0 自动补「探索转入」标签，去重、满 20 跳过；GET 筛选）→ 客户端（表单仅机位显示复选框 + Draft 透传、详情紫色徽标 + 状态只读且**不做快捷转正按钮**、卡片紫色徽标、FilterBar「探索 · N」开关 chip）→ 地图（`--color-explore: #a78bfa` 紫色圆盘，**仅改颜色不加虚线**）→ 高德导出描述加【探索】前缀。**已拍板项**：数据模型用独立布尔字段 A 方案｜紫色仅改颜色不加虚线｜仅机位可勾｜加筛选｜转探索时前端确认 + 服务端强制未去｜标签满 20 跳过｜不做详情快捷转正按钮｜导出加【探索】前缀。测试：filter +1、spots 契约 +5、amapExport +1、老库迁移断言；走查见 DEVELOPMENT.md §7.17。
+
 ### V2 候选队列（§2.2，按需启动）
 
 - [x] 太阳方位/黄金时刻：suncalc，选定日期展示日出日落方位线、黄金/蓝调时刻，按"最佳光线时间"排序——**2026-09 已交付**（用 suncalc v2，见 §3 明细与 DEVELOPMENT.md §7.10）。

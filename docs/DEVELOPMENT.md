@@ -80,6 +80,7 @@
 | GeoJSON 备份/迁移（**未实现**） | `/api/export?format=geojson` + `/api/import`——导出路由已随 amap 格式落地（§7.14），geojson 格式与 import 仍待实现；`data/` 目录整目录拷贝即全量备份 | — |
 | 卫星档影像源切换器（2026-10-25 已交付，见 §7.15） | 卫星档内单选影像源：**Esri 现行（默认）/ 天地图影像 img_w+cia_w**（V2 候选「天地图影像档」并入本条交付），解决现行卫星图部分区域云层遮挡；含 Esri Wayback 国内不可达的实测记录（走代理环境可复活，架构已预留插槽） | — |
 | **区域标记（2026-11 已交付，见 §7.16）** | 第二类标记「区域」（`kind: 'spot' \| 'area'`，复用 spots 实体）：面向**自然风光大范围目的地**（景区/徒步路线/起点）——城市机位精确到楼，区域只锚定"这一片值得去"；标记职责（收藏目的地）+ 规划职责（看点位分布形成地理骨架排旅行动线）。类型筛选进 FilterBar（多选 OR，同屏/仅机位/仅区域）；区域 marker 青绿圆盘 + 双峰剪影 + 可开关的常显名称标签；区域完整复用拍摄状态三态（想去/去过/出片即旅行规划语义）；表单隐藏朝向/焦段/FOV 区块；不参与聚合（渲染走独立通路留后路）；高德导出包含区域（描述加【区域】前缀）；reverse geocode 预填地名 | — |
+| **探索机位（2026-11-08 立项，计划中，见 §7.17）** | 地图探索场景的「待确认点位」：建点时勾选「探索机位」，marker 紫色区分；拍摄状态强制未去；确认后编辑页取消勾选转回正式机位，服务端自动补标签「探索转入」。独立布尔字段 `isExplore`（正交于 kind，仅机位可勾），FilterBar 加「探索 · N」开关 chip，高德导出描述加【探索】前缀 | — |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
 | 结构化“最佳时机”字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
 | HEIC 服务端转码评估 | 浏览器 canvas 或 libheif（§7.4）；相机直出 HEIC 才有实际需求 | — |
@@ -160,6 +161,7 @@ CREATE TABLE spots (
   fov_length_m  INTEGER,                       -- FOV 锥长（米，队列②）；NULL=默认 DEFAULT_FOV_LENGTH_M
   visit_status  TEXT NOT NULL DEFAULT 'unvisited', -- 拍摄状态三态（队列③）；ALTER 带默认值自动覆盖存量行，零回填
   kind          TEXT NOT NULL DEFAULT 'spot',     -- 标记类型（区域标记，§7.16）：'spot'=机位（精确点位）/ 'area'=区域（大范围目的地）；存量行自动为机位，零回填
+  is_explore    INTEGER NOT NULL DEFAULT 0,    -- 探索机位（§7.17）：1=待确认点位（仅 kind='spot' 可勾）；存量行自动为 0，零回填
   focal_min     INTEGER,                       -- mm；定焦则 min=max
   focal_max     INTEGER,
   tags          TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
@@ -225,7 +227,7 @@ interface FilterQuery {
 
 | Method | Path | 请求 | 响应 |
 | --- | --- | --- | --- |
-| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,visitStatuses,kinds,deleted`（均可省略；`deleted=1` 返回回收站集合；`kinds=spot,area` 类型筛选，§7.16） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
+| GET | `/api/spots` | query: `bbox,dirSectors,focal,tol,tags,q,visitStatuses,kinds,explore,deleted`（均可省略；`deleted=1` 返回回收站集合；`kinds=spot,area` 类型筛选，§7.16；`explore=1` 仅看探索机位，§7.17） | `SpotDTO[]`（含封面缩略图 URL、照片计数） |
 | POST | `/api/spots` | body: `SpotCreateInput` | `SpotDTO`（201） |
 | PATCH | `/api/spots/:id` | body: `SpotUpdateInput`（部分字段） | `SpotDTO` |
 | DELETE | `/api/spots/:id` | — | 204（**软删除**：打 deleted_at 进回收站，照片记录与文件保留） |
@@ -264,6 +266,8 @@ export const SpotCreateInput = z.object({
   visitStatus: z.enum(VISIT_STATUSES).optional(),
   // 标记类型（区域标记，§7.16）：'spot'=机位（精确点位，默认）/ 'area'=区域（大范围自然风光目的地）
   kind: z.enum(SPOT_KINDS).optional(),
+  // 探索机位（§7.17）：仅机位可勾；true 时服务端强制拍摄状态为 unvisited（缺省 false）
+  isExplore: z.boolean().optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -289,6 +293,7 @@ export interface PhotoDTO {
 export interface SpotDTO extends Omit<SpotCreateInput, never> {
   id: string; name: string;
   kind: 'spot' | 'area';    // 标记类型（§7.16）：机位=精确点位 / 区域=大范围目的地
+  isExplore: boolean;       // 探索机位（§7.17）：待确认点位，仅机位可勾；恒为布尔（DB 0/1 映射）
   tags: string[]; notes: string;
   coverPhotoId: string | null;
   coverThumbUrl: string | null;
@@ -559,6 +564,21 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
   - **手机视口 390×844**：无横向溢出，工具栏含新增「区域名称」按钮全部入视口（右缘 264px），名称 pill 完整（右缘 28px）；抽屉内筛选面板类型/状态 chips 正常（chips 双份 = 桌面隐藏列 + 手机抽屉两个实例的既有结构，非缺陷）✅。
   - **截图目检**（天地图底图）：青绿双峰盘、名称 pill、机位金色盘、类型 chips、卡片徽标渲染正确、无回归 ✅。
   - **观察**：区域色 #2dd4bf 在浅色底图（天地图/标准）上依赖墨黑描边保证可辨；预览页已备选 B 湖青/ C 苔绿，换色相只改 `index.css` 的 `--color-area` 一处。
+
+### 7.17 探索机位（2026-11-08 立项，实施计划；交付后补走查记录）
+
+- **背景**：对着地图探索新机位时，仅看底图很难判断某个点「有没有东西可拍、是不是自己预想的那样」。这类点位需要与已确认机位区分：地图上先标记、后续现场/影像核实后再转正。**范围定稿：仅机位（`kind='spot'`）可勾选**，区域不提供该开关（数据模型正交，将来放开零迁移）。
+- **数据模型（用户拍板 A 方案）**：独立布尔字段 `isExplore`，与 `kind` 正交，不扩 `SPOT_KINDS`——探索是「确认程度」维度而非标记类型；DB 列 `is_explore INTEGER NOT NULL DEFAULT 0`（PRAGMA+ALTER 模式第六用，存量行自动为正式机位，零回填）。
+- **契约**：`shared/types.ts` 的 `Spot.isExplore: boolean`、`FilterQuery.explore?: boolean`（仅看探索）；`shared/api.ts` 的 `SpotCreateInput.isExplore: z.boolean().optional()`、`SpotDTO.isExplore: boolean`，`parseSpotsQuery`/`spotsQueryToString` 支持 `?explore=1`；`shared/filter.ts` 的 `FilterableSpot` 加字段，`spotMatchesQuery` 加一条 AND 判断。标签常量 `EXPLORE_TAG = '探索转入'` 进 shared 单一来源。
+- **状态约束（服务端兜底 + 前端只读）**：探索态只能「未去」——POST/PATCH 时若目标状态为 `isExplore=true`，服务端**强制落 `visit_status='unvisited'`**（即使请求显式传 `visited`/`shot`）；详情页状态行在探索态只读显示「未去（探索中）」。已有 `visited`/`shot` 的机位在编辑表单勾选探索时，前端确认「会重置拍摄状态为未去」。转正不自动改状态（保持未去，符合"刚确认、还没去拍"）。
+- **自动标签「探索转入」（用户拍板：做，按推荐实现）**：转场钩子放**服务端 PATCH**——`is_explore` 由 1→0 时，取 `patch.tags ?? 现有 tags`，不含「探索转入」则追加；已存在不重复；标签已满 20 个则跳过（不挤掉用户标签）。原子、对任意 API 调用者生效；标签是普通标签，可删可筛可导出。
+- **图标（用户拍板：只改颜色，不加虚线）**：新增 `--color-explore: #a78bfa`（紫罗兰），`spotIcon` 按 `isExplore` 追加 `is-explore` 类，圆盘底色与选中取景环用该色；形状、方向层、选中缩放、聚合盘、回收站 X、恢复徽标全部不动（删除态仍暗红、恢复态仍绿色）。
+- **表单/详情/卡片**：SpotForm 在「类型=机位」时显示「探索机位」复选框（区域隐藏），`SpotFormDraft` 透传；SpotDetail 标题旁紫色「探索」徽标 + 状态只读（**不做**快捷转正按钮，转正只走编辑页取消勾选）；SpotCard 紫色「探索」徽标。
+- **筛选**：FilterBar 在类型行后加「探索 · N」布尔开关 chip（仅看探索，与其他条件 AND）；App 维护 `exploreCount`，`hasFilter`/`filterCount` 计入。
+- **导出**：高德 amap 描述列加「【探索】」前缀（与「【区域】」同机制）；转正后「探索转入」标签自动进入标签行。
+- **测试更新点**：filter +1（explore 条件 AND）；spots 契约冒烟 +5（POST 缺省 false / 显式 true 且强制 unvisited、PATCH true 强制 unvisited、true→false 自动标签与去重、标签满 20 跳过、`?explore=1` 筛选）；amapExport +1（【探索】前缀）；老库迁移断言 `is_explore=0`；既有 `Spot`/`SpotDTO` 夹具跟随新字段。
+- **实时走查步骤（隔离数据目录 + 独立端口）**：① 建探索点 → marker 紫盘、详情紫色徽标 + 状态只读；② 筛选「探索 · N」与取消筛选；③ 编辑取消勾选 → marker 变金 + 自动出现「探索转入」标签 + toast；④ API 复核 PATCH 强制未去与标签去重；⑤ 导出 xlsx 解包断言描述以【探索】开头；⑥ 手机视口复选框与筛选 chip 正常。
+- **已知取舍**：探索机位仍参与聚合，低缩放级别会被金色数字盘覆盖颜色（与区域不同，v1 接受；如反馈需要再加混合簇角标）。
 
 ---
 
