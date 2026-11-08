@@ -105,25 +105,24 @@ describe('焦段区间匹配（§7.3）', () => {
     expect(spotMatchesQuery(spot(), { focalMin: 28, focalMax: 75 })).toBe(false);
   });
 
-  it('spotMatchesQuery：仅定焦（归一化 min=max），可与范围 AND', () => {
-    expect(spotMatchesQuery(spot({ focalMin: 50, focalMax: 50 }), { primeOnly: true })).toBe(true);
-    // 只录一端按现有语义也视为单值
-    expect(spotMatchesQuery(spot({ focalMin: 50, focalMax: null }), { primeOnly: true })).toBe(true);
-    expect(spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), { primeOnly: true })).toBe(false);
-    expect(spotMatchesQuery(spot(), { primeOnly: true })).toBe(false);
-    // 与焦段范围 AND：50 定焦命中 28–75，24–70 变焦不命中
+  it('spotMatchesQuery：定焦目标（两端相等）按单点区间匹配', () => {
+    // 目标 50 定焦：变焦 24–70 能覆盖 50 → 命中（不是筛掉变焦机位）
+    expect(spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), { focalMin: 50, focalMax: 50 })).toBe(true);
+    // 55–200 与 [50,50] 不相交
+    expect(spotMatchesQuery(spot({ focalMin: 55, focalMax: 200 }), { focalMin: 50, focalMax: 50 })).toBe(false);
+    // 最长端 +10% → [50,55]，55–200 命中
     expect(
-      spotMatchesQuery(spot({ focalMin: 50, focalMax: 50 }), {
-        focalMin: 28,
-        focalMax: 75,
-        primeOnly: true,
+      spotMatchesQuery(spot({ focalMin: 55, focalMax: 200 }), {
+        focalMin: 50,
+        focalMax: 50,
+        focalMaxTolerance: 0.1,
       }),
     ).toBe(true);
     expect(
-      spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), {
-        focalMin: 28,
-        focalMax: 75,
-        primeOnly: true,
+      spotMatchesQuery(spot({ focalMin: 56, focalMax: 200 }), {
+        focalMin: 50,
+        focalMax: 50,
+        focalMaxTolerance: 0.1,
       }),
     ).toBe(false);
   });

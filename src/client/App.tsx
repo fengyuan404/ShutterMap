@@ -119,7 +119,6 @@ export default function App() {
     !!filter.kinds?.length ||
     !!filter.directionSectors?.length ||
     (filter.focalMin != null && filter.focalMax != null) ||
-    !!filter.primeOnly ||
     !!filter.focalBand ||
     !!filter.visitStatuses?.length ||
     !!filter.explore ||
@@ -129,7 +128,6 @@ export default function App() {
     (filter.kinds?.length ? 1 : 0) +
     (filter.directionSectors?.length ? 1 : 0) +
     (filter.focalMin != null && filter.focalMax != null ? 1 : 0) +
-    (filter.primeOnly ? 1 : 0) +
     (filter.focalBand ? 1 : 0) +
     (filter.visitStatuses?.length ? 1 : 0) +
     (filter.explore ? 1 : 0) +
