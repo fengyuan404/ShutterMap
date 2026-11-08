@@ -45,15 +45,21 @@ describe('角度与扇区（§7.2）', () => {
 });
 
 describe('焦段区间匹配（§7.3）', () => {
-  it('查询区间展开', () => {
-    expect(focalQueryRange(100, 0.2)).toEqual([80, 120]);
+  it('查询区间：只向上放宽最长端，最广端不动；反向录入自动交换', () => {
+    expect(focalQueryRange(28, 75)).toEqual([28, 75]);
+    const [, hi] = focalQueryRange(28, 75, 0.1);
+    expect(hi).toBeCloseTo(82.5, 6);
+    expect(focalQueryRange(28, 75, 0.1)[0]).toBe(28);
+    expect(focalQueryRange(75, 28, 0.1)).toEqual([28, focalQueryRange(28, 75, 0.1)[1]]);
+    // 非法/负容差降级为不放宽
+    expect(focalQueryRange(28, 75, -0.1)).toEqual([28, 75]);
   });
 
   it('机位区间与查询区间有交集即命中', () => {
-    // 24-70 覆盖 70±20%（56-84）→ 命中
-    expect(rangesOverlap([24, 70], 56, 84)).toBe(true);
-    // 300-500 不命中
-    expect(rangesOverlap([300, 500], 56, 84)).toBe(false);
+    // 目标 28–75 +10% → [28, 82.5]
+    expect(rangesOverlap([28, 75], 28, 82.5)).toBe(true);
+    expect(rangesOverlap([24, 26], 28, 82.5)).toBe(false);
+    expect(rangesOverlap([83, 200], 28, 82.5)).toBe(false);
   });
 
   it('缺 max 视为定焦，缺 min 视为 max，全缺为未记录', () => {
@@ -62,13 +68,33 @@ describe('焦段区间匹配（§7.3）', () => {
     expect(spotFocalRange(null, null)).toBeNull();
   });
 
-  it('spotMatchesQuery：焦段容差', () => {
-    expect(spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), { focal: 70 })).toBe(true);
-    expect(spotMatchesQuery(spot({ focalMin: 300, focalMax: 500 }), { focal: 70 })).toBe(false);
+  it('spotMatchesQuery：焦段范围两端都填才生效，只放宽最长端', () => {
+    const q = { focalMin: 28, focalMax: 75 };
+    // 与 [28,75] 有交集：35–75 拍不到 28，但按「有交集就算」仍命中（用户拍板）
+    expect(spotMatchesQuery(spot({ focalMin: 28, focalMax: 75 }), q)).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 24, focalMax: 70 }), q)).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 35, focalMax: 75 }), q)).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 28, focalMax: 200 }), q)).toBe(true);
+    // 最广端不放宽：24–26 不与 [28,75] 相交
+    expect(spotMatchesQuery(spot({ focalMin: 24, focalMax: 26 }), q)).toBe(false);
+    // 76–200 与 [28,75] 不相交；+10% 后与 [28,82.5] 相交
+    expect(spotMatchesQuery(spot({ focalMin: 76, focalMax: 200 }), q)).toBe(false);
+    expect(
+      spotMatchesQuery(spot({ focalMin: 76, focalMax: 200 }), { ...q, focalMaxTolerance: 0.1 }),
+    ).toBe(true);
+    expect(
+      spotMatchesQuery(spot({ focalMin: 83, focalMax: 200 }), { ...q, focalMaxTolerance: 0.1 }),
+    ).toBe(false);
+    // 反向输入按同一范围处理
+    expect(
+      spotMatchesQuery(spot({ focalMin: 28, focalMax: 75 }), { focalMin: 75, focalMax: 28 }),
+    ).toBe(true);
   });
 
-  it('spotMatchesQuery：未记录焦段不命中焦段筛选', () => {
-    expect(spotMatchesQuery(spot(), { focal: 70 })).toBe(false);
+  it('spotMatchesQuery：只填一端视为未启用；未记录焦段不命中', () => {
+    expect(spotMatchesQuery(spot({ focalMin: 300, focalMax: 500 }), { focalMin: 28 })).toBe(true);
+    expect(spotMatchesQuery(spot({ focalMin: 300, focalMax: 500 }), { focalMax: 75 })).toBe(true);
+    expect(spotMatchesQuery(spot(), { focalMin: 28, focalMax: 75 })).toBe(false);
   });
 
   it('spotMatchesQuery：快捷档位', () => {

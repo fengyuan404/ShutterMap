@@ -30,8 +30,6 @@ const BANDS: Array<{ value: NonNullable<FilterQuery['focalBand']>; label: string
   { value: 'supertele', label: '超长焦 ≥200' },
 ];
 
-const TOLERANCES = [0.1, 0.2, 0.3];
-
 interface FilterBarProps {
   value: FilterQuery;
   allTags: string[];
@@ -178,33 +176,60 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
       </div>
 
       <div className="mt-3">
-        <span className="mb-1 block text-[11px] text-fog">焦段</span>
-        <div className="flex items-center gap-1.5">
+        <span className="mb-1 block text-[11px] text-fog">
+          焦段范围（mm，最广 – 最长，两端都填才生效）
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
           <input
             type="number"
             inputMode="numeric"
             min={1}
             max={2000}
-            value={value.focal ?? ''}
+            value={value.focalMin ?? ''}
             onChange={(e) =>
-              onChange({ ...value, focal: e.target.value === '' ? undefined : Number(e.target.value) })
+              onChange({
+                ...value,
+                focalMin: e.target.value === '' ? undefined : Number(e.target.value),
+              })
             }
-            placeholder="目标焦段"
-            className="w-24 rounded-md border border-line bg-white/[0.04] px-2.5 py-1.5 font-mono text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none"
+            placeholder="最广"
+            className="w-20 rounded-md border border-line bg-white/[0.04] px-2.5 py-1.5 font-mono text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none"
           />
-          <span className="text-[11px] text-fog">±</span>
-          {TOLERANCES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => onChange({ ...value, focalTolerance: value.focalTolerance === t ? undefined : t })}
-              disabled={value.focal == null}
-              className={chip(value.focalTolerance === t)}
-            >
-              {Math.round(t * 100)}%
-            </button>
-          ))}
+          <span className="text-[11px] text-fog">–</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={2000}
+            value={value.focalMax ?? ''}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                focalMax: e.target.value === '' ? undefined : Number(e.target.value),
+              })
+            }
+            placeholder="最长"
+            className="w-20 rounded-md border border-line bg-white/[0.04] px-2.5 py-1.5 font-mono text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none"
+          />
+          {/* 只放宽最长端（用户拍板：不够长可裁切，不够广拍不到）；最广端永不放宽 */}
+          <button
+            type="button"
+            onClick={() =>
+              onChange({
+                ...value,
+                focalMaxTolerance: value.focalMaxTolerance === 0.1 ? undefined : 0.1,
+              })
+            }
+            disabled={value.focalMin == null || value.focalMax == null}
+            title="只把最长端放宽 10%（如 28–75 → 28–82.5）；最广端不放宽"
+            className={chip(value.focalMaxTolerance === 0.1)}
+          >
+            最长 +10%
+          </button>
         </div>
+        {(value.focalMin == null) !== (value.focalMax == null) && (
+          <p className="mt-1 text-[10px] text-fog/70">两端都填才生效；单边需求用下方快捷档</p>
+        )}
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {BANDS.map((b) => (
             <button

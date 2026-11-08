@@ -79,10 +79,15 @@ export interface FilterQuery {
    */
   kinds?: SpotKind[];
   directionSectors?: DirectionSector[];
-  /** 目标焦段 mm */
-  focal?: number;
-  /** 默认 0.2 */
-  focalTolerance?: number;
+  /** 目标焦段范围最广端（mm）；与 focalMax 同时填写才生效（单边需求用 focalBand 快捷档） */
+  focalMin?: number;
+  /** 目标焦段范围最长端（mm）；与 focalMin 同时填写才生效 */
+  focalMax?: number;
+  /**
+   * 最长端容差（只向上放宽，0.1=+10%）：查询上限 = focalMax×(1+tol)，最广端不放宽。
+   * 缺省 0=不放宽；匹配仍为「机位焦段区间与查询区间有交集」。
+   */
+  focalMaxTolerance?: number;
   focalBand?: 'wide' | 'standard' | 'tele' | 'supertele';
   /** 拍摄状态多选（队列③；2026-10 由单选改多选）：命中任一即算，缺省/空数组不筛 */
   visitStatuses?: VisitStatus[];

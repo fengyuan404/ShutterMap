@@ -31,11 +31,21 @@ const FOCAL_BANDS: Record<NonNullable<FilterQuery['focalBand']>, [number | null,
   supertele: [200, null],
 };
 
-/** 查询"焦段左右" → [focal×(1−tol), focal×(1+tol)] */
-export const focalQueryRange = (focal: number, tolerance = 0.2): [number, number] => [
-  focal * (1 - tolerance),
-  focal * (1 + tolerance),
-];
+/**
+ * 查询焦段范围（§7.3）：目标 [最广, 最长]，**只把最长端向上放宽** `×(1+maxTol)`；
+ * 最广端不放宽（不够广拍不到）。两端录入反向自动交换；容差非法/越界降级为不放大。
+ */
+export const focalQueryRange = (
+  focalMin: number,
+  focalMax: number,
+  maxTolerance = 0,
+): [number, number] => {
+  const lo = Math.min(focalMin, focalMax);
+  const hi = Math.max(focalMin, focalMax);
+  const t =
+    Number.isFinite(maxTolerance) && maxTolerance > 0 ? Math.min(maxTolerance, 1) : 0;
+  return [lo, hi * (1 + t)];
+};
 
 /**
  * 机位焦段区间；缺 max 视为定焦（=min），缺 min 视为（=max），两者皆缺返回 null（未记录焦段）。
@@ -100,8 +110,13 @@ export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): bool
     );
     if (!hit) return false;
   }
-  if (query.focal != null) {
-    const [lo, hi] = focalQueryRange(query.focal, query.focalTolerance ?? 0.2);
+  if (query.focalMin != null && query.focalMax != null) {
+    // 焦段范围（§7.3）：只放宽最长端；最广端硬性保留。两端都填才生效（单边需求用 focalBand）。
+    const [lo, hi] = focalQueryRange(
+      query.focalMin,
+      query.focalMax,
+      query.focalMaxTolerance ?? 0,
+    );
     if (!rangesOverlap(spotFocalRange(spot.focalMin, spot.focalMax), lo, hi)) return false;
   }
   if (query.focalBand) {

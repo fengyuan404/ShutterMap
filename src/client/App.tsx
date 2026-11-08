@@ -118,7 +118,7 @@ export default function App() {
     !!filter.q ||
     !!filter.kinds?.length ||
     !!filter.directionSectors?.length ||
-    filter.focal != null ||
+    (filter.focalMin != null && filter.focalMax != null) ||
     !!filter.focalBand ||
     !!filter.visitStatuses?.length ||
     !!filter.explore ||
@@ -127,7 +127,7 @@ export default function App() {
     (filter.q ? 1 : 0) +
     (filter.kinds?.length ? 1 : 0) +
     (filter.directionSectors?.length ? 1 : 0) +
-    (filter.focal != null ? 1 : 0) +
+    (filter.focalMin != null && filter.focalMax != null ? 1 : 0) +
     (filter.focalBand ? 1 : 0) +
     (filter.visitStatuses?.length ? 1 : 0) +
     (filter.explore ? 1 : 0) +

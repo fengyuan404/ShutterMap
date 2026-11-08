@@ -250,7 +250,7 @@ export interface BackupResult {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/spots 查询参数（§6.1：bbox,dirSectors,focal,tol,tags,q,visitStatuses）
+// GET /api/spots 查询参数（§6.1：bbox,dirSectors,focalMin,focalMax,focalMaxTolerance,tags,q,visitStatuses）
 // 编码/解析两端共用，保证语义一致；服务端保留筛选能力（§4）
 // ---------------------------------------------------------------------------
 
@@ -278,8 +278,11 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   }
   const dir = q.dirSectors?.split(',').filter(isSector);
   if (dir?.length) p.directionSectors = dir;
-  if (q.focal && Number.isFinite(+q.focal)) p.focal = +q.focal;
-  if (q.tol && Number.isFinite(+q.tol)) p.focalTolerance = +q.tol;
+  if (q.focalMin && Number.isFinite(+q.focalMin)) p.focalMin = +q.focalMin;
+  if (q.focalMax && Number.isFinite(+q.focalMax)) p.focalMax = +q.focalMax;
+  if (q.focalMaxTolerance && Number.isFinite(+q.focalMaxTolerance)) {
+    p.focalMaxTolerance = +q.focalMaxTolerance;
+  }
   const tags = q.tags?.split(',').filter(Boolean);
   if (tags?.length) p.tags = tags;
   if (q.q) p.q = q.q;
@@ -297,8 +300,9 @@ export function spotsQueryToString(p: SpotListParams): string {
   const qs = new URLSearchParams();
   if (p.bbox) qs.set('bbox', p.bbox.join(','));
   if (p.directionSectors?.length) qs.set('dirSectors', p.directionSectors.join(','));
-  if (p.focal != null) qs.set('focal', String(p.focal));
-  if (p.focalTolerance != null) qs.set('tol', String(p.focalTolerance));
+  if (p.focalMin != null) qs.set('focalMin', String(p.focalMin));
+  if (p.focalMax != null) qs.set('focalMax', String(p.focalMax));
+  if (p.focalMaxTolerance != null) qs.set('focalMaxTolerance', String(p.focalMaxTolerance));
   if (p.tags?.length) qs.set('tags', p.tags.join(','));
   if (p.q) qs.set('q', p.q);
   if (p.visitStatuses?.length) qs.set('visitStatuses', p.visitStatuses.join(','));

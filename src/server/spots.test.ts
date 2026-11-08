@@ -229,6 +229,38 @@ describe('GET /api/spots', () => {
     expect(combo.some((s) => s.id === shotSpot.id)).toBe(false);
   });
 
+  it('?focalMin=&focalMax=&focalMaxTolerance= 服务端筛选（§7.3：只放宽最长端）', async () => {
+    const wideShort = await createSpot({ name: '焦段24-26', focalMin: 24, focalMax: 26, lat: 31.1, lng: 102.1 });
+    const normal = await createSpot({ name: '焦段24-70', focalMin: 24, focalMax: 70, lat: 31.2, lng: 102.2 });
+    const superzoom = await createSpot({ name: '焦段28-200', focalMin: 28, focalMax: 200, lat: 31.3, lng: 102.3 });
+    const longer = await createSpot({ name: '焦段76-200', focalMin: 76, focalMax: 200, lat: 31.4, lng: 102.4 });
+    const tooLong = await createSpot({ name: '焦段83-200', focalMin: 83, focalMax: 200, lat: 31.5, lng: 102.5 });
+
+    const base = (await (await app.request('/api/spots?focalMin=28&focalMax=75')).json()) as SpotDTO[];
+    const ids = new Set(base.map((s) => s.id));
+    expect(ids.has(normal.id)).toBe(true);
+    expect(ids.has(superzoom.id)).toBe(true);
+    expect(ids.has(wideShort.id)).toBe(false);
+    expect(ids.has(longer.id)).toBe(false);
+    expect(ids.has(tooLong.id)).toBe(false);
+
+    // +10%：查询上限 82.5，76-200 进入命中；83-200 仍不命中（最广端 83 > 82.5）
+    const tol = (await (
+      await app.request('/api/spots?focalMin=28&focalMax=75&focalMaxTolerance=0.1')
+    ).json()) as SpotDTO[];
+    const tolIds = new Set(tol.map((s) => s.id));
+    expect(tolIds.has(normal.id)).toBe(true);
+    expect(tolIds.has(longer.id)).toBe(true);
+    expect(tolIds.has(tooLong.id)).toBe(false);
+    expect(tolIds.has(wideShort.id)).toBe(false);
+
+    // 反向录入按同一范围处理
+    const reversed = (await (
+      await app.request('/api/spots?focalMin=75&focalMax=28')
+    ).json()) as SpotDTO[];
+    expect(reversed.some((s) => s.id === normal.id)).toBe(true);
+  });
+
   it('?explore= 与 ?kinds= 服务端筛选：机位/探索同层 OR（机位不含探索）', async () => {
     const explore = await createSpot({ name: '探索筛选目标', isExplore: true, lat: 30.1, lng: 101.1 });
     const normal = await createSpot({ name: '探索筛选对照', lat: 30.2, lng: 101.2 });
