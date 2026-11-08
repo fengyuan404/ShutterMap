@@ -154,10 +154,13 @@ export default function App() {
   );
   const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
 
-  /** 标记类型计数（§7.16）：类型 chips 上的「机位 N / 区域 M」，按当前列表数据源统计 */
+  /** 标记类型计数（§7.16/§7.17）：类型 chips 上的「机位 N / 区域 M」，探索单独计数不重叠 */
   const kindCounts = useMemo(() => {
     const counts = { spot: 0, area: 0 };
-    for (const s of spots) counts[s.kind] += 1;
+    for (const s of spots) {
+      if (s.kind === 'spot' && s.isExplore) continue;
+      counts[s.kind] += 1;
+    }
     return counts;
   }, [spots]);
 
@@ -166,17 +169,19 @@ export default function App() {
 
   /**
    * 拍摄状态统计（队列③，拍板：只在筛选模式下显示——随 FilterBar 呈现）：
-   * 按当前列表数据源统计，且**跟随类型筛选联动**（§7.16 拍板——筛了「仅区域」时统计的就是区域的
-   * 未去/去过/出片，避免"筛了区域但计数含机位"的心智错位；其余条件不联动，与既有行为一致）
+   * 按当前列表数据源统计，且**跟随类型筛选联动**（§7.16/§7.17——类型选择含探索时，
+   * 统计的就是所选类型（机位/探索/区域，OR）的口径，避免"筛了类型但计数含其他类型"的心智错位；
+   * 其余条件不联动，与既有行为一致）
    */
   const visitCounts = useMemo(() => {
-    const scoped = filter.kinds?.length
-      ? spots.filter((s) => filter.kinds!.includes(s.kind))
+    const categoryActive = !!filter.kinds?.length || !!filter.explore;
+    const scoped = categoryActive
+      ? spots.filter((s) => spotMatchesQuery(s, { kinds: filter.kinds, explore: filter.explore }))
       : spots;
     const counts = { unvisited: 0, visited: 0, shot: 0 };
     for (const s of scoped) counts[s.visitStatus] += 1;
     return counts;
-  }, [spots, filter.kinds]);
+  }, [spots, filter.kinds, filter.explore]);
 
   const sunDate = useMemo(() => fromDateKey(sunDateKey), [sunDateKey]);
   /** 最佳光线（太阳方位对齐机位朝向的时刻）：排序开启时对当前列表逐机位计算 */

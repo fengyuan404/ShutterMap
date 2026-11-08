@@ -75,13 +75,18 @@ export type FilterableSpot = Pick<
 
 /** 机位是否命中筛选条件；未设置的条件全部忽略，命中的条件之间 AND */
 export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): boolean {
-  if (query.kinds?.length) {
-    // 标记类型（§7.16）：与 visitStatuses 同构——命中任一选中类型即可（OR）；
-    // 双全选等价不筛由「全枚举都命中」自然成立，无需特判
-    if (!query.kinds.includes(spot.kind)) return false;
+  if (query.kinds?.length || query.explore) {
+    // 标记类型（§7.16/§7.17）：机位 / 探索 / 区域为**同层三类、多选 OR**（命中任一即显示）。
+    // 「机位」= 正式机位（不含探索）——探索机位单独成类，否则计数重叠且
+    // 「机位 + 探索」会因 AND 变成只显示探索（2026-11-08 用户反馈修正）。
+    const cats = new Set<string>(query.kinds ?? []);
+    if (query.explore) cats.add('explore');
+    const hit =
+      (cats.has('explore') && spot.kind === 'spot' && spot.isExplore) ||
+      (cats.has('spot') && spot.kind === 'spot' && !spot.isExplore) ||
+      (cats.has('area') && spot.kind === 'area');
+    if (!hit) return false;
   }
-  // 探索机位（§7.17）：布尔开关，true 时只保留探索点（与其他条件 AND）
-  if (query.explore && !spot.isExplore) return false;
   if (query.q) {
     const kw = query.q.trim().toLowerCase();
     if (kw && !spot.name.toLowerCase().includes(kw) && !spot.notes.toLowerCase().includes(kw)) {

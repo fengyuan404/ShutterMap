@@ -287,7 +287,7 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   if (statuses?.length) p.visitStatuses = statuses;
   const kinds = q.kinds?.split(',').filter(isSpotKind);
   if (kinds?.length) p.kinds = kinds;
-  // 探索机位（§7.17）：仅看探索（布尔开关，与其他条件 AND）
+  // 探索机位（§7.17）：把探索加入类型选择（与 kinds 同层 OR；机位=正式机位不含探索）
   if (q.explore === '1' || q.explore === 'true') p.explore = true;
   if (q.deleted === '1' || q.deleted === 'true') p.deleted = true;
   return p;

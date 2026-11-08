@@ -229,7 +229,7 @@ describe('GET /api/spots', () => {
     expect(combo.some((s) => s.id === shotSpot.id)).toBe(false);
   });
 
-  it('?explore=1 服务端筛选（探索机位 §7.17）', async () => {
+  it('?explore= 与 ?kinds= 服务端筛选：机位/探索同层 OR（机位不含探索）', async () => {
     const explore = await createSpot({ name: '探索筛选目标', isExplore: true, lat: 30.1, lng: 101.1 });
     const normal = await createSpot({ name: '探索筛选对照', lat: 30.2, lng: 101.2 });
 
@@ -237,6 +237,17 @@ describe('GET /api/spots', () => {
     expect(onlyExplore.every((s) => s.isExplore)).toBe(true);
     expect(onlyExplore.some((s) => s.id === explore.id)).toBe(true);
     expect(onlyExplore.some((s) => s.id === normal.id)).toBe(false);
+
+    // 机位 = 正式机位：不含探索（用户反馈修正的关键语义）
+    const onlySpot = (await (await app.request('/api/spots?kinds=spot')).json()) as SpotDTO[];
+    expect(onlySpot.some((s) => s.id === normal.id)).toBe(true);
+    expect(onlySpot.some((s) => s.id === explore.id)).toBe(false);
+
+    // 机位 + 探索 = 并集：两者都在，且加选探索不会减少正式机位
+    const union = (await (await app.request('/api/spots?kinds=spot&explore=1')).json()) as SpotDTO[];
+    expect(union.some((s) => s.id === normal.id)).toBe(true);
+    expect(union.some((s) => s.id === explore.id)).toBe(true);
+    expect(union.every((s) => s.kind === 'spot')).toBe(true);
 
     // 与其他条件 AND：探索 + 关键词命中
     const combo = (await (

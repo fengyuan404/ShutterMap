@@ -175,12 +175,31 @@ describe('标签 / 关键词 / 组合', () => {
     ).toBe(false);
   });
 
-  it('探索机位（§7.17）：explore=true 仅保留探索点，缺省不筛，与其他条件 AND', () => {
+  it('探索机位（§7.17）：机位/探索/区域同层多选 OR；机位不含探索，探索加入不减少结果', () => {
+    // 探索单独筛选
     expect(spotMatchesQuery(spot({ isExplore: true }), { explore: true })).toBe(true);
     expect(spotMatchesQuery(spot({ isExplore: false }), { explore: true })).toBe(false);
-    // 缺省 / false 不筛
-    expect(spotMatchesQuery(spot({ isExplore: false }), {})).toBe(true);
-    expect(spotMatchesQuery(spot({ isExplore: true }), { explore: false })).toBe(true);
+    // 机位 = 正式机位（不含探索）
+    expect(spotMatchesQuery(spot({ kind: 'spot', isExplore: false }), { kinds: ['spot'] })).toBe(true);
+    expect(spotMatchesQuery(spot({ kind: 'spot', isExplore: true }), { kinds: ['spot'] })).toBe(false);
+    // 机位 + 探索 = 两者并集（用户反馈修正的核心：加选探索不能只剩探索）
+    expect(
+      spotMatchesQuery(spot({ kind: 'spot', isExplore: false }), { kinds: ['spot'], explore: true }),
+    ).toBe(true);
+    expect(
+      spotMatchesQuery(spot({ kind: 'spot', isExplore: true }), { kinds: ['spot'], explore: true }),
+    ).toBe(true);
+    // 区域不因探索/机位选中而命中
+    expect(
+      spotMatchesQuery(spot({ kind: 'area', isExplore: false }), { kinds: ['spot'], explore: true }),
+    ).toBe(false);
+    // 三类全选 = 不筛（任何标记都命中）
+    expect(spotMatchesQuery(spot({ kind: 'spot', isExplore: false }), { kinds: ['spot', 'area'], explore: true })).toBe(true);
+    expect(spotMatchesQuery(spot({ kind: 'spot', isExplore: true }), { kinds: ['spot', 'area'], explore: true })).toBe(true);
+    expect(spotMatchesQuery(spot({ kind: 'area', isExplore: false }), { kinds: ['spot', 'area'], explore: true })).toBe(true);
+    // 缺省不筛
+    expect(spotMatchesQuery(spot({ isExplore: true }), {})).toBe(true);
+    expect(spotMatchesQuery(spot({ isExplore: false }), { explore: false })).toBe(true);
     // 与其他条件 AND：探索 + 状态
     expect(
       spotMatchesQuery(spot({ isExplore: true, visitStatus: 'unvisited' }), {

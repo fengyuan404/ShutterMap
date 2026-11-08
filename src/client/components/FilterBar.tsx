@@ -106,7 +106,7 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
                 title={`${
                   k === 'area'
                     ? '区域=大范围自然风光目的地（景区/徒步路线）'
-                    : '机位=精确点位（城市机位）'
+                    : '机位=正式机位（精确点位，不含探索）'
                 }；当前共 ${kindCounts[k]} 个；可多选，命中任一即显示`}
                 className={cls}
               >
@@ -114,12 +114,12 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
               </button>
             );
           })}
-          {/* 探索机位（§7.17）：布尔筛选——仅看探索点，与其他条件 AND（不做类型枚举，探索是确认程度维度） */}
+          {/* 探索机位（§7.17）：与机位/区域同层的第三类，多选 OR（机位=正式机位，不含探索） */}
           <button
             type="button"
             onClick={() => onChange({ ...value, explore: value.explore ? undefined : true })}
             aria-pressed={!!value.explore}
-            title={`探索机位=地图探索时的待确认点位（仅机位，状态固定未去）；当前共 ${exploreCount} 个；开启后仅显示探索点，与其他条件同时生效`}
+            title={`探索机位=地图探索时的待确认点位（仅机位，状态固定未去）；当前共 ${exploreCount} 个；与机位/区域同层多选，命中任一即显示（机位不含探索）`}
             className={
               value.explore
                 ? 'rounded border border-explore/60 bg-explore/15 px-2 py-1 text-xs text-explore transition-colors'

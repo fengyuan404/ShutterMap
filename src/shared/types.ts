@@ -73,7 +73,10 @@ export interface Photo {
 }
 
 export interface FilterQuery {
-  /** 标记类型多选（§7.16）：命中任一即显示（OR）；缺省/空数组/双全选=不筛 */
+  /**
+   * 标记类型多选（§7.16/§7.17）：机位=正式机位（不含探索）/ 区域；与 explore 同层、命中任一即显示（OR）；
+   * 缺省/空数组且 explore 未开=不筛
+   */
   kinds?: SpotKind[];
   directionSectors?: DirectionSector[];
   /** 目标焦段 mm */
@@ -83,7 +86,7 @@ export interface FilterQuery {
   focalBand?: 'wide' | 'standard' | 'tele' | 'supertele';
   /** 拍摄状态多选（队列③；2026-10 由单选改多选）：命中任一即算，缺省/空数组不筛 */
   visitStatuses?: VisitStatus[];
-  /** 探索机位（§7.17）：true=仅看探索机位；缺省不筛，与其他条件 AND */
+  /** 探索机位（§7.17）：true=把探索加入类型选择（与 kinds 同层 OR，不是叠加 AND）；缺省不筛 */
   explore?: boolean;
   /** AND 语义 */
   tags?: string[];
