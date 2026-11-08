@@ -20,6 +20,7 @@ const spot = (over: Partial<SpotDTO>): SpotDTO => ({
   lat: 34.812638,
   lng: 113.677519,
   kind: 'spot',
+  isExplore: false,
   directionsDeg: [225],
   fovLengthM: null,
   visitStatus: 'unvisited',
@@ -104,6 +105,12 @@ describe('amapRows 字段映射（§7.14）', () => {
     expect(amapDescription(spot({ kind: 'area', directionsDeg: [] }))).toBe('【区域】；状态：未去');
     const row = amapRows([spot({ kind: 'area', name: '' })], AMAP_DEFAULT_FOLDER)[0];
     expect(row[0]).toBe('未命名区域');
+  });
+
+  it('探索机位（§7.17）：描述加【探索】前缀（与状态/标签等字段按序拼接）', () => {
+    expect(amapDescription(spot({ isExplore: true, directionsDeg: [] }))).toBe('【探索】；状态：未去');
+    const withTags = spot({ isExplore: true, directionsDeg: [], tags: ['探索转入'] });
+    expect(amapDescription(withTags)).toBe('【探索】；状态：未去；标签：探索转入');
   });
 });
 

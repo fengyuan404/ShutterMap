@@ -135,6 +135,9 @@ const AREA_PEAKS_PATH = 'M3 21.5 L10.8 12 L15.4 18 L20.5 8.5 L27 21.5 Z';
 function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean, showName: boolean): L.DivIcon {
   const deleted = spot.deletedAt != null;
   const isArea = spot.kind === 'area';
+  // 探索机位（§7.17，用户拍板：仅改颜色不加虚线）：紫罗兰圆盘与机位金色/区域青绿区分。
+  // 已删除（回收站）仍走暗红 X 盘，探索色只在正常态生效。
+  const isExplore = spot.isExplore;
   // 多方位图标（优化队列⑤ v3 · 方案 A「表盘刻度」，2026-10-21 用户拍板；同日反馈迭代）：
   // 方向层用整盘 30px（1 单位 = 1px）——主箭头（录入顺序第一个）保持旧版 8.1px 原尺寸（用户不要放大），
   // 其余朝向为贴盘沿的墨黑圆头刻度（r 8.8–12.4px、2.6px 宽、不降透明度）。
@@ -155,7 +158,7 @@ function spotIcon(spot: SpotDTO, selected: boolean, restored: boolean, showName:
         ? `<svg viewBox="0 0 30 30" class="spot-marker__dirs">${arrows('#0c0a09')}</svg>`
         : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="#0c0a09"/></svg>`;
   return L.divIcon({
-    className: `spot-marker${isArea ? ' is-area' : ''}${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,
+    className: `spot-marker${isArea ? ' is-area' : ''}${isExplore ? ' is-explore' : ''}${deleted ? ' is-deleted' : ''}${restored ? ' is-restored' : ''}${selected ? ' is-selected' : ''}`,
     html: `<span class="spot-marker__disc">${inner}</span><span class="spot-marker__ring"></span>${
       restored ? '<span class="spot-marker__badge">已恢复</span>' : ''
     }${showName && !deleted && isArea && spot.name ? `<span class="spot-marker__name">${escapeHtml(spot.name)}</span>` : ''}`,

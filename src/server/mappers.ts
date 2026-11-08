@@ -27,6 +27,8 @@ export interface SpotRow {
   visit_status: string;
   /** 标记类型（区域标记 §7.16）；默认 'spot' */
   kind: string;
+  /** 探索机位（§7.17）：1=待确认点位 / 0=正式机位 */
+  is_explore: number;
   focal_min: number | null;
   focal_max: number | null;
   tags: string;
@@ -86,6 +88,7 @@ export function toSpotDTO(row: SpotListRow): SpotDTO {
     fovLengthM: row.fov_length_m,
     visitStatus: normalizeVisitStatus(row.visit_status),
     kind: normalizeSpotKind(row.kind),
+    isExplore: row.is_explore === 1,
     focalMin: row.focal_min,
     focalMax: row.focal_max,
     tags: JSON.parse(row.tags) as string[],

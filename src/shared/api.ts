@@ -28,6 +28,8 @@ export const SpotCreateInput = z.object({
   visitStatus: z.enum(VISIT_STATUSES).optional(),
   // 标记类型（区域标记，§7.16）：'spot'=机位（精确点位，默认）/ 'area'=区域（大范围自然风光目的地）
   kind: z.enum(SPOT_KINDS).optional(),
+  // 探索机位（§7.17）：待确认点位，仅机位可勾；true 时服务端强制拍摄状态 unvisited
+  isExplore: z.boolean().optional(),
   focalMin: z.number().int().min(1).max(2000).nullable().optional(),
   focalMax: z.number().int().min(1).max(2000).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -48,6 +50,8 @@ export interface SpotDTO {
   lng: number;
   /** 标记类型（§7.16）：'spot'=机位（精确点位）/ 'area'=区域（大范围目的地） */
   kind: SpotKind;
+  /** 探索机位（§7.17）：待确认点位（仅机位可勾）；状态恒为 unvisited */
+  isExplore: boolean;
   directionsDeg: number[];
   /** FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放 */
   fovLengthM: number | null;
@@ -283,6 +287,8 @@ export function parseSpotsQuery(q: Record<string, string | undefined>): SpotList
   if (statuses?.length) p.visitStatuses = statuses;
   const kinds = q.kinds?.split(',').filter(isSpotKind);
   if (kinds?.length) p.kinds = kinds;
+  // 探索机位（§7.17）：仅看探索（布尔开关，与其他条件 AND）
+  if (q.explore === '1' || q.explore === 'true') p.explore = true;
   if (q.deleted === '1' || q.deleted === 'true') p.deleted = true;
   return p;
 }
@@ -297,6 +303,7 @@ export function spotsQueryToString(p: SpotListParams): string {
   if (p.q) qs.set('q', p.q);
   if (p.visitStatuses?.length) qs.set('visitStatuses', p.visitStatuses.join(','));
   if (p.kinds?.length) qs.set('kinds', p.kinds.join(','));
+  if (p.explore) qs.set('explore', '1');
   if (p.deleted) qs.set('deleted', '1');
   return qs.toString();
 }

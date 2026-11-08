@@ -97,4 +97,9 @@ function migrate(db: Database.Database): void {
   if (!spotCols.some((c) => c.name === 'kind')) {
     db.exec("ALTER TABLE spots ADD COLUMN kind TEXT NOT NULL DEFAULT 'spot'");
   }
+
+  // 老库升级（探索机位 §7.17）：待确认点位布尔列，默认 0（存量行全部为正式机位，零回填）
+  if (!spotCols.some((c) => c.name === 'is_explore')) {
+    db.exec('ALTER TABLE spots ADD COLUMN is_explore INTEGER NOT NULL DEFAULT 0');
+  }
 }

@@ -8,6 +8,7 @@ const spot = (over: Partial<SpotDTO> = {}): SpotDTO => ({
   lat: 0,
   lng: 0,
   kind: 'spot',
+  isExplore: false,
   directionsDeg: [],
   fovLengthM: null,
   visitStatus: 'unvisited',

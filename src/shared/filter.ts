@@ -62,7 +62,15 @@ export const rangesOverlap = (
 
 export type FilterableSpot = Pick<
   Spot,
-  'name' | 'notes' | 'tags' | 'kind' | 'directionsDeg' | 'focalMin' | 'focalMax' | 'visitStatus'
+  | 'name'
+  | 'notes'
+  | 'tags'
+  | 'kind'
+  | 'isExplore'
+  | 'directionsDeg'
+  | 'focalMin'
+  | 'focalMax'
+  | 'visitStatus'
 >;
 
 /** 机位是否命中筛选条件；未设置的条件全部忽略，命中的条件之间 AND */
@@ -72,6 +80,8 @@ export function spotMatchesQuery(spot: FilterableSpot, query: FilterQuery): bool
     // 双全选等价不筛由「全枚举都命中」自然成立，无需特判
     if (!query.kinds.includes(spot.kind)) return false;
   }
+  // 探索机位（§7.17）：布尔开关，true 时只保留探索点（与其他条件 AND）
+  if (query.explore && !spot.isExplore) return false;
   if (query.q) {
     const kw = query.q.trim().toLowerCase();
     if (kw && !spot.name.toLowerCase().includes(kw) && !spot.notes.toLowerCase().includes(kw)) {

@@ -37,6 +37,8 @@ interface FilterBarProps {
   allTags: string[];
   /** 标记类型计数（§7.16）：chips 上的「机位 N / 区域 M」 */
   kindCounts: Record<SpotKind, number>;
+  /** 探索机位计数（§7.17）：布尔开关 chip 上的「探索 N」 */
+  exploreCount: number;
   /** 拍摄状态计数（队列③拍板：统计行只在筛选模式下显示——随本面板呈现；App 侧已按类型筛选联动） */
   visitCounts: Record<VisitStatus, number>;
   onChange: (next: FilterQuery) => void;
@@ -50,7 +52,7 @@ const chip = (active: boolean) =>
   }`;
 
 /** 检索筛选面板（§2.1）：标记类型 + 拍摄状态统计/多选（队列③）+ 朝向扇区 / 焦段容差 / 快捷档 / 标签 / 关键词，条件间 AND */
-export default function FilterBar({ value, allTags, kindCounts, visitCounts, onChange }: FilterBarProps) {
+export default function FilterBar({ value, allTags, kindCounts, exploreCount, visitCounts, onChange }: FilterBarProps) {
   const toggleSector = (s: DirectionSector) => {
     const set = new Set(value.directionSectors ?? []);
     if (set.has(s)) set.delete(s);
@@ -112,6 +114,20 @@ export default function FilterBar({ value, allTags, kindCounts, visitCounts, onC
               </button>
             );
           })}
+          {/* 探索机位（§7.17）：布尔筛选——仅看探索点，与其他条件 AND（不做类型枚举，探索是确认程度维度） */}
+          <button
+            type="button"
+            onClick={() => onChange({ ...value, explore: value.explore ? undefined : true })}
+            aria-pressed={!!value.explore}
+            title={`探索机位=地图探索时的待确认点位（仅机位，状态固定未去）；当前共 ${exploreCount} 个；开启后仅显示探索点，与其他条件同时生效`}
+            className={
+              value.explore
+                ? 'rounded border border-explore/60 bg-explore/15 px-2 py-1 text-xs text-explore transition-colors'
+                : chip(false)
+            }
+          >
+            探索 · {exploreCount}
+          </button>
         </div>
       </div>
 

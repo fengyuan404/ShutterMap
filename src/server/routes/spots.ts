@@ -6,9 +6,13 @@ import path from 'node:path';
 import { unlink } from 'node:fs/promises';
 import { SpotCreateInput, SpotUpdateInput, parseSpotsQuery } from '../../shared/api';
 import { normalizeDirectionsDeg } from '../../shared/compass';
+import { EXPLORE_TAG } from '../../shared/types';
 import type { AppDeps, SpotListRow, SpotRow } from '../mappers';
 import { normalizeSpotKind, normalizeVisitStatus, toSpotDTO } from '../mappers';
 import { inBbox, spotMatchesQuery } from '../../shared/filter';
+
+/** 标签上限（与契约 tags max(20) 一致）：转正自动标签满额时跳过，不挤掉用户标签 */
+const MAX_TAGS = 20;
 
 /** zod 校验失败 → 400 { error: 首条错误信息 }（§6.3） */
 export function badRequest(c: Context, error: ZodError): Response {
@@ -48,8 +52,8 @@ export function spotRoutes(deps: AppDeps) {
     WHERE s.id = ?
   `);
   const insertStmt = db.prepare(`
-    INSERT INTO spots (id, name, lat, lng, directions_deg, fov_length_m, visit_status, kind, focal_min, focal_max, tags, notes, created_at, updated_at)
-    VALUES (@id, @name, @lat, @lng, @directionsDeg, @fovLengthM, @visitStatus, @kind, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
+    INSERT INTO spots (id, name, lat, lng, directions_deg, fov_length_m, visit_status, kind, is_explore, focal_min, focal_max, tags, notes, created_at, updated_at)
+    VALUES (@id, @name, @lat, @lng, @directionsDeg, @fovLengthM, @visitStatus, @kind, @isExplore, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
   `);
   const spotPhotosStmt = db.prepare(
     'SELECT id, file_original, file_web, file_thumb FROM photos WHERE spot_id = ?',
@@ -71,6 +75,7 @@ export function spotRoutes(deps: AppDeps) {
       params.focalBand ||
       params.visitStatuses?.length ||
       params.kinds?.length ||
+      params.explore ||
       params.tags?.length
     ) {
       rows = rows.filter((r) =>
@@ -80,6 +85,7 @@ export function spotRoutes(deps: AppDeps) {
             notes: r.notes,
             tags: JSON.parse(r.tags) as string[],
             kind: normalizeSpotKind(r.kind),
+            isExplore: r.is_explore === 1,
             directionsDeg: JSON.parse(r.directions_deg) as number[],
             focalMin: r.focal_min,
             focalMax: r.focal_max,
@@ -99,6 +105,9 @@ export function spotRoutes(deps: AppDeps) {
     if (!parsed.success) return badRequest(c, parsed.error);
     const s = parsed.data;
     const now = new Date().toISOString();
+    // 探索机位（§7.17）：仅机位可勾（区域强制 false）；探索态只能未去（服务端兜底，无视入参状态）
+    const kind = s.kind ?? 'spot';
+    const isExplore = kind === 'spot' && (s.isExplore ?? false);
     const spot: SpotRow = {
       id: nanoid(8),
       name: s.name,
@@ -107,9 +116,10 @@ export function spotRoutes(deps: AppDeps) {
       // 多方位存 JSON（遗留列 direction_deg 不再写入）
       directions_deg: JSON.stringify(normalizeDirectionsDeg(s.directionsDeg ?? [])),
       fov_length_m: s.fovLengthM ?? null,
-      visit_status: s.visitStatus ?? 'unvisited',
+      visit_status: isExplore ? 'unvisited' : (s.visitStatus ?? 'unvisited'),
       // 区域标记（§7.16）：缺省落 'spot'（POST 语义——不传类型就是机位）
-      kind: s.kind ?? 'spot',
+      kind,
+      is_explore: isExplore ? 1 : 0,
       focal_min: s.focalMin ?? null,
       focal_max: s.focalMax ?? null,
       tags: JSON.stringify(s.tags ?? []),
@@ -128,6 +138,7 @@ export function spotRoutes(deps: AppDeps) {
       fovLengthM: spot.fov_length_m,
       visitStatus: spot.visit_status,
       kind: spot.kind,
+      isExplore: spot.is_explore,
       focalMin: spot.focal_min,
       focalMax: spot.focal_max,
       tags: spot.tags,
@@ -163,6 +174,36 @@ export function spotRoutes(deps: AppDeps) {
 
     const sets: string[] = [];
     const args: Record<string, unknown> = { id, updatedAt: new Date().toISOString() };
+
+    // 探索机位（§7.17）三条服务端约束（客户端只负责展示与确认，约束必须在这里兜底）：
+    // ① 区域不支持探索（kind='area' 时强制清除）；② 探索态只能未去；
+    // ③ 探索 → 正式机位（isExplore 显式 1→0）时自动合并标签「探索转入」（去重、满 20 跳过）。
+    const existingIsExplore = existing.is_explore === 1;
+    const nextKind = normalizeSpotKind(patch.kind ?? existing.kind);
+    const nextIsExplore =
+      nextKind === 'area' ? false : (patch.isExplore ?? existingIsExplore);
+    if (nextIsExplore) {
+      // 即使本次显式传 visited/shot 也强制回落未去
+      patch.visitStatus = 'unvisited';
+    }
+    if (
+      existingIsExplore &&
+      !nextIsExplore &&
+      nextKind === 'spot' &&
+      patch.isExplore === false
+    ) {
+      const base = patch.tags ?? (JSON.parse(existing.tags) as string[]);
+      if (!base.includes(EXPLORE_TAG) && base.length < MAX_TAGS) {
+        patch.tags = [...base, EXPLORE_TAG];
+      }
+    }
+    if (patch.isExplore !== undefined) {
+      patch.isExplore = nextIsExplore;
+    } else if (existingIsExplore && !nextIsExplore) {
+      // 转区域时清除探索标记（区域不支持探索）
+      patch.isExplore = false;
+    }
+
     const map: Array<[keyof typeof patch, string, (v: unknown) => unknown]> = [
       ['name', 'name', (v) => v],
       ['lat', 'lat', (v) => v],
@@ -171,6 +212,7 @@ export function spotRoutes(deps: AppDeps) {
       ['fovLengthM', 'fov_length_m', (v) => v],
       ['visitStatus', 'visit_status', (v) => v],
       ['kind', 'kind', (v) => v],
+      ['isExplore', 'is_explore', (v) => (v ? 1 : 0)],
       ['focalMin', 'focal_min', (v) => v],
       ['focalMax', 'focal_max', (v) => v],
       ['tags', 'tags', (v) => JSON.stringify(v)],

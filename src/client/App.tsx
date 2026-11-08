@@ -23,6 +23,7 @@ import { MIN_EXT_LENGTH_M } from './components/MapView';
 import type { BaseLayer, FlyTarget, FovCone, RefLineState, SatSource, SunLines } from './components/MapView';
 import SatSourcePicker from './components/SatSourcePicker';
 import type { GeocodeResult, SpotCreateInput, SpotDTO } from '../shared/api';
+import { EXPLORE_TAG } from '../shared/types';
 import type { FilterQuery, SpotKind, VisitStatus } from '../shared/types';
 
 /** 表单目标：新建（坐标）或编辑（机位） */
@@ -120,6 +121,7 @@ export default function App() {
     filter.focal != null ||
     !!filter.focalBand ||
     !!filter.visitStatuses?.length ||
+    !!filter.explore ||
     !!filter.tags?.length;
   const filterCount =
     (filter.q ? 1 : 0) +
@@ -128,6 +130,7 @@ export default function App() {
     (filter.focal != null ? 1 : 0) +
     (filter.focalBand ? 1 : 0) +
     (filter.visitStatuses?.length ? 1 : 0) +
+    (filter.explore ? 1 : 0) +
     (filter.tags?.length ? 1 : 0);
   // §2.1：筛选在前端执行（个人量级），shared/filter 两端复用
   const filtered = useMemo(
@@ -157,6 +160,9 @@ export default function App() {
     for (const s of spots) counts[s.kind] += 1;
     return counts;
   }, [spots]);
+
+  /** 探索机位计数（§7.17）：FilterBar 布尔筛选 chip 上的「探索 N」 */
+  const exploreCount = useMemo(() => spots.filter((s) => s.isExplore).length, [spots]);
 
   /**
    * 拍摄状态统计（队列③，拍板：只在筛选模式下显示——随 FilterBar 呈现）：
@@ -421,8 +427,17 @@ export default function App() {
   const saveSpot = async (input: SpotCreateInput) => {
     try {
       if (formTarget?.spot) {
-        await update.mutateAsync({ id: formTarget.spot.id, patch: input });
+        const wasExplore = formTarget.spot.isExplore;
+        const updated = await update.mutateAsync({ id: formTarget.spot.id, patch: input });
         setSelectedId(formTarget.spot.id);
+        // 探索转正（§7.17）：标签由服务端转场钩子补（标签满 20 时会跳过）
+        if (wasExplore && !input.isExplore) {
+          setFlash(
+            updated.tags.includes(EXPLORE_TAG)
+              ? `已转为正式机位，并添加标签「${EXPLORE_TAG}」`
+              : '已转为正式机位',
+          );
+        }
       } else {
         const spot = await create.mutateAsync(input);
         setSelectedId(spot.id);
@@ -550,6 +565,7 @@ export default function App() {
           value={filter}
           allTags={allTags}
           kindCounts={kindCounts}
+          exploreCount={exploreCount}
           visitCounts={visitCounts}
           onChange={setFilter}
         />

@@ -14,6 +14,12 @@ export type VisitStatus = (typeof VISIT_STATUSES)[number];
 export const SPOT_KINDS = ['spot', 'area'] as const;
 export type SpotKind = (typeof SPOT_KINDS)[number];
 
+/**
+ * 探索转正时自动补的标签（§7.17）：服务端 PATCH 在 isExplore 1→0 时合并，
+ * 单一来源（服务端写库与测试断言共用）；普通标签，可删可筛可导出。
+ */
+export const EXPLORE_TAG = '探索转入';
+
 export interface Spot {
   id: string;
   /** 允许空串，展示为"未命名机位" */
@@ -22,6 +28,8 @@ export interface Spot {
   lng: number;
   /** 标记类型（§7.16）：'spot'=机位 / 'area'=区域（大范围目的地） */
   kind: SpotKind;
+  /** 探索机位（§7.17）：地图探索时的待确认点位；仅 kind='spot' 可勾，状态强制未去 */
+  isExplore: boolean;
   /** 拍摄朝向（可多个，扇形）：每项 0-359、正北=0 顺时针；空数组=未记录 */
   directionsDeg: number[];
   /** FOV 锥长（米，队列②）：null=默认（DEFAULT_FOV_LENGTH_M），固定不随地图缩放 */
@@ -75,6 +83,8 @@ export interface FilterQuery {
   focalBand?: 'wide' | 'standard' | 'tele' | 'supertele';
   /** 拍摄状态多选（队列③；2026-10 由单选改多选）：命中任一即算，缺省/空数组不筛 */
   visitStatuses?: VisitStatus[];
+  /** 探索机位（§7.17）：true=仅看探索机位；缺省不筛，与其他条件 AND */
+  explore?: boolean;
   /** AND 语义 */
   tags?: string[];
   /** 名称/备注关键词 */

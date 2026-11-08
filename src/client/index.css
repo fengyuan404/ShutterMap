@@ -12,6 +12,7 @@
   --color-gold: #f5b32b;
   --color-gold-dim: #b07d14;
   --color-area: #2dd4bf;
+  --color-explore: #a78bfa;
   --color-chalk: #e7e5e4;
   --color-fog: #a8a29e;
   --color-line: rgba(255, 255, 255, 0.09);
@@ -233,6 +234,20 @@ body {
   white-space: nowrap;
   pointer-events: none;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+}
+
+/* 探索机位（§7.17，用户拍板：仅改颜色不加虚线）：紫罗兰圆盘与机位金色/区域青绿区分；
+   形状、方向层、聚合盘、回收站暗红盘全部沿用原规则（本规则写在 is-deleted 之前，删除态优先） */
+.spot-marker.is-explore .spot-marker__disc {
+  background: var(--color-explore);
+}
+.spot-marker.is-explore .spot-marker__ring {
+  border-color: var(--color-explore);
+}
+.spot-marker.is-explore.is-selected .spot-marker__disc {
+  box-shadow:
+    0 0 0 3px rgba(167, 139, 250, 0.35),
+    0 1px 6px rgba(0, 0, 0, 0.5);
 }
 
 /* 回收站机位：暗红圆盘 + 红色取景环 */

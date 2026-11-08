@@ -9,6 +9,7 @@ import { createApiApp } from './app';
 import { createGeocoder } from './services/geocoder';
 import type { SpotDTO } from '../shared/api';
 import type { HealthResponse } from '../shared/api';
+import { EXPLORE_TAG } from '../shared/types';
 
 let dataDir: string;
 let app: Hono;
@@ -124,6 +125,24 @@ describe('POST /api/spots', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('isExplore（探索机位 §7.17）：缺省 false；显式 true 且强制未去；区域强制 false', async () => {
+    const normal = await createSpot({ name: '正式机位' });
+    expect(normal.isExplore).toBe(false);
+
+    // 显式 shot + 探索：服务端强制回落 unvisited（探索态只能未去）
+    const explore = await createSpot({
+      name: '待确认点位',
+      isExplore: true,
+      visitStatus: 'shot',
+    });
+    expect(explore.isExplore).toBe(true);
+    expect(explore.visitStatus).toBe('unvisited');
+
+    // 范围拍板：仅机位可勾，区域即使传 true 也落 false
+    const area = await createSpot({ name: '探索区域', kind: 'area', isExplore: true });
+    expect(area.isExplore).toBe(false);
+  });
+
   it('name 缺省 → 空串（展示为未命名机位）', async () => {
     const spot = await createSpot({ name: undefined });
     expect(spot.name).toBe('');
@@ -208,6 +227,23 @@ describe('GET /api/spots', () => {
     // 普通已出片机位不因状态命中而进入区域筛选
     const shotSpot = await createSpot({ name: '已出片机位', visitStatus: 'shot', lat: 29.4, lng: 100.6 });
     expect(combo.some((s) => s.id === shotSpot.id)).toBe(false);
+  });
+
+  it('?explore=1 服务端筛选（探索机位 §7.17）', async () => {
+    const explore = await createSpot({ name: '探索筛选目标', isExplore: true, lat: 30.1, lng: 101.1 });
+    const normal = await createSpot({ name: '探索筛选对照', lat: 30.2, lng: 101.2 });
+
+    const onlyExplore = (await (await app.request('/api/spots?explore=1')).json()) as SpotDTO[];
+    expect(onlyExplore.every((s) => s.isExplore)).toBe(true);
+    expect(onlyExplore.some((s) => s.id === explore.id)).toBe(true);
+    expect(onlyExplore.some((s) => s.id === normal.id)).toBe(false);
+
+    // 与其他条件 AND：探索 + 关键词命中
+    const combo = (await (
+      await app.request('/api/spots?explore=1&q=' + encodeURIComponent('筛选目标'))
+    ).json()) as SpotDTO[];
+    expect(combo.some((s) => s.id === explore.id)).toBe(true);
+    expect(combo.every((s) => s.isExplore)).toBe(true);
   });
 });
 
@@ -299,6 +335,59 @@ describe('PATCH /api/spots/:id', () => {
     expect(both.some((s) => s.id === kept.id)).toBe(true);
     expect(both.some((s) => s.id === spot.id)).toBe(true);
     expect(both.every((s) => s.visitStatus === 'visited' || s.visitStatus === 'shot')).toBe(true);
+  });
+
+  it('isExplore（探索机位 §7.17）：勾选强制未去；转正自动补「探索转入」且去重；满 20 标签跳过', async () => {
+    const spot = await createSpot({ name: '探索流转', visitStatus: 'shot' });
+    const patch = (body: unknown) =>
+      app.request(`/api/spots/${spot.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+        headers: { 'content-type': 'application/json' },
+      });
+
+    // 正式 → 探索：即使显式传 shot 也强制未去（服务端兜底）
+    const asExplore = (await (await patch({ isExplore: true, visitStatus: 'shot' })).json()) as SpotDTO;
+    expect(asExplore.isExplore).toBe(true);
+    expect(asExplore.visitStatus).toBe('unvisited');
+
+    // 探索 → 正式：自动补标签
+    const back = (await (await patch({ isExplore: false })).json()) as SpotDTO;
+    expect(back.isExplore).toBe(false);
+    expect(back.tags).toContain(EXPLORE_TAG);
+
+    // 重复转正不重复加标签
+    const again = (await (await patch({ isExplore: false })).json()) as SpotDTO;
+    expect(again.tags.filter((t) => t === EXPLORE_TAG)).toHaveLength(1);
+
+    // 标签满 20：跳过自动标签，不挤掉用户标签
+    const full = await createSpot({
+      name: '标签满的探索点',
+      isExplore: true,
+      tags: Array.from({ length: 20 }, (_, i) => `t${i}`),
+    });
+    const fullBack = (await (
+      await app.request(`/api/spots/${full.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isExplore: false }),
+        headers: { 'content-type': 'application/json' },
+      })
+    ).json()) as SpotDTO;
+    expect(fullBack.tags).toHaveLength(20);
+    expect(fullBack.tags).not.toContain(EXPLORE_TAG);
+  });
+
+  it('isExplore：探索点转区域自动清除探索标记（区域不支持探索，也不加转正标签）', async () => {
+    const spot = await createSpot({ name: '探索转区域', isExplore: true });
+    const res = await app.request(`/api/spots/${spot.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ kind: 'area' }),
+      headers: { 'content-type': 'application/json' },
+    });
+    const area = (await res.json()) as SpotDTO;
+    expect(area.kind).toBe('area');
+    expect(area.isExplore).toBe(false);
+    expect(area.tags).not.toContain(EXPLORE_TAG);
   });
 
   it('反例：朝向越界 → 400', async () => {
@@ -459,12 +548,14 @@ describe('多方位 DB 迁移（队列①）', () => {
       // openDatabase 触发迁移：加列 + 幂等回填
       const migrated = openDatabase(dir);
       const rows = migrated
-        .prepare('SELECT id, directions_deg, kind FROM spots ORDER BY id')
-        .all() as Array<{ id: string; directions_deg: string; kind: string }>;
+        .prepare('SELECT id, directions_deg, kind, is_explore FROM spots ORDER BY id')
+        .all() as Array<{ id: string; directions_deg: string; kind: string; is_explore: number }>;
       expect(JSON.parse(rows.find((r) => r.id === 'legacy01')!.directions_deg)).toEqual([258]);
       expect(JSON.parse(rows.find((r) => r.id === 'legacy02')!.directions_deg)).toEqual([]);
       // 区域标记（§7.16）：老库无 kind 列 → ALTER 带默认值，存量行全部保持机位语义
       expect(rows.every((r) => r.kind === 'spot')).toBe(true);
+      // 探索机位（§7.17）：老库无 is_explore 列 → ALTER 默认 0，存量行全部为正式机位
+      expect(rows.every((r) => r.is_explore === 0)).toBe(true);
       migrated.close();
     } finally {
       legacy?.close();

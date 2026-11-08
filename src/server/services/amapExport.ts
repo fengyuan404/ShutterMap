@@ -50,10 +50,11 @@ const focalText = (min: number | null, max: number | null): string | null => {
   return `${min ?? '?'}-${max ?? '?'}mm`;
 };
 
-/** 描述列：区域标记加【区域】前缀（§7.16）；朝向/焦段/状态/标签/备注拼为一段文字（600 字截断；备注换行替换为「；」） */
+/** 描述列：区域/探索前缀（§7.16/§7.17）；朝向/焦段/状态/标签/备注拼为一段文字（600 字截断；备注换行替换为「；」） */
 export function amapDescription(spot: SpotDTO): string {
   const parts: string[] = [];
   if (spot.kind === 'area') parts.push('【区域】');
+  if (spot.isExplore) parts.push('【探索】');
   if (spot.directionsDeg.length > 0) {
     parts.push('朝向：' + spot.directionsDeg.map(dirText).join('/'));
   }

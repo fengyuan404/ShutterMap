@@ -112,6 +112,14 @@ export default function SpotCard({ spot, selected, onClick, checkable, checked, 
             </span>
           )}
         </span>
+        {spot.isExplore && (
+          <span
+            className="shrink-0 rounded border border-explore/40 bg-explore/10 px-1.5 py-0.5 text-[10px] text-explore"
+            title="探索机位：待确认点位（状态固定未去，确认后编辑取消勾选转正）"
+          >
+            探索
+          </span>
+        )}
         {spot.visitStatus === 'shot' && (
           <span
             className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] text-gold"

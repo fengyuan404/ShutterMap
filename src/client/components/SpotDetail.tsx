@@ -416,6 +416,12 @@ export default function SpotDetail({
                 区域
               </span>
             )}
+            {/* 探索机位（§7.17）：紫色徽标；状态只读（服务端强制未去），转正走编辑页取消勾选 */}
+            {spot.isExplore && (
+              <span className="rounded border border-explore/40 bg-explore/10 px-1.5 py-0.5 text-[10px] tracking-normal text-explore">
+                探索
+              </span>
+            )}
           </p>
           <h2 className="mt-1 truncate text-lg font-medium text-chalk">
             {spot.name || (isArea ? '未命名区域' : '未命名机位')}
@@ -470,8 +476,11 @@ export default function SpotDetail({
 
           <dt className="text-xs text-fog">状态</dt>
           <dd className="flex flex-wrap items-center gap-1.5">
-            {deleted ? (
-              <span className="text-fog">{VISIT_STATUS_ZH[spot.visitStatus]}（只读）</span>
+            {deleted || spot.isExplore ? (
+              <span className="text-fog">
+                {VISIT_STATUS_ZH[spot.visitStatus]}
+                {spot.isExplore ? '（探索中，转正后可标记）' : '（只读）'}
+              </span>
             ) : (
               VISIT_STATUSES.map((st) => {
                 const active = spot.visitStatus === st;

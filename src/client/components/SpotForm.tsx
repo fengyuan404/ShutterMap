@@ -26,6 +26,7 @@ const SPOT_KIND_ZH: Record<SpotKind, string> = {
 /** 表单未保存内容的快照：进入"更改位置"移动模式前暂存，返回时恢复 */
 export interface SpotFormDraft {
   kind: SpotKind;
+  isExplore: boolean;
   name: string;
   directionsDeg: number[];
   focalMin: string;
@@ -73,6 +74,21 @@ export default function SpotForm({
   // 标记类型（§7.16）：新建缺省机位；编辑可互转（朝向/焦段数据保留仅不再展示）
   const [kind, setKind] = useState<SpotKind>(draft?.kind ?? spot?.kind ?? 'spot');
   const isArea = kind === 'area';
+  // 探索机位（§7.17，仅机位可勾）：勾选后拍摄状态固定未去，转正时服务端自动补「探索转入」标签
+  const [isExplore, setIsExplore] = useState(
+    draft?.isExplore ?? spot?.isExplore ?? false,
+  );
+  /** 已有访问/出片状态时勾选探索需二次确认（保存会重置为未去） */
+  const [confirmExplore, setConfirmExplore] = useState(false);
+  const exploreStatusConflict = spot != null && spot.visitStatus !== 'unvisited';
+  const toggleExplore = (checked: boolean) => {
+    if (checked && exploreStatusConflict) {
+      setConfirmExplore(true);
+      return;
+    }
+    setIsExplore(checked);
+    setConfirmExplore(false);
+  };
   const [name, setName] = useState(draft?.name ?? spot?.name ?? '');
   // 多方位（队列①）：拨盘编辑当前选中方位，chips 增删；最多 MAX_DIRECTIONS 个
   const [directions, setDirections] = useState<number[]>(
@@ -163,6 +179,7 @@ export default function SpotForm({
       lat: target.lat,
       lng: target.lng,
       kind,
+      isExplore: isArea ? false : isExplore,
       directionsDeg: isArea ? [] : normalizeDirectionsDeg(directions),
       focalMin: isArea ? null : lo,
       focalMax: isArea ? null : hi,
@@ -212,6 +229,41 @@ export default function SpotForm({
             ))}
           </div>
         </div>
+
+        {/* 探索机位（§7.17，仅机位可勾）：地图探索时的待确认点位；取消勾选 = 转为正式机位 */}
+        {!isArea && (
+          <div>
+            <label className="flex cursor-pointer items-start gap-2 rounded-md border border-line bg-white/[0.02] px-3 py-2 transition-colors hover:border-explore/40">
+              <input
+                type="checkbox"
+                checked={isExplore}
+                onChange={(e) => toggleExplore(e.target.checked)}
+                className="mt-0.5 accent-[#a78bfa]"
+              />
+              <span className="text-xs leading-5 text-fog">
+                <span className="text-chalk">探索机位</span>
+                <span className="block">
+                  地图上看到、还没确认有没有东西可拍的点位；确认后取消勾选转为正式机位（拍摄状态固定为未去）
+                </span>
+              </span>
+            </label>
+            {confirmExplore && (
+              <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-explore/40 bg-explore/10 px-3 py-2 text-xs leading-5 text-chalk">
+                <span>转为探索会把拍摄状态重置为「未去」</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsExplore(true);
+                    setConfirmExplore(false);
+                  }}
+                  className="shrink-0 rounded border border-explore/50 bg-explore/15 px-2 py-0.5 text-explore transition-colors hover:border-explore"
+                >
+                  确认转为探索
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <label className="block">
           <span className="mb-1 block text-xs text-fog">名称</span>
@@ -402,6 +454,7 @@ export default function SpotForm({
               onClick={() =>
                 onRelocate({
                   kind,
+                  isExplore: isArea ? false : isExplore,
                   name,
                   directionsDeg: normalizeDirectionsDeg(directions),
                   focalMin,

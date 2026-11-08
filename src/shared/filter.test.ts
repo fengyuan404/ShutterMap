@@ -14,6 +14,7 @@ const spot = (over: Partial<FilterableSpot> = {}): FilterableSpot => ({
   notes: '',
   tags: [],
   kind: 'spot',
+  isExplore: false,
   directionsDeg: [],
   focalMin: null,
   focalMax: null,
@@ -170,6 +171,27 @@ describe('标签 / 关键词 / 组合', () => {
       spotMatchesQuery(spot({ kind: 'spot', visitStatus: 'shot' }), {
         kinds: ['area'],
         visitStatuses: ['shot'],
+      }),
+    ).toBe(false);
+  });
+
+  it('探索机位（§7.17）：explore=true 仅保留探索点，缺省不筛，与其他条件 AND', () => {
+    expect(spotMatchesQuery(spot({ isExplore: true }), { explore: true })).toBe(true);
+    expect(spotMatchesQuery(spot({ isExplore: false }), { explore: true })).toBe(false);
+    // 缺省 / false 不筛
+    expect(spotMatchesQuery(spot({ isExplore: false }), {})).toBe(true);
+    expect(spotMatchesQuery(spot({ isExplore: true }), { explore: false })).toBe(true);
+    // 与其他条件 AND：探索 + 状态
+    expect(
+      spotMatchesQuery(spot({ isExplore: true, visitStatus: 'unvisited' }), {
+        explore: true,
+        visitStatuses: ['unvisited'],
+      }),
+    ).toBe(true);
+    expect(
+      spotMatchesQuery(spot({ isExplore: true, visitStatus: 'shot' }), {
+        explore: true,
+        visitStatuses: ['unvisited'],
       }),
     ).toBe(false);
   });
