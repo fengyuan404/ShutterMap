@@ -964,7 +964,7 @@ export default function MapView({
       className={`h-full w-full${placing ? ' placing' : ''}${moving ? ' moving' : ''}${refLine ? ' refline' : ''}`}
     >
       {/* 各 TileLayer 显式 key：切换必须卸载重挂。同位置 TileLayer 若复用实例走 setUrl 补丁更新，
-          会导致 attribution 残留与瓦片淡入竞态（2026-09 踩坑，见 AGENTS.md）。
+          会导致 attribution 残留与瓦片淡入竞态（2026-09 踩坑）。
           卫星档内影像源切换（§7.15）同理：esri/tdt 双层各为一组、key 互不相同；
           tdt 未配置 Key 时回落 esri（兜底，App 侧另有 clamp）。 */}
       {layer === 'standard' ? (

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * ShutterMap 设计语言（详见 AGENTS.md / frontend-design 方向）：
+ * ShutterMap 设计语言（详见 docs/DEVELOPMENT.md / frontend-design 方向）：
  * - 暗石色工作台底 + 黄金时刻琥珀唯一强调色
  * - 仪器数字一律等宽字体（"数据窗"），标题轻字重
  * - 签名元素：取景器 L 形角线（.viewfinder）
