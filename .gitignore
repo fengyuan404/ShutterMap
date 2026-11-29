@@ -13,6 +13,7 @@ backups/
 
 # ZCode 会话产物
 .zcode/
+.zcodeignore
 
 # 日志与环境变量
 *.log
