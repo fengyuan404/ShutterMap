@@ -798,7 +798,7 @@ export default function App() {
             onClick={() => setClusterOn((v) => !v)}
             aria-label="聚合邻近机位"
             aria-pressed={clusterOn}
-            title={clusterOn ? '聚合邻近机位：开（缩小地图时合并标点）' : '聚合邻近机位：关'}
+            title={clusterOn ? '聚合邻近机位：开' : '聚合邻近机位：关'}
             className={`grid h-[30px] w-[30px] place-items-center rounded-lg border backdrop-blur transition-colors ${
               clusterOn
                 ? 'border-gold/60 bg-gold/15 text-gold'
@@ -818,7 +818,7 @@ export default function App() {
             onClick={() => setAreaNames((v) => !v)}
             aria-label="区域名称"
             aria-pressed={areaNames}
-            title={areaNames ? '区域名称：开（区域标记旁常显名称）' : '区域名称：关（点击开启，区域标记旁常显名称）'}
+            title={areaNames ? '区域名称：开' : '区域名称：关'}
             className={`grid h-[30px] w-[30px] place-items-center rounded-lg border backdrop-blur transition-colors ${
               areaNames
                 ? 'border-area/60 bg-area/15 text-area'
@@ -834,7 +834,7 @@ export default function App() {
             <button
               type="button"
               onClick={toggleRefLine}
-              title="参考线：开（地图点击两两配对成线，可画多条；拖端点自由微调；双击端点沿该端延伸/收回，延伸尾点沿射线可拖）——再次点击全部清除"
+              title="参考线：开"
               className="flex items-center gap-1.5 rounded-lg border border-red-400/60 bg-red-400/15 px-3 py-2 text-xs text-red-300 backdrop-blur transition-colors"
             >
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -850,7 +850,7 @@ export default function App() {
               onClick={toggleRefLine}
               aria-label="参考线工具"
               aria-pressed={false}
-              title="参考线工具（三点一线定位辅助）：点击地图放两个端点，连线中点显示罗盘方位角，可反查机位朝向录入对错；会话级不落库"
+              title="参考线：关"
               className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-line bg-panel/85 text-fog backdrop-blur transition-colors hover:text-chalk"
             >
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -905,7 +905,7 @@ export default function App() {
             type="button"
             onClick={() => setExportOpen(true)}
             aria-label="导出机位"
-            title="导出机位到高德「地图标记」（生成批量导入 xlsx，野外手机高德查看导航）"
+            title="导出机位"
             className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-line bg-panel/85 text-fog backdrop-blur transition-colors hover:text-chalk"
           >
             <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -958,7 +958,6 @@ export default function App() {
                   key={value}
                   type="button"
                   onClick={() => setLayer(value)}
-                  title={value === 'tianditu' ? '天地图（中文注记更全）' : undefined}
                   className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
                     layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
                   }`}

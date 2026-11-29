@@ -12,12 +12,14 @@ interface ExportPanelProps {
   hasFilter: boolean;
 }
 
-/** 导出机位浮层（§7.14）：范围二选一 + 文件夹 + fetch+blob 下载（能拿到 400 错误文案） */
+/** 导出机位浮层（§7.14）：范围二选一 + 文件夹 + fetch+blob 下载（能拿到 400 错误文案）；
+ *  模板字段与上传/查看说明收纳为点击展开的折叠区（2026-11-29 用户反馈：常显太占空间） */
 export default function ExportPanel({ onClose, filteredIds, totalCount, hasFilter }: ExportPanelProps) {
   const [scope, setScope] = useState<'filtered' | 'all'>(hasFilter ? 'filtered' : 'all');
   const [folder, setFolder] = useState('ShutterMap');
   const [downloading, setDownloading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showNotes, setShowNotes] = useState(false);
 
   const count = scope === 'filtered' ? filteredIds.length : totalCount;
 
@@ -100,12 +102,12 @@ export default function ExportPanel({ onClose, filteredIds, totalCount, hasFilte
           />
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col gap-2">
           <button
             type="button"
             onClick={() => void download()}
             disabled={count === 0 || downloading}
-            className="flex items-center gap-2 rounded-md bg-gold px-4 py-2 text-sm font-medium text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-md bg-gold px-4 py-2.5 text-sm font-medium text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {downloading ? (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border border-ink/30 border-t-ink" />
@@ -117,9 +119,49 @@ export default function ExportPanel({ onClose, filteredIds, totalCount, hasFilte
             )}
             {downloading ? '生成中…' : count > 0 ? `生成并下载 · ${count} 个机位` : '没有可导出的机位'}
           </button>
-          <p className="text-[11px] leading-5 text-fog">
-            高德「地图标记」批量导入模板（xlsx）：坐标已转 GCJ-02，颜色 = 拍摄状态（蓝 未去 / 青 去过 / 金 已出片），朝向、焦段、备注写入描述列。
-          </p>
+          <button
+            type="button"
+            onClick={() => setShowNotes((v) => !v)}
+            aria-expanded={showNotes}
+            className="flex items-center gap-1 self-start text-[11px] text-fog transition-colors hover:text-chalk"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={`h-3 w-3 transition-transform ${showNotes ? 'rotate-90' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+            模板与使用说明
+          </button>
+          {showNotes && (
+            <div className="flex flex-col gap-2 text-[11px] leading-5 text-fog">
+              <p>
+                高德「地图标记」批量导入模板（xlsx）：坐标已转 GCJ-02，颜色 = 拍摄状态（蓝 未去 / 青 去过 /
+                金 已出片），朝向、焦段、备注写入描述列。
+              </p>
+              <div className="rounded-md border border-line bg-white/[0.02] px-3 py-2.5">
+                <p>
+                  上传：电脑打开{' '}
+                  <a
+                    href="https://wia.amap.com"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-gold hover:underline"
+                  >
+                    wia.amap.com
+                  </a>{' '}
+                  → 登录高德账号 → 顶部「批量导入」→ 上传下载的文件。
+                </p>
+                <p className="mt-1">查看：手机高德 App 内的「地图标记」小程序；点标记可发起导航。</p>
+                <p className="mt-1">重复导入不会覆盖旧标记：按文件夹分批管理，旧的在该工具内删除即可。</p>
+              </div>
+            </div>
+          )}
         </div>
 
         {notice && (
@@ -127,25 +169,6 @@ export default function ExportPanel({ onClose, filteredIds, totalCount, hasFilte
             {notice}
           </p>
         )}
-
-        <div className="rounded-md border border-line bg-white/[0.02] px-3 py-2.5 text-[11px] leading-5 text-fog">
-          <p>
-            上传：电脑打开{' '}
-            <a
-              href="https://wia.amap.com"
-              target="_blank"
-              rel="noreferrer"
-              className="text-gold hover:underline"
-            >
-              wia.amap.com
-            </a>{' '}
-            → 登录高德账号 → 顶部「批量导入」→ 上传下载的文件。
-          </p>
-          <p className="mt-1">
-            查看：手机高德 App 内的「地图标记」小程序；点标记可发起导航。
-          </p>
-          <p className="mt-1">重复导入不会覆盖旧标记：按文件夹分批管理，旧的在该工具内删除即可。</p>
-        </div>
       </div>
     </Modal>
   );

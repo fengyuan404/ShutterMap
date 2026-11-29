@@ -18,11 +18,6 @@ const SOURCE_LABEL: Record<SatSource, string> = {
   tdt: '天地图影像',
 };
 
-const SOURCE_HINT: Record<SatSource, string> = {
-  esri: 'Esri 现行快照：分辨率最高（部分区域可能有云）',
-  tdt: '天地图影像：国内高分辨率，与 Esri 时相不同（云区互补）',
-};
-
 const OPTIONS: SatSource[] = ['esri', 'tdt'];
 
 export default function SatSourcePicker({ value, onChange }: SatSourcePickerProps) {
@@ -34,7 +29,6 @@ export default function SatSourcePicker({ value, onChange }: SatSourcePickerProp
           type="button"
           onClick={() => onChange(opt)}
           aria-pressed={value === opt}
-          title={SOURCE_HINT[opt]}
           className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
             value === opt ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
           }`}

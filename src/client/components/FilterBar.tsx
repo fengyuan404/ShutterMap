@@ -107,7 +107,7 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
       <span className="vf-b" />
 
       <div>
-        <span className="mb-1 block text-[11px] text-fog">类型（统计 · 点击筛选，可多选）</span>
+        <span className="mb-1 block text-[11px] text-fog">类型</span>
         <div className="flex flex-wrap gap-1.5">
           {SPOT_KINDS.map((k) => {
             const active = (value.kinds ?? []).includes(k);
@@ -151,7 +151,7 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
       </div>
 
       <div className="mt-3">
-        <span className="mb-1 block text-[11px] text-fog">拍摄状态（统计 · 点击筛选，可多选）</span>
+        <span className="mb-1 block text-[11px] text-fog">拍摄状态</span>
         <div className="flex flex-wrap gap-1.5">
           {VISIT_STATUSES.map((st) => {
             const active = (value.visitStatuses ?? []).includes(st);
@@ -181,7 +181,7 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
       </label>
 
       <div className="mt-3">
-        <span className="mb-1 block text-[11px] text-fog">朝向（可多选）</span>
+        <span className="mb-1 block text-[11px] text-fog">朝向</span>
         <div className="flex flex-wrap gap-1.5">
           {DIRECTION_SECTORS.map((s) => (
             <button
@@ -197,11 +197,7 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
       </div>
 
       <div className="mt-3">
-        <span className="mb-1 block text-[11px] text-fog">
-          {primeMode
-            ? '焦段（定焦，按单个焦段筛选）'
-            : '焦段范围（mm，最广 – 最长，两端都填才生效）'}
-        </span>
+        <span className="mb-1 block text-[11px] text-fog">{primeMode ? '焦段' : '焦段范围（mm）'}</span>
         <div className="flex flex-wrap items-center gap-1.5">
           {primeMode ? (
             <>
@@ -320,7 +316,7 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
 
       {allTags.length > 0 && (
         <div className="mt-3">
-          <span className="mb-1 block text-[11px] text-fog">标签（AND）</span>
+          <span className="mb-1 block text-[11px] text-fog">标签</span>
           <div className="flex flex-wrap gap-1.5">
             {allTags.map((t) => (
               <button key={t} type="button" onClick={() => toggleTag(t)} className={chip((value.tags ?? []).includes(t))}>
