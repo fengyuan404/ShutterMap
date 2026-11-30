@@ -13,6 +13,8 @@ English | [简体中文](README.md)
 
 **Self-hosted photography spot management** — full-stack TypeScript, single repo, single process (React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr). Your data stays entirely in your own hands, accessible from desktop and mobile browsers (PWA).
 
+> **Live demo**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — a public sandbox with daily data resets (no sample photos yet). This demo exists to collect real-world feedback and keep polishing the product; a production release is coming. Feel free to try it and share suggestions.
+
 ![ShutterMap overview: spot clustering and area markers on the Tianditu basemap](docs/images/overview.webp)
 
 ## Why I built it

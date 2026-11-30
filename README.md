@@ -13,6 +13,8 @@
 
 **自部署的摄影机位管理系统**——全栈 TypeScript 单仓单进程（React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr），数据完全自持，桌面与手机浏览器（PWA）均可访问。
 
+> **在线演示**：[shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) —— 公开沙盒，数据每日重置（暂不含样张）。这个演示环境用于收集真实使用反馈、持续打磨产品；正式版后续上线，欢迎试玩并提出建议。
+
 ![ShutterMap 总览：天地图底图上的机位聚合与区域标记](docs/images/overview.webp)
 
 ## 为什么做它
