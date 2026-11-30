@@ -1,6 +1,16 @@
 # Caddy 站点配置：域名由 .env 的 SHUTTERMAP_DOMAIN 注入（换域名只改 .env）。
 # {$VAR:default} 是 Caddy 的环境变量占位语法；未设置时用默认值（仅用于本地语法自检）。
 # 证书自动签发与续期（Let's Encrypt），无需手工配置。
+#
+# 关闭 HTTP/3（h3）：默认会通告 Alt-Svc: h3，但云安全组/公司网络常只放行 TCP 443，
+# UDP 443 被静默丢弃时浏览器会先尝试 QUIC 并长时间 stall（实测 >30s 才回退 h2）。
+# 个人应用 h2 足够；若确定放行 UDP 443 且想要 h3，可删掉下面的 servers 块并恢复 compose 的 443/udp 映射。
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
 {$SHUTTERMAP_DOMAIN:shuttermap.example.com} {
 	encode zstd gzip
 	reverse_proxy shuttermap:3001

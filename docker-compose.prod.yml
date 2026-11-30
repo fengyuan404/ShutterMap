@@ -37,7 +37,7 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "443:443/udp"
+      # 不映射 443/udp：Caddyfile 已关闭 HTTP/3（未放行 UDP 443 时浏览器 QUIC 会长时间 stall）
     environment:
       # 域名只写在 .env（SHUTTERMAP_DOMAIN），Caddyfile 用 {$SHUTTERMAP_DOMAIN} 读取
       SHUTTERMAP_DOMAIN: ${SHUTTERMAP_DOMAIN:-shuttermap.example.com}

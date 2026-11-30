@@ -123,6 +123,7 @@ docker compose up -d --build
 | 现象 | 原因 | 解决 |
 | --- | --- | --- |
 | 域名 502 / 无法连接 | 应用未起、健康检查失败 | `docker compose -f docker-compose.prod.yml ps` + `logs shuttermap`；多为构建失败或数据目录权限 |
+| 页面 HTML 能打开但白屏 / JS 一直转圈 | Caddy 通告 `Alt-Svc: h3`，但安全组未放行 UDP 443，浏览器 QUIC 连接被静默丢弃、模块脚本 stall 30s+ | 本仓库 Caddyfile 已关闭 HTTP/3（`servers { protocols h1 h2 }`）且 compose 不再映射 443/udp；若要 h3，安全组需额外放行 UDP 443 |
 | HTTPS 证书一直签发失败 | DNS 未生效；Cloudflare 橙云；80/443 未放行；域名拼错 | 切灰云、`dig 域名` 确认解析、`ufw status`；**DNS 未就绪时不要反复重建 Caddy**——Let's Encrypt 有失败频率限制 |
 | 天地图底图空白 / 瓦片 403 | Key 白名单不含访问域名（精确匹配）；Key 不是「浏览器端」类型 | 控制台白名单加域名；换浏览器端 Key（§1） |
 | 重建后备份列表清空 | 旧版本备份目录在容器层 | 本仓库 compose 已设 `SHUTTERMAP_BACKUP_DIR=/app/data/backups`；确认没有被自建 compose 覆盖 |
