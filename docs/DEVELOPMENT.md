@@ -610,6 +610,7 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **环境变量边界**：`.env.example` 入库（`.gitignore` 需 `!.env.example` 例外，`.env.*` 通配会吞掉模板），真实 Key/域名只写 `.env`；Compose 自动读取同目录 `.env`，裸机 `pnpm start` 不读。
 - **安全边界**：公网形态不发布 3001；**Docker 发布的端口会绕过 UFW**，"不映射"才是防线。
 - **已知部署坑（详见 DEPLOYMENT.md §4.3）**：DNS 未生效/Cloudflare 橙云时 Caddy 反复签发会触发 Let's Encrypt 频率限制；天地图白名单要精确匹配域名；SW 缓存导致「更新后旧界面」；Windows 编辑 `.env` 的 BOM/CRLF 会污染域名/Key。本机无 Docker，compose 仅做 YAML 静态校验（PyYAML safe_load），实际 `docker compose config` / Caddy 启动校验放入服务器首次部署的验收清单。
+- **实机部署（2026-11-30，香港腾讯云）**：Ubuntu 24.04 / 2C/1.9G（自带 1.9G swap）/ Docker 29.10；`git archive` 上传（本地提交未 push）、`/opt/shuttermap` + `.env` 600；`docker compose config` 通过、应用 healthy、Caddy **HTTP-01 证书签发成功**（说明 80 入站已通）；**外网 443 仍被腾讯云安全组挡住**（Caddy 已在 0.0.0.0:443 监听、UFW inactive）；容器内无 `pnpm`，备份 CLI 改用 `./node_modules/.bin/tsx src/server/services/backup.ts`；每日 3:00 root cron 已装并保留腾讯云预置任务。其余 9 条实战问题见 AGENTS.md §8.3。
 
 ---
 

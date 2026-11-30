@@ -111,11 +111,11 @@ docker compose up -d --build
    - [ ] 天地图底图出图（F12 中瓦片 200，非 403）；
    - [ ] 手机安装 PWA（HTTPS 才可安装）→ 独立窗口打开 → 定位建点；
    - [ ] `docker compose -f docker-compose.prod.yml restart` 后数据仍在；
-   - [ ] `docker compose -f docker-compose.prod.yml exec -T shuttermap pnpm backup` → `data/backups/` 出现产物；
+   - [ ] `docker compose -f docker-compose.prod.yml exec -T shuttermap ./node_modules/.bin/tsx src/server/services/backup.ts` → `data/backups/` 出现产物；
    - [ ] 演示站：横幅出现、每日重置生效（§7）。
 8. **日常运维**：
    - 更新：`cd /opt/shuttermap && git pull && docker compose -f docker-compose.prod.yml up -d --build`；
-   - 每日备份（`crontab -e`，按服务器时区）：`0 3 * * * cd /opt/shuttermap && docker compose -f docker-compose.prod.yml exec -T shuttermap pnpm backup`；
+   - 每日备份（`crontab -e`，按服务器时区）：`0 3 * * * cd /opt/shuttermap && docker compose -f docker-compose.prod.yml exec -T shuttermap ./node_modules/.bin/tsx src/server/services/backup.ts`；
    - 证书自动续期，无需人工。
 
 ### 4.3 常见问题排查（部署实录）
@@ -126,6 +126,7 @@ docker compose up -d --build
 | HTTPS 证书一直签发失败 | DNS 未生效；Cloudflare 橙云；80/443 未放行；域名拼错 | 切灰云、`dig 域名` 确认解析、`ufw status`；**DNS 未就绪时不要反复重建 Caddy**——Let's Encrypt 有失败频率限制 |
 | 天地图底图空白 / 瓦片 403 | Key 白名单不含访问域名（精确匹配）；Key 不是「浏览器端」类型 | 控制台白名单加域名；换浏览器端 Key（§1） |
 | 重建后备份列表清空 | 旧版本备份目录在容器层 | 本仓库 compose 已设 `SHUTTERMAP_BACKUP_DIR=/app/data/backups`；确认没有被自建 compose 覆盖 |
+| `exec ... pnpm backup` 报 `pnpm: executable file not found` | 运行镜像只含 node 与 `node_modules/.bin`，无全局 pnpm | 改用 `./node_modules/.bin/tsx src/server/services/backup.ts`（§5 已同步） |
 | 更新后仍是旧界面 | PWA Service Worker 缓存 | 点「有新版本」提示条的「立即刷新」；不同域名/端口是不同源，各自迁移一次 |
 | 手机装不了 PWA / 定位不可用 | 非 HTTPS（secure context） | 走本节 Caddy HTTPS；Tailscale 场景用 `tailscale serve`（§3） |
 | Docker 拉镜像 / 构建极慢 | Docker Hub 网络 | 配置 registry mirror 或换网络；构建层已尽量少 |
@@ -134,7 +135,7 @@ docker compose up -d --build
 ## 5. 备份与恢复
 
 - **网页备份**：右上角备份图标 → 「立即备份」。自上次备份以来无数据变化时会提示，不重复备份。
-- **命令备份**：项目根目录 `pnpm backup`，效果相同（适合挂定时任务，见下）。
+- **命令备份**：项目根目录 `pnpm backup`，效果相同（适合挂定时任务，见下）。**Docker 容器内没有 `pnpm` 可执行文件**（运行镜像只有 node + `node_modules/.bin`），容器内请用 `docker compose exec -T shuttermap ./node_modules/.bin/tsx src/server/services/backup.ts`；网页「立即备份」按钮不受影响（走 API，不经 shell）。
 - **产物**：`backups/shuttermap-<时间戳>/` = `shuttermap.db`（SQLite 在线备份，服务运行中执行也安全）+ `media/` 图片（NTFS 硬链接，与 `data/` 共享磁盘块，不占双倍空间）。默认保留最近 20 份（环境变量 `BACKUP_KEEP` 可调），超出自动清理最旧。
 - **跨盘备份**：设 `SHUTTERMAP_BACKUP_DIR` 指到另一块盘时，图片自动回退为完整拷贝（不再共享块），建议把 `BACKUP_KEEP` 调小（如 5）。
 - **恢复**：停止服务 → 用备份目录里的 `shuttermap.db` 覆盖 `data/shuttermap.db`、`media/` 覆盖 `data/media/` → 启动。注意这是整时点回滚，会丢掉备份之后的新增数据。
