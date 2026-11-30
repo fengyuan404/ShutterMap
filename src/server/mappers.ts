@@ -12,6 +12,8 @@ export interface AppDeps {
   geocoder: Geocoder;
   /** 天地图浏览器端 Key（SHUTTERMAP_TIANDITU_KEY）；null = 未配置，不下发天地图图层 */
   tiandituKey: string | null;
+  /** 演示实例（SHUTTERMAP_DEMO=1，§7.18）；true 时 /api/config 下发 demoMode，前端渲染演示横幅 */
+  demoMode: boolean;
 }
 
 export interface SpotRow {

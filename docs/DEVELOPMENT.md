@@ -243,7 +243,7 @@ interface FilterQuery {
 | GET | `/api/spots/:id/photos` | — | `PhotoDTO[]`（契约补充：原表只有上传端点，无列表端点则刷新后无法展示样张） |
 | GET | `/api/backups` | — | `BackupInfo[]`（名称/时间/大小/机位数，新→旧） |
 | POST | `/api/backups` | — | `BackupResult`（数据无变化时 `{changed:false}` 不重复备份） |
-| GET | `/api/config` | — | `AppConfigDTO`（契约补充：天地图瓦片模板 + 搜索 base URL 下发，Key 只在服务端；未配置时字段为 null） |
+| GET | `/api/config` | — | `AppConfigDTO`（契约补充：天地图瓦片模板 + 搜索 base URL 下发，Key 只在服务端；未配置时字段为 null；`demoMode` 标记演示实例，§7.18） |
 | GET | `/media/{originals,web,thumbs}/...` | — | 静态图片 |
 | GET | `/api/export?format=amap&ids=&folder=` | query：format 必填（当前仅 amap）；ids=逗号分隔机位 id（缺省=全部未删除）；folder=高德「文件夹」列（缺省 `ShutterMap`，支持 a/b 多级） | xlsx 附件（高德「地图标记」批量导入模板，坐标 GCJ-02 输出端转换 §7.14；geojson 格式未实现） |
 | POST | `/api/import` | body: GeoJSON | `{ imported: number }` |
@@ -313,6 +313,7 @@ export interface AppConfigDTO {
   tiandituImgUrl: string | null;    // 卫星影像瓦片模板（T=img_w，§7.15 卫星档影像源）
   tiandituCiaUrl: string | null;    // 影像注记瓦片模板（T=cia_w，叠加在影像上）
   tiandituSearchUrl: string | null; // 搜索接口 base URL（浏览器直连，§7.8）
+  demoMode: boolean;                // 演示实例（SHUTTERMAP_DEMO=1，§7.18）：前端渲染重置横幅；个人部署恒 false
 }
 
 // 备份（§6.1 GET/POST /api/backups）
@@ -589,6 +590,17 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **已知取舍**：探索机位仍参与聚合，低缩放级别会被金色数字盘覆盖颜色（与区域不同，v1 接受；如反馈需要再加混合簇角标）。
 - **交付走查（2026-11-08，3042 隔离服务 + 临时数据目录；真实 data/ 未动）**：API 13 项全 PASS——POST 缺省 false / 显式 true 且强制 unvisited（即使传 shot）/ 区域强制 false、`?explore=1` 仅返回探索点、PATCH 强制未去、转正自动补「探索转入」且重复转正不重复、满 20 标签跳过、转区域清标记不加标签、导出 attachment + zip 魔数；xlsx 解包描述含【探索】✅。IAB 实机——marker 底色金 `rgb(245,179,43)` / 青绿 `rgb(45,212,191)` / 紫 `rgb(167,139,250)` 三态分明 ✅；筛选「探索 · 1」→ 命中 1/共 5、地图仅 1 枚紫盘、卡片探索徽标 ✅；详情紫色「探索」徽标 + 状态只读、无状态按钮 ✅；编辑表单复选框已勾选、区域表单不渲染 ✅；取消勾选保存 → marker 变金、计数归 0、标签「探索转入」出现、flash「已转为正式机位，并添加标签『探索转入』」✅；手机 390×844 无横向溢出、抽屉内筛选 chip 可见（154–213px）✅。
 
+### 7.18 演示实例（demo mode，2026-11-30 交付）
+
+- **背景（作品集场景）**：项目从「单人自部署工具」转向「简历作品集 + 朋友试用」——面试官打开链接就应能直接操作，登录/演示账号都是摩擦。取舍定稿：**不做账号系统、不做登录**，改为「公开演示实例（无登录 + 种子数据 + 每日重置）」+「个人工作台继续本地/Tailscale、真实数据不上公网」，两套实例、同一份代码。
+- **运行时门控（核心：本地/个人站零差异）**：`SHUTTERMAP_DEMO=1`（或 `true`）由 `src/server/index.ts` 读取 → `AppDeps.demoMode` → `GET /api/config` 下发 `AppConfigDTO.demoMode: boolean`（缺省 false）。个人部署不设该变量：横幅不渲染、无任何行为分叉——与本地 `pnpm dev` 界面逐像素一致。代码改动仅「DTO 字段 + config 路由透传 + 客户端 DemoBanner」（种子/重置全部是运维动作，代码零参与）。
+- **横幅**：App 左列（搜索框上方）条件渲染 `DemoBanner`——墨黑底 + 金色描边/圆点，文案「演示环境 · 数据每日重置 · 请勿上传私人照片」；`pointer-events-none` 不挡搜索/工具栏；手机 390px 下自动换行（左列 175px 宽两行），无横向溢出。
+- **种子数据 = 黄金快照（不写种子脚本、不改代码）**：上线后由用户在演示站（或本地 `SHUTTERMAP_DEMO=1` 实例）用真实 UI 策展机位/区域/样张 → 停服务 → 将 `data/` 整目录打包为快照（如 `demo-seed.tar.gz`）→ 每日重置 = 停服务 → 清空 `data/` → 解包快照 → 启动。好处：策展即使用、照片/封面/EXIF 原样保留、无需维护 JSON；**快照库随启动自动迁移**（PRAGMA+ALTER 机制，老快照升级到新 schema）。
+- **部署侧注意（详见 DEPLOYMENT.md §7）**：演示实例用**独立天地图 Key**（白名单只填 demo 域名，被刷/泄露只轮换它）；`SHUTTERMAP_KEEP_ORIGINALS=false` 控制快照与磁盘；重置 cron 必须在快照冻结之后再启用；种子坐标用公开景点，不用私人常去机位的精确坐标。
+- **边界（刻意不做）**：不做注册/多用户/数据隔离（账号系统需 users 表 + 全查询隔离 + 找回密码邮件，2–4 周且挤占核心体验打磨）；不做登录页（个人实例不公开即无需要；将来真要把个人数据放公网再加单密码/Basic 门禁）。演示实例上的增删改每日重置即可，无备份义务、无真实数据风险。
+- **测试**：`config.test.ts` +1（未设 `SHUTTERMAP_DEMO` → false；true → true，且与天地图 Key 相互独立），既有 `createApiApp` 构造点补 `demoMode: false`；169/169。
+- **走查（3099 隔离服务；真实 data/ 未动）**：demo 态——`/api/config` `demoMode:true`，横幅 `role=note` 文案正确；桌面 1280×720 宽 340 单行（16,16）完全入视口、与搜索框不重叠；手机 390×844 宽 175 两行（12,12）、无横向滚动 ✅。个人态（同端口重启、不设 `SHUTTERMAP_DEMO`）——`demoMode:false`、`role=note` 计数 0、页面无「演示环境」字样、搜索正常 ✅。
+
 ---
 
 ## 8. 目录结构
@@ -603,7 +615,7 @@ shutter-map/
 │  │  ├─ App.tsx              # 应用外壳：布局/筛选状态/地图-列表联动编排
 │  │  ├─ components/          # MapView（marker/聚合/太阳线/FOV 渲染均内联为其子层）/ SpotForm / SpotDetail /
 │  │  │                       #   SpotCard / FilterBar / PlaceSearch / CompassControl / PhotoViewer /
-│  │  │                       #   BackupManager / ExportPanel（§7.14）/ SatSourcePicker（§7.15）/ Modal / SvgFilters / UpdatePrompt
+│  │  │                       #   BackupManager / ExportPanel（§7.14）/ SatSourcePicker（§7.15）/ DemoBanner（§7.18）/ Modal / SvgFilters / UpdatePrompt
 │  │  ├─ hooks/               # useSpots / usePhotos / useConfig
 │  │  ├─ lib/api.ts           # api.get/post/... 泛型封装，绑定 shared/api.ts 契约
 │  │  ├─ lib/search.ts        # 搜索编排：天地图视野内搜索（直连）→ 服务端代理回退（§7.8）

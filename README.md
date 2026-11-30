@@ -6,7 +6,7 @@
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 168 passing](https://img.shields.io/badge/tests-168%20passing-2E7D32?style=flat-square)
+![Tests 169 passing](https://img.shields.io/badge/tests-169%20passing-2E7D32?style=flat-square)
 ![Self-hosted](https://img.shields.io/badge/self--hosted-single%20process-0C0A09?style=flat-square)
 
 > 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，按朝向 / 焦段 / 标签 / 关键词随时检索。

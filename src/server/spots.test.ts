@@ -26,6 +26,7 @@ beforeAll(() => {
       throw new Error('测试中不应发起真实地名请求');
     }),
     tiandituKey: null,
+    demoMode: false,
   });
 });
 

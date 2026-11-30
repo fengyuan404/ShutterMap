@@ -220,6 +220,11 @@ export interface AppConfigDTO {
    * 故由浏览器直连，服务端代理仅作 Photon/Nominatim 回退（§7.8）。
    */
   tiandituSearchUrl: string | null;
+  /**
+   * 演示实例（SHUTTERMAP_DEMO=1，§7.18）：前端据此渲染「演示环境 · 数据每日重置」横幅。
+   * 个人部署恒 false（环境变量未设），本地/个人站界面零差异。
+   */
+  demoMode: boolean;
 }
 
 // ---------------------------------------------------------------------------

@@ -48,6 +48,7 @@ const buildApp = (geocoder: Geocoder): Hono =>
     version: 'test',
     geocoder,
     tiandituKey: null,
+    demoMode: false,
   });
 
 describe('GET /api/geocode（契约 §6.1，含视野偏置扩展）', () => {

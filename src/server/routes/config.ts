@@ -20,6 +20,7 @@ export function configRoutes(deps: AppDeps) {
             tiandituImgUrl: null,
             tiandituCiaUrl: null,
             tiandituSearchUrl: null,
+            demoMode: deps.demoMode,
           }
         : {
             // _w = 球面墨卡托切片（EPSG:3857），与 Leaflet 默认 CRS 及 OSM/Esri 一致；{s} 走 t0–t7 子域
@@ -30,6 +31,7 @@ export function configRoutes(deps: AppDeps) {
             tiandituCiaUrl: `https://t{s}.tianditu.gov.cn/DataServer?T=cia_w&x={x}&y={y}&l={z}&tk=${encodeURIComponent(key)}`,
             // 搜索接口强制浏览器端访问（服务端调用 403），故下发 base URL 由浏览器直连
             tiandituSearchUrl: `https://api.tianditu.gov.cn/v2/search?type=query&tk=${encodeURIComponent(key)}`,
+            demoMode: deps.demoMode,
           };
     return c.json(body);
   });

@@ -38,6 +38,7 @@ beforeAll(async () => {
       throw new Error('测试中不应发起真实地名请求');
     }),
     tiandituKey: null,
+    demoMode: false,
   });
   const res = await app.request('/api/spots', {
     method: 'POST',

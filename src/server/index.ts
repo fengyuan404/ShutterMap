@@ -16,11 +16,14 @@ const db = openDatabase();
 
 // 天地图 Key 只存服务端（§7.1），瓦片模板经 GET /api/config 下发；空串视为未配置
 const tiandituKey = process.env.SHUTTERMAP_TIANDITU_KEY?.trim() || null;
+// 演示实例（§7.18）：SHUTTERMAP_DEMO=1/true 时下发 demoMode，前端渲染「数据每日重置」横幅；
+// 个人部署不设该变量 → false → 界面与本地完全一致
+const demoMode = ['1', 'true'].includes((process.env.SHUTTERMAP_DEMO ?? '').trim().toLowerCase());
 
 const app = new Hono();
 app.route(
   '/',
-  createApiApp({ db, mediaDir: paths.mediaDir, version, geocoder: createGeocoder(), tiandituKey }),
+  createApiApp({ db, mediaDir: paths.mediaDir, version, geocoder: createGeocoder(), tiandituKey, demoMode }),
 );
 
 // /media/{originals,web,thumbs}/... → data/media/...（§7.4）
