@@ -1,0 +1,7 @@
+# Caddy 站点配置：域名由 .env 的 SHUTTERMAP_DOMAIN 注入（换域名只改 .env）。
+# {$VAR:default} 是 Caddy 的环境变量占位语法；未设置时用默认值（仅用于本地语法自检）。
+# 证书自动签发与续期（Let's Encrypt），无需手工配置。
+{$SHUTTERMAP_DOMAIN:shuttermap.example.com} {
+	encode zstd gzip
+	reverse_proxy shuttermap:3001
+}

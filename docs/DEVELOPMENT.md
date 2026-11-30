@@ -601,6 +601,16 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **测试**：`config.test.ts` +1（未设 `SHUTTERMAP_DEMO` → false；true → true，且与天地图 Key 相互独立），既有 `createApiApp` 构造点补 `demoMode: false`；169/169。
 - **走查（3099 隔离服务；真实 data/ 未动）**：demo 态——`/api/config` `demoMode:true`，横幅 `role=note` 文案正确；桌面 1280×720 宽 340 单行（16,16）完全入视口、与搜索框不重叠；手机 390×844 宽 175 两行（12,12）、无横向滚动 ✅。个人态（同端口重启、不设 `SHUTTERMAP_DEMO`）——`demoMode:false`、`role=note` 计数 0、页面无「演示环境」字样、搜索正常 ✅。
 
+### 7.19 公网部署配置（Caddy 自动 HTTPS，2026-11-30）
+
+- **形态拆分**：同一镜像两份 compose——`docker-compose.yml`（局域网/NAS，应用映射 3001）+ `docker-compose.prod.yml`（公网：Caddy 映射 80/443，应用仅 `expose` 到 compose 内网）。理由：NAS 用户不需要/无法签公网证书；公网必须 HTTPS（PWA 安装与 Geolocation 的 secure context 前提）。两份文件容器名/数据目录相同，**二选一运行**。
+- **域名注入**：`Caddyfile` 用 Caddy 环境占位 `{$SHUTTERMAP_DOMAIN:default}`，域名只写在 `.env`（`SHUTTERMAP_DOMAIN`），换域名不动 Caddyfile；证书由 Caddy 自动申请/续期。
+- **备份目录修正**：compose 显式设 `SHUTTERMAP_BACKUP_DIR=/app/data/backups`——默认 `<data>/../backups` 落在容器层（`/app/backups`），`up --build` 重建即丢；卷内才能持久化且硬链接不占额外空间（局域网/NAS 同样受益）。
+- **健康检查用 node 而非 curl**：运行镜像是 `node:22-bookworm-slim`，没有 curl/wget；`node -e "fetch(...)"` 是内置可用探针。Caddy `depends_on: condition: service_healthy` 等应用就绪后再启动，避免首启 502。
+- **环境变量边界**：`.env.example` 入库（`.gitignore` 需 `!.env.example` 例外，`.env.*` 通配会吞掉模板），真实 Key/域名只写 `.env`；Compose 自动读取同目录 `.env`，裸机 `pnpm start` 不读。
+- **安全边界**：公网形态不发布 3001；**Docker 发布的端口会绕过 UFW**，"不映射"才是防线。
+- **已知部署坑（详见 DEPLOYMENT.md §4.3）**：DNS 未生效/Cloudflare 橙云时 Caddy 反复签发会触发 Let's Encrypt 频率限制；天地图白名单要精确匹配域名；SW 缓存导致「更新后旧界面」；Windows 编辑 `.env` 的 BOM/CRLF 会污染域名/Key。本机无 Docker，compose 仅做 YAML 静态校验（PyYAML safe_load），实际 `docker compose config` / Caddy 启动校验放入服务器首次部署的验收清单。
+
 ---
 
 ## 8. 目录结构
@@ -642,7 +652,12 @@ shutter-map/
 ├─ index.html
 ├─ vite.config.ts
 ├─ package.json
-└─ tsconfig.json
+├─ tsconfig.json
+├─ Dockerfile                 # 多阶段构建（原生模块容器内编译）
+├─ docker-compose.yml         # 局域网/NAS：应用映射 3001（§7.19）
+├─ docker-compose.prod.yml    # 公网：Caddy 自动 HTTPS + 应用仅内网（§7.19）
+├─ Caddyfile                  # 站点配置（域名经 .env 注入）
+└─ .env.example               # 环境变量模板（Key/域名只写 .env，已 .gitignore）
 ```
 
 ---

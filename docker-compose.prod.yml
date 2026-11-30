@@ -1,0 +1,55 @@
+# 公网部署（香港 VPS 等）：Caddy 自动 HTTPS，应用只暴露在 compose 内网（不映射 3001）。
+# 用法：cp .env.example .env && 填写 SHUTTERMAP_DOMAIN 后
+#   docker compose -f docker-compose.prod.yml up -d --build
+# 注意：与 docker-compose.yml 二选一（容器名/数据目录相同，不能同时运行）。
+services:
+  shuttermap:
+    build: .
+    container_name: shuttermap
+    expose:
+      - "3001"
+    volumes:
+      - ./data:/app/data
+    environment:
+      SHUTTERMAP_TIANDITU_KEY: ${SHUTTERMAP_TIANDITU_KEY:-}
+      SHUTTERMAP_DEMO: ${SHUTTERMAP_DEMO:-}
+      SHUTTERMAP_KEEP_ORIGINALS: ${SHUTTERMAP_KEEP_ORIGINALS:-true}
+      BACKUP_KEEP: ${BACKUP_KEEP:-20}
+      SHUTTERMAP_BACKUP_DIR: /app/data/backups
+    healthcheck:
+      # node:22-bookworm-slim 镜像没有 curl/wget，健康检查必须用 node 自带 fetch
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: shuttermap-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # 域名只写在 .env（SHUTTERMAP_DOMAIN），Caddyfile 用 {$SHUTTERMAP_DOMAIN} 读取
+      SHUTTERMAP_DOMAIN: ${SHUTTERMAP_DOMAIN:-shuttermap.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      shuttermap:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

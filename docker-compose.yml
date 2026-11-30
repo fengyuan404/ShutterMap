@@ -1,3 +1,5 @@
+# 局域网 / NAS / Tailscale 部署：应用直接映射 3001，不含 HTTPS 反代。
+# 公网部署请改用 docker-compose.prod.yml（Caddy 自动 HTTPS + 3001 仅内网）。
 services:
   shuttermap:
     build: .
@@ -7,5 +9,12 @@ services:
     volumes:
       - ./data:/app/data
     environment:
-      # SHUTTERMAP_KEEP_ORIGINALS: "false"  # 关闭原图保留（默认保留）
+      # 变量统一从同目录 .env 读取（见 .env.example）；不填即关闭/默认
+      SHUTTERMAP_TIANDITU_KEY: ${SHUTTERMAP_TIANDITU_KEY:-}
+      SHUTTERMAP_DEMO: ${SHUTTERMAP_DEMO:-}
+      SHUTTERMAP_KEEP_ORIGINALS: ${SHUTTERMAP_KEEP_ORIGINALS:-true}
+      BACKUP_KEEP: ${BACKUP_KEEP:-20}
+      # 关键：默认备份根 <data>/../backups 在容器层（/app/backups），容器重建即丢；
+      # 落到 data 卷内才能随 ./data 一起持久化，且硬链接不额外占空间。
+      SHUTTERMAP_BACKUP_DIR: /app/data/backups
     restart: unless-stopped

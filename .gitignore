@@ -19,6 +19,8 @@ backups/
 *.log
 .env
 .env.*
+# 例外：环境变量模板入库（供 cp .env.example .env）；.env.* 通配会把它一起吞掉
+!.env.example
 
 # AI 协作交接文档（仅本地维护，不入版本库）
 AGENTS.md

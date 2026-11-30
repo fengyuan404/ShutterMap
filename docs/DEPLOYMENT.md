@@ -12,6 +12,7 @@ pnpm start          # 生产模式：http://0.0.0.0:3001
 
 - 端口：`PORT=3001`（可用环境变量覆盖）。
 - 数据目录：默认 `<项目>/data`，可用 `SHUTTERMAP_DATA_DIR` 指到别处（如 D 盘数据盘）。
+- 环境变量文件：Docker 部署由 Compose 自动读取同目录 `.env`（模板 `.env.example`，`cp .env.example .env` 后填写；Key/域名只写 `.env`，已 .gitignore）；裸机 `pnpm start` **不会**自动读 `.env`，需用 shell 环境变量（上例）。
 - 原图保留：默认开；`SHUTTERMAP_KEEP_ORIGINALS=false` 只存 web/thumb 两档。
 - 天地图底图与搜索（可选）：`SHUTTERMAP_TIANDITU_KEY=<你的 Key>`。配置后底图切换出现「天地图」档（矢量图 + 中文注记，小区名等显示更全），**搜索也会切到天地图视野内搜索**（中文 POI/小区覆盖远好于默认的 OSM 系）。Key 在[天地图控制台](https://console.tianditu.gov.cn/api/key)申请，**必须为「浏览器端」类型**（服务端类型 Key 无法用于浏览器直连的搜索接口），并把实际访问源（`localhost`、Tailscale IP/MagicDNS 名）加入白名单——白名单不含访问源时瓦片 403（表现为该图层空白）。不配置则该档隐藏、搜索走默认服务端代理，OSM/Esri 不受影响；Key 只存服务端，瓦片模板与搜索 base URL 经 `GET /api/config` 下发，不入前端构建产物，SW 也不持久缓存其瓦片与搜索请求（DEVELOPMENT.md §7.1/§7.8）。
 - 演示实例（可选，作品集场景）：`SHUTTERMAP_DEMO=1` —— `/api/config` 下发 `demoMode=true`，前端显示「演示环境 · 数据每日重置」横幅（DEVELOPMENT.md §7.18）；个人部署不设该变量，界面与本地零差异。完整做法见 §7。
@@ -47,15 +48,88 @@ nssm start ShutterMap
 tailscale serve --bg --https=443 http://localhost:3001
 ```
 
-## 4. NAS / Docker 部署
+## 4. Docker 部署
+
+两种形态**二选一**（容器名与数据目录相同，不能同时运行）：
+
+| 形态 | 文件 | 端口 | 适用 |
+| --- | --- | --- | --- |
+| 局域网 / NAS | `docker-compose.yml` | 应用直接映射 `3001` | 内网直连、Tailscale |
+| 公网（香港 VPS 等） | `docker-compose.prod.yml` | Caddy 映射 80/443，应用仅 compose 内网 | 域名 + 自动 HTTPS |
+
+两份 compose 共用同一镜像与 `./data` 卷；环境变量统一从同目录 `.env` 读取。
+
+### 4.1 局域网 / NAS
 
 ```bash
+cp .env.example .env    # 可选：填天地图 Key 等
 docker compose up -d --build
 ```
 
-- `Dockerfile` 为多阶段构建：builder 阶段装依赖并 `pnpm build`（ARM NAS 上 better-sqlite3 会在容器内现场编译，需要 python3/make/g++，镜像已包含）。
-- 数据持久化：`./data:/app/data`（整目录拷贝即全量备份，§7.6）。
+- 访问 `http://<主机>:3001`；PWA/定位需要 HTTPS 时见 §3（Tailscale `tailscale serve`）。
+- `Dockerfile` 多阶段构建：builder 装依赖并 `pnpm build`（ARM NAS 上 better-sqlite3/sharp 在容器内编译，镜像已含工具链）。
+- 数据持久化：`./data:/app/data`（整目录拷贝即全量备份，DEVELOPMENT.md §7.6）。
+- **备份目录已固定为 `/app/data/backups`**：默认 `<data>/../backups` 会落在容器层（`/app/backups`），`up --build` 重建容器即全部丢失；落到 data 卷内才能持久化，且硬链接不额外占空间。
 - 升级：`git pull && docker compose up -d --build`。
+
+### 4.2 公网服务器（香港 VPS，Caddy 自动 HTTPS）
+
+0. **准备**：域名（香港/境外服务器无需 ICP 备案）+ VPS（Ubuntu 24.04 LTS，建议 2 vCPU / 2GB 内存 / 40GB SSD；内存 <1GB 构建原生模块可能 OOM）。
+1. **DNS**：域名 A 记录指向 VPS 公网 IP。若用 Cloudflare，先切「仅 DNS」（灰云）——橙云会挡住 HTTP-01 证书验证。
+2. **服务器初始化**：
+
+   ```bash
+   ssh root@<VPS_IP>
+   apt update && apt upgrade -y
+   curl -fsSL https://get.docker.com | sh
+   ufw allow OpenSSH && ufw allow 80,443/tcp && ufw --force enable
+   ```
+
+3. **拉代码**：
+
+   ```bash
+   mkdir -p /opt && cd /opt
+   git clone <你的仓库地址> shuttermap && cd shuttermap
+   ```
+
+4. **配置 `.env`**：`cp .env.example .env && nano .env`
+   - 必填 `SHUTTERMAP_DOMAIN=shuttermap.你的域名`（不带 `https://`、不带端口、不带路径）；
+   - 填 `SHUTTERMAP_TIANDITU_KEY`（天地图浏览器端 Key）；
+   - 演示站再加 `SHUTTERMAP_DEMO=1`、`SHUTTERMAP_KEEP_ORIGINALS=false`（§7）。
+5. **启动**：
+
+   ```bash
+   docker compose -f docker-compose.prod.yml up -d --build
+   docker compose -f docker-compose.prod.yml logs -f
+   ```
+
+   首次构建数分钟（装依赖 + 编译 better-sqlite3/sharp）；Caddy 等应用健康检查通过后启动并自动签发证书。
+6. **天地图控制台**：Key 白名单加入 `shuttermap.你的域名`（**精确匹配**：不带协议、端口、路径）。
+7. **验收清单**：
+   - [ ] `https://域名` 打开，证书有效（浏览器无警告）；
+   - [ ] 建点 → 上传样张 → 大图查看；
+   - [ ] 天地图底图出图（F12 中瓦片 200，非 403）；
+   - [ ] 手机安装 PWA（HTTPS 才可安装）→ 独立窗口打开 → 定位建点；
+   - [ ] `docker compose -f docker-compose.prod.yml restart` 后数据仍在；
+   - [ ] `docker compose -f docker-compose.prod.yml exec -T shuttermap pnpm backup` → `data/backups/` 出现产物；
+   - [ ] 演示站：横幅出现、每日重置生效（§7）。
+8. **日常运维**：
+   - 更新：`cd /opt/shuttermap && git pull && docker compose -f docker-compose.prod.yml up -d --build`；
+   - 每日备份（`crontab -e`，按服务器时区）：`0 3 * * * cd /opt/shuttermap && docker compose -f docker-compose.prod.yml exec -T shuttermap pnpm backup`；
+   - 证书自动续期，无需人工。
+
+### 4.3 常见问题排查（部署实录）
+
+| 现象 | 原因 | 解决 |
+| --- | --- | --- |
+| 域名 502 / 无法连接 | 应用未起、健康检查失败 | `docker compose -f docker-compose.prod.yml ps` + `logs shuttermap`；多为构建失败或数据目录权限 |
+| HTTPS 证书一直签发失败 | DNS 未生效；Cloudflare 橙云；80/443 未放行；域名拼错 | 切灰云、`dig 域名` 确认解析、`ufw status`；**DNS 未就绪时不要反复重建 Caddy**——Let's Encrypt 有失败频率限制 |
+| 天地图底图空白 / 瓦片 403 | Key 白名单不含访问域名（精确匹配）；Key 不是「浏览器端」类型 | 控制台白名单加域名；换浏览器端 Key（§1） |
+| 重建后备份列表清空 | 旧版本备份目录在容器层 | 本仓库 compose 已设 `SHUTTERMAP_BACKUP_DIR=/app/data/backups`；确认没有被自建 compose 覆盖 |
+| 更新后仍是旧界面 | PWA Service Worker 缓存 | 点「有新版本」提示条的「立即刷新」；不同域名/端口是不同源，各自迁移一次 |
+| 手机装不了 PWA / 定位不可用 | 非 HTTPS（secure context） | 走本节 Caddy HTTPS；Tailscale 场景用 `tailscale serve`（§3） |
+| Docker 拉镜像 / 构建极慢 | Docker Hub 网络 | 配置 registry mirror 或换网络；构建层已尽量少 |
+| 用局域网 compose 暴露到公网 | `docker-compose.yml` 映射了 3001 | 公网务必用 `docker-compose.prod.yml`；**Docker 发布的端口会绕过 UFW 规则，安全靠不映射而不是防火墙** |
 
 ## 5. 备份与恢复
 
@@ -69,7 +143,7 @@ docker compose up -d --build
 
 ## 6. 安全清单
 
-- [ ] 3001 端口不向公网映射（路由器/防火墙确认）；外网一律 Tailscale。
+- [ ] 3001 端口不向公网映射（局域网形态由路由器/内网负责；公网形态用 `docker-compose.prod.yml`，应用仅 compose 内网）；**Docker 发布端口会绕过 UFW，勿把防火墙当唯一防线**。
 - [ ] 上传限制已内置：类型白名单（jpg/png/webp/heic/heif）、单文件 ≤50MB。
 - [ ] `data/` 目录纳入备份但不入 git（已 .gitignore）。
 
@@ -77,19 +151,21 @@ docker compose up -d --build
 
 目标：面试官打开链接即可操作，无需登录/账号；演示数据与个人真实数据**物理分离**（同代码、不同实例/数据目录）。
 
-- **启动方式**：独立端口 + 独立数据目录，打开演示开关并关闭原图保留（快照体积小）：
+- **启动方式**：**独立部署目录 + 独立 `.env`**（不要和个人实例共用 `data/`）。Docker 部署在 `.env` 里设 `SHUTTERMAP_DEMO=1`、`SHUTTERMAP_KEEP_ORIGINALS=false`、`SHUTTERMAP_DOMAIN=你的演示域名`，用 `docker-compose.prod.yml` 启动即可；裸机调试：
 
   ```bash
   SHUTTERMAP_DEMO=1 SHUTTERMAP_DATA_DIR=/srv/shuttermap-demo/data \
   SHUTTERMAP_KEEP_ORIGINALS=false PORT=3002 pnpm start
   ```
 
+  同一台 VPS 若还要跑个人实例：一个 Caddy 只能占 80/443，需在同一个 Caddyfile 里配两个 site 块分别反代两个应用服务（或干脆两台服务器）。
+
 - **专用天地图 Key**：为演示站单独申请一个浏览器端 Key，白名单只填演示域名；个人 Key 与演示 Key 互不影响，异常时只轮换演示 Key（DEVELOPMENT.md §7.18）。
 - **种子数据（黄金快照）**：部署后先用真实 UI 策展机位/区域/样张 → 停服务 → 打包 `data/` 为 `demo-seed.tar.gz` 存档；以后每日重置 = 停服务 → 清空 `data/` → 解包快照 → 启动（快照库启动时自动迁移 schema）。
 - **每日自动重置（宿主机 cron 示例，Docker 部署）**：
 
   ```bash
-  0 4 * * * cd /srv/shuttermap-demo && docker compose stop demo && rm -rf data && mkdir data && tar xzf demo-seed.tar.gz -C data && docker compose start demo
+  0 4 * * * cd /srv/shuttermap-demo && docker compose -f docker-compose.prod.yml stop shuttermap && rm -rf data && mkdir data && tar xzf demo-seed.tar.gz -C data && docker compose -f docker-compose.prod.yml start shuttermap
   ```
 
   （非 Docker 部署把 `docker compose stop/start` 换成对应进程管理命令。）
