@@ -2,6 +2,13 @@
 
 # ShutterMap · 摄影机位标注
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-f5b32b?style=flat-square)](LICENSE)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
+![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
+![Tests 168 passing](https://img.shields.io/badge/tests-168%20passing-2E7D32?style=flat-square)
+![Self-hosted](https://img.shields.io/badge/self--hosted-single%20process-0C0A09?style=flat-square)
+
 > 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，按朝向 / 焦段 / 标签 / 关键词随时检索。
 
 **自部署的摄影机位管理系统**——全栈 TypeScript 单仓单进程（React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr），数据完全自持，桌面与手机浏览器（PWA）均可访问。

@@ -2,6 +2,13 @@ English | [简体中文](README.md)
 
 # ShutterMap · Photography Spot Mapping
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-f5b32b?style=flat-square)](LICENSE)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
+![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
+![Tests 168 passing](https://img.shields.io/badge/tests-168%20passing-2E7D32?style=flat-square)
+![Self-hosted](https://img.shields.io/badge/self--hosted-single%20process-0C0A09?style=flat-square)
+
 > Every camera spot you've scouted, pinned on a map: location, facing, focal length, sample shots and notes — searchable anytime by facing / focal length / tags / keywords.
 
 **Self-hosted photography spot management** — full-stack TypeScript, single repo, single process (React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr). Your data stays entirely in your own hands, accessible from desktop and mobile browsers (PWA).
