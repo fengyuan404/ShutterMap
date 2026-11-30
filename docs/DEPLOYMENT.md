@@ -149,6 +149,30 @@ docker compose up -d --build
 - [ ] 上传限制已内置：类型白名单（jpg/png/webp/heic/heif）、单文件 ≤50MB。
 - [ ] `data/` 目录纳入备份但不入 git（已 .gitignore）。
 
+### 6.1 SSH 密钥登录与关闭密码（推荐；本项目 HK 实例已启用）
+
+本地生成专用密钥并安装（一次）：
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/shuttermap_hk -N '' -C 'shuttermap-deploy'
+ssh-copy-id -i ~/.ssh/shuttermap_hk.pub ubuntu@<IP>     # 或密码登录后手动追加到 ~/.ssh/authorized_keys
+ssh -i ~/.ssh/shuttermap_hk ubuntu@<IP> 'echo KEY_OK'   # 必须先验证密钥能登录
+```
+确认密钥可用后再关闭密码登录（Ubuntu 24.04）：
+```bash
+sudo tee /etc/ssh/sshd_config.d/00-shuttermap-hardening.conf >/dev/null <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+EOF
+sudo sshd -t && sudo systemctl reload ssh
+sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
+```
+**两个关键点**：
+1. **顺序铁律**：先生成/安装/验证密钥登录 → 再关密码 → 关完立刻用密钥再登录一次；保留云控制台 VNC/网页终端作为兜底（密钥丢失时用它恢复）。
+2. **文件名必须排在云厂商配置之前**（用 `00-` 前缀）：OpenSSH 配置是**先读到优先**，Ubuntu 镜像的 `50-cloud-init.conf` 会覆盖 `99-` 前缀里的 `PasswordAuthentication no`，导致改了不生效；以 `sudo sshd -T` 的最终值为准，不要只看文件内容。
+
+本项目本机已在 `~/.ssh/config` 配好别名，日常登录：`ssh shuttermap-hk`。
+
 ## 7. 公开演示实例（作品集场景，可选）
 
 目标：面试官打开链接即可操作，无需登录/账号；演示数据与个人真实数据**物理分离**（同代码、不同实例/数据目录）。
