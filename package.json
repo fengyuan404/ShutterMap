@@ -10,6 +10,7 @@
     "build": "vite build",
     "start": "tsx src/server/index.ts",
     "backup": "tsx src/server/services/backup.ts",
+    "push-demo": "node scripts/push-demo.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

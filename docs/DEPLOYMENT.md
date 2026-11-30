@@ -164,6 +164,14 @@ docker compose up -d --build
 
 - **专用天地图 Key**：为演示站单独申请一个浏览器端 Key，白名单只填演示域名；个人 Key 与演示 Key 互不影响，异常时只轮换演示 Key（DEVELOPMENT.md §7.18）。
 - **种子数据（黄金快照）**：部署后先用真实 UI 策展机位/区域/样张 → 停服务 → 打包 `data/` 为 `demo-seed.tar.gz` 存档；以后每日重置 = 停服务 → 清空 `data/` → 解包快照 → 启动（快照库启动时自动迁移 schema）。
+- **从本地挑选机位导入（推荐策展方式）**：本地给机位/区域打标签（如 `demo`），先预览再推送：
+
+  ```bash
+  node scripts/push-demo.mjs --target https://shuttermap.formyshot.icu --tag demo --dry-run
+  node scripts/push-demo.mjs --target https://shuttermap.formyshot.icu --tag demo
+  ```
+
+  脚本从 `data/shuttermap.db` 读未删除且带标签的条目，经公开 API 逐个创建并上传该机位全部样张（优先原图、服务端重新压缩，恢复封面与说明），导入时去掉筛选标签；目标 `/api/config` 必须 `demoMode=true`（防误推真实实例，`--force` 可覆盖）。重复运行会重复创建——一次性导入，在冻结快照前执行；时间戳为导入时刻。
 - **每日自动重置（宿主机 cron 示例，Docker 部署）**：
 
   ```bash
