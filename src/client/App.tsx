@@ -776,8 +776,6 @@ export default function App() {
       {/* 顶部浮层：搜索 + 筛选列表（左） / 筛选入口 + 底图切换（右） */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-[1000] flex items-start justify-between gap-3 p-3 md:p-4">
         <div className="flex max-h-[calc(100vh-8rem)] w-full max-w-[340px] flex-col gap-2">
-          {/* 演示实例横幅（§7.18）：仅 SHUTTERMAP_DEMO=1 的部署下发 demoMode=true；个人部署不渲染 */}
-          {appConfig?.demoMode && <DemoBanner />}
           <PlaceSearch
             onPick={(r: GeocodeResult) => {
               flyTo(r.lat, r.lng, 15);
@@ -786,6 +784,9 @@ export default function App() {
             getMapBounds={getMapBounds}
             tiandituSearchUrl={appConfig?.tiandituSearchUrl ?? null}
           />
+          {/* 演示实例横幅（§7.18）：仅 SHUTTERMAP_DEMO=1 的部署下发 demoMode=true；
+              个人部署不渲染；按用户要求置于搜索框下方 */}
+          {appConfig?.demoMode && <DemoBanner />}
 
           <div className="pointer-events-auto min-h-0 flex-1 overflow-y-auto pr-0.5 max-md:hidden">
             {filterAndList(false)}

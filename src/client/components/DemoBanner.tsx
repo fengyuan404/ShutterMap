@@ -1,7 +1,8 @@
 /**
  * 演示实例横幅（DEVELOPMENT.md §7.18）：仅 SHUTTERMAP_DEMO=1 的部署由 /api/config
- * 下发 demoMode=true 时渲染（App 侧条件渲染）。个人部署 demoMode 恒 false，
- * 本地/个人站界面零差异。纯展示元素，pointer-events-none 不阻挡搜索与列表交互。
+ * 下发 demoMode=true 时渲染（App 侧条件渲染，位置在搜索框下方）。
+ * 个人部署 demoMode 恒 false，本地/个人站界面零差异。
+ * 纯展示元素，pointer-events-none 不阻挡搜索与列表交互。
  */
 export default function DemoBanner() {
   return (
