@@ -45,7 +45,8 @@ export default function App() {
   const spotsQuery = useSpots();
   const { create, update, remove, restore, purge } = useSpotMutations();
 
-  const [layer, setLayer] = useState<BaseLayer>('standard');
+  /** 底图选择：null = 尚未手动选择（按配置派生默认；2026-12-02 起默认天地图，无 Key 回落标准） */
+  const [layer, setLayer] = useState<BaseLayer | null>(null);
   /** 卫星档影像源（§7.15）：会话级，不落库 */
   const [satSource, setSatSource] = useState<SatSource>('esri');
   const [placing, setPlacing] = useState(false);
@@ -98,10 +99,12 @@ export default function App() {
     const cia = appConfig?.tiandituCiaUrl;
     return vec && cva && img && cia ? { vecUrl: vec, cvaUrl: cva, imgUrl: img, ciaUrl: cia } : null;
   }, [appConfig]);
-  /** 可选底图集合：未配置天地图 Key 时不出现该档 */
+  /** 可选底图集合：未配置天地图 Key 时不出现该档；天地图排第一（默认档） */
   const layerOptions = (tianditu
-    ? ['standard', 'satellite', 'tianditu']
+    ? ['tianditu', 'standard', 'satellite']
     : ['standard', 'satellite']) as BaseLayer[];
+  /** 有效底图：未手动选择时默认天地图（需 Key），无 Key 自动回落标准；不记忆上次选择 */
+  const effectiveLayer = layer ?? (tianditu ? 'tianditu' : 'standard');
   const layerLabel: Record<BaseLayer, string> = {
     standard: '标准',
     satellite: '卫星',
@@ -735,7 +738,7 @@ export default function App() {
         placing={placing}
         movingId={moving?.spot.id ?? null}
         movingPos={moving ? { lat: moving.lat, lng: moving.lng } : null}
-        layer={layer}
+        layer={effectiveLayer}
         satSource={satSource}
         tianditu={tianditu}
         flyTarget={flyTarget}
@@ -944,7 +947,7 @@ export default function App() {
             <button
               type="button"
               onClick={() =>
-                setLayer(layerOptions[(Math.max(layerOptions.indexOf(layer), 0) + 1) % layerOptions.length])
+                setLayer(layerOptions[(Math.max(layerOptions.indexOf(effectiveLayer), 0) + 1) % layerOptions.length])
               }
               aria-label="切换底图"
               title="切换底图"
@@ -954,7 +957,7 @@ export default function App() {
                 <rect x="3" y="4" width="9" height="9" rx="1.5" />
                 <rect x="12" y="11" width="9" height="9" rx="1.5" />
               </svg>
-              {layerLabel[layer]}
+              {layerLabel[effectiveLayer]}
             </button>
             <div className="hidden rounded-lg border border-line bg-panel/85 p-0.5 backdrop-blur md:flex">
               {layerOptions.map((value) => (
@@ -963,7 +966,7 @@ export default function App() {
                   type="button"
                   onClick={() => setLayer(value)}
                   className={`rounded-md px-3 py-1.5 text-xs transition-colors ${
-                    layer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
+                    effectiveLayer === value ? 'bg-gold text-ink' : 'text-fog hover:text-chalk'
                   }`}
                 >
                   {layerLabel[value]}
@@ -971,7 +974,7 @@ export default function App() {
               ))}
             </div>
             {/* 源条仅在配置天地图 Key 后随卫星档出现（未配置时只有 Esri 一个源，切换条无意义） */}
-            {layer === 'satellite' && tianditu && (
+            {effectiveLayer === 'satellite' && tianditu && (
               <SatSourcePicker value={satSource} onChange={setSatSource} />
             )}
           </div>

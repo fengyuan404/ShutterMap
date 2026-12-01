@@ -25,7 +25,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 
 **Map & basemaps**
 
-- Three basemap tiers: OSM standard / Esri satellite / Tianditu vector; inside the satellite tier you can switch imagery sources (Esri / Tianditu imagery)
+- Three basemap tiers: Tianditu vector (default) / OSM standard / Esri satellite; inside the satellite tier you can switch imagery sources (Esri / Tianditu imagery)
 - Place-name search: Tianditu in-view search first (two-stage expansion 0.2°→1.0°), with a server-side Photon / Nominatim view-biased proxy as fallback; candidates carry their administrative region to disambiguate same-name places, and a pulsing pin marks the chosen drop point
 - Low-zoom grid clustering (self-built, zero dependencies): nearby spots merge into numbered discs; click to fly in and watch them spread apart
 
