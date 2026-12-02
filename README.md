@@ -3,7 +3,7 @@
 # ShutterMap · 摄影机位标注
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-f5b32b?style=flat-square)](LICENSE)
-[![CI](https://github.com/fengyuan404/ShutterMap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fengyuan404/ShutterMap/actions/workflows/ci.yml)
+[![CI](https://github.com/fengyuan404/ShutterMap/workflows/CI/badge.svg)](https://github.com/fengyuan404/ShutterMap/actions/workflows/ci.yml)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
