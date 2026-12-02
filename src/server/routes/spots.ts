@@ -252,7 +252,7 @@ export function spotRoutes(deps: AppDeps) {
   });
 
   // POST /api/spots/:id/purge —— 彻底删除：级联删照片记录 + 清三档文件，不可恢复
-  app.post('/spots/:id/purge', (c) => {
+  app.post('/spots/:id/purge', async (c) => {
     const id = c.req.param('id');
     const existing = db.prepare('SELECT id FROM spots WHERE id = ?').get(id);
     if (!existing) return c.json({ error: '机位不存在' }, 404);
@@ -263,16 +263,19 @@ export function spotRoutes(deps: AppDeps) {
       file_web: string;
       file_thumb: string;
     }>;
-    const removeFiles = (rel: string | null) => {
-      if (!rel) return;
-      unlink(path.join(deps.mediaDir, rel)).catch(() => {});
+    const removeFiles = (rel: string | null): Promise<void> => {
+      if (!rel) return Promise.resolve();
+      return unlink(path.join(deps.mediaDir, rel)).catch(() => {});
     };
+    // 必须 await：否则 204 会在 unlink 完成前返回，调用方/测试可能看到残留文件
+    const removals: Promise<void>[] = [];
     for (const p of photos) {
-      removeFiles(p.file_original);
-      removeFiles(`web/${p.file_web}`);
-      removeFiles(`thumbs/${p.file_thumb}`);
+      removals.push(removeFiles(p.file_original));
+      removals.push(removeFiles(`web/${p.file_web}`));
+      removals.push(removeFiles(`thumbs/${p.file_thumb}`));
     }
     db.prepare('DELETE FROM spots WHERE id = ?').run(id);
+    await Promise.all(removals);
     return c.body(null, 204);
   });
 
