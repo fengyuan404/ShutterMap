@@ -3,6 +3,7 @@ English | [简体中文](README.md)
 # ShutterMap · Photography Spot Mapping
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-f5b32b?style=flat-square)](LICENSE)
+[![CI](https://github.com/fengyuan404/ShutterMap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fengyuan404/ShutterMap/actions/workflows/ci.yml)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
@@ -65,7 +66,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 | --- | --- |
 | Frontend | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
 | Backend | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| Quality | TypeScript strict mode · Vitest (168 tests: pure-logic unit tests + API contract smoke tests) · typecheck / test double gates |
+| Quality | TypeScript strict mode · Vitest (169 tests: pure-logic unit tests + API contract smoke tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
 | Delivery | PWA (Workbox) · Docker multi-stage build (incl. ARM compilation) · Windows Task Scheduler / nssm |
 
 ## Engineering design

@@ -3,6 +3,7 @@
 # ShutterMap · 摄影机位标注
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-f5b32b?style=flat-square)](LICENSE)
+[![CI](https://github.com/fengyuan404/ShutterMap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fengyuan404/ShutterMap/actions/workflows/ci.yml)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
@@ -65,7 +66,7 @@
 | --- | --- |
 | 前端 | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
 | 后端 | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| 质量 | TypeScript 严格模式 · Vitest（168 条：纯逻辑单测 + 接口契约冒烟）· typecheck / test 双闸门 |
+| 质量 | TypeScript 严格模式 · Vitest（169 条：纯逻辑单测 + 接口契约冒烟）· typecheck / test 双闸门 · GitHub Actions 远程复核（typecheck / test / build） |
 | 交付 | PWA（Workbox）· Docker 多阶段构建（含 ARM 编译）· Windows 任务计划 / nssm |
 
 ## 工程设计

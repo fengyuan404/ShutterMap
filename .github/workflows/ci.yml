@@ -1,0 +1,62 @@
+# GitHub Actions 质量闸门（远程复核，不替代本地提交闸门）
+#
+# 作用：push / PR 到 main 时，在 GitHub 的干净 Ubuntu 机器上依次执行
+#       typecheck → test → build，确认这次提交没有破坏类型、测试与前端构建。
+#
+# 重要：CI 只是“提交之后的复核”，不是本地检查的替代品。
+#   1. 本地 `pnpm typecheck && pnpm test` 仍是提交前必须执行的第一道闸门（AGENTS.md §2.5）；
+#   2. Actions 拿不到 data/、.env、真实天地图 Key（都被 .gitignore），也看不到本地 AGENTS.md；
+#   3. Actions 可能因仓库设置、额度或平台故障而暂停/排队，不能把质量责任交给它。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一分支的新提交自动取消旧运行，避免排队浪费
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# 最小权限：只读仓库内容（不需要写 Issue / Package / 部署）
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: typecheck + test + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # package.json 没有 packageManager 字段，这里显式钉 pnpm 11（与项目实际一致）
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22 # 与 Dockerfile 的 node:22-bookworm-slim 对齐
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 以下三步与本地提交闸门一致；本地必须先跑，CI 只做复核
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      # typecheck/test 覆盖不到 Vite / Tailwind v4 / PWA 构建问题，必须单独跑
+      - name: Build
+        run: pnpm build
