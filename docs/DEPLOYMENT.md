@@ -15,7 +15,7 @@ pnpm start          # 生产模式：http://0.0.0.0:3001
 - 环境变量文件：Docker 部署由 Compose 自动读取同目录 `.env`（模板 `.env.example`，`cp .env.example .env` 后填写；Key/域名只写 `.env`，已 .gitignore）；裸机 `pnpm start` **不会**自动读 `.env`，需用 shell 环境变量（上例）。
 - 原图保留：默认开；`SHUTTERMAP_KEEP_ORIGINALS=false` 只存 web/thumb 两档。
 - 天地图底图与搜索（可选）：`SHUTTERMAP_TIANDITU_KEY=<你的 Key>`。配置后底图切换出现「天地图」档（矢量图 + 中文注记，小区名等显示更全），**搜索也会切到天地图视野内搜索**（中文 POI/小区覆盖远好于默认的 OSM 系）。Key 在[天地图控制台](https://console.tianditu.gov.cn/api/key)申请，**必须为「浏览器端」类型**（服务端类型 Key 无法用于浏览器直连的搜索接口），并把实际访问源（`localhost`、Tailscale IP/MagicDNS 名）加入白名单——白名单不含访问源时瓦片 403（表现为该图层空白）。不配置则该档隐藏、搜索走默认服务端代理，OSM/Esri 不受影响；Key 只存服务端，瓦片模板与搜索 base URL 经 `GET /api/config` 下发，不入前端构建产物，SW 也不持久缓存其瓦片与搜索请求（DEVELOPMENT.md §7.1/§7.8）。
-- 演示实例（可选，作品集场景）：`SHUTTERMAP_DEMO=1` —— `/api/config` 下发 `demoMode=true`，前端显示「演示环境 · 数据每日重置」横幅（DEVELOPMENT.md §7.18）；个人部署不设该变量，界面与本地零差异。完整做法见 §7。
+- 演示实例（可选，作品集场景）：`SHUTTERMAP_DEMO=1` —— `/api/config` 下发 `demoMode=true`，前端显示「倡导文明拍摄，保护机位」横幅（2026-12-08 起；演示数据仍由每日快照重置保证，见 §7；DEVELOPMENT.md §7.18）；个人部署不设该变量，界面与本地零差异。完整做法见 §7。
 - 验证：浏览器打开 `http://<主机>:3001`，`GET /api/health` 返回 `{ok:true,...}`。
 
 ## 2. Windows 开机自启（任务计划程序）

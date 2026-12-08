@@ -594,7 +594,7 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 
 - **背景（作品集场景）**：项目从「单人自部署工具」转向「简历作品集 + 朋友试用」——面试官打开链接就应能直接操作，登录/演示账号都是摩擦。取舍定稿：**不做账号系统、不做登录**，改为「公开演示实例（无登录 + 种子数据 + 每日重置）」+「个人工作台继续本地/Tailscale、真实数据不上公网」，两套实例、同一份代码。
 - **运行时门控（核心：本地/个人站零差异）**：`SHUTTERMAP_DEMO=1`（或 `true`）由 `src/server/index.ts` 读取 → `AppDeps.demoMode` → `GET /api/config` 下发 `AppConfigDTO.demoMode: boolean`（缺省 false）。个人部署不设该变量：横幅不渲染、无任何行为分叉——与本地 `pnpm dev` 界面逐像素一致。代码改动仅「DTO 字段 + config 路由透传 + 客户端 DemoBanner」（种子/重置全部是运维动作，代码零参与）。
-- **横幅**：App 左列（**搜索框下方**，2026-12-01 用户要求由上方下移）条件渲染 `DemoBanner`——墨黑底 + 金色描边/圆点，文案「演示环境 · 数据每日重置 · 请勿上传私人照片」；`pointer-events-none` 不挡搜索/工具栏；手机 390px 下自动换行（左列 175px 宽两行），无横向溢出。
+- **横幅**：App 左列（**搜索框下方**，2026-12-01 用户要求由上方下移）条件渲染 `DemoBanner`——墨黑底 + 金色描边/圆点，文案「**倡导文明拍摄，保护机位**」（2026-12-08 用户要求替换；演示数据每日重置说明保留在 README 与 DEPLOYMENT §7，不再放在横幅内）；`pointer-events-none` 不挡搜索/工具栏；手机 390px 下自动换行（左列 175px 宽），无横向溢出。
 - **种子数据 = 黄金快照（不写种子脚本、不改代码）**：上线后由用户在演示站（或本地 `SHUTTERMAP_DEMO=1` 实例）用真实 UI 策展机位/区域/样张 → 停服务 → 将 `data/` 整目录打包为快照（如 `demo-seed.tar.gz`）→ 每日重置 = 停服务 → 清空 `data/` → 解包快照 → 启动。好处：策展即使用、照片/封面/EXIF 原样保留、无需维护 JSON；**快照库随启动自动迁移**（PRAGMA+ALTER 机制，老快照升级到新 schema）。
 - **种子策展工具（2026-11-30）**：新增 `scripts/push-demo.mjs`（`pnpm push-demo`）——从本地 `data/shuttermap.db` 按标签（默认 `demo`）筛选未删除机位/区域，经公开 API 推送全部样张（优先原图、服务端重新压缩）、封面与说明，导入时去掉筛选标签；目标 `/api/config` 必须 `demoMode=true`（安全闸，`--force` 可覆盖）；一次性执行，随后冻结快照（重复运行会重复创建，时间戳=导入时刻）。
 - **部署侧注意（详见 DEPLOYMENT.md §7）**：演示实例用**独立天地图 Key**（白名单只填 demo 域名，被刷/泄露只轮换它）；`SHUTTERMAP_KEEP_ORIGINALS=false` 控制快照与磁盘；重置 cron 必须在快照冻结之后再启用；种子坐标用公开景点，不用私人常去机位的精确坐标。
