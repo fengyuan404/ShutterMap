@@ -80,7 +80,7 @@ export default function PlaceSearch({ onPick, getMapBounds, tiandituSearchUrl }:
             if (e.key === 'Enter' && results.length > 0) pick(results[0]);
             if (e.key === 'Escape') setOpen(false);
           }}
-          placeholder="搜索地名 / 地标，飞行定位"
+          placeholder="搜索地名 / 地标"
           className="w-full bg-transparent text-sm text-chalk placeholder:text-fog/60 focus:outline-none"
           aria-label="地名搜索"
         />
