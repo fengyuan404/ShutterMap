@@ -11,6 +11,7 @@ export default function BackupManager({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const backups = useQuery({ queryKey: ['backups'], queryFn: api.listBackups });
   const [notice, setNotice] = useState<string | null>(null);
+  const [showNotes, setShowNotes] = useState(false);
 
   const run = useMutation({
     mutationFn: api.createBackup,
@@ -40,7 +41,7 @@ export default function BackupManager({ onClose }: { onClose: () => void }) {
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col gap-2">
           <button
             type="button"
             onClick={() => {
@@ -48,7 +49,7 @@ export default function BackupManager({ onClose }: { onClose: () => void }) {
               run.mutate();
             }}
             disabled={run.isPending}
-            className="flex items-center gap-2 rounded-md bg-gold px-4 py-2 text-sm font-medium text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-md bg-gold px-4 py-2.5 text-sm font-medium text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {run.isPending ? (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border border-ink/30 border-t-ink" />
@@ -60,9 +61,36 @@ export default function BackupManager({ onClose }: { onClose: () => void }) {
             )}
             {run.isPending ? '备份中…' : '立即备份'}
           </button>
-          <p className="text-xs leading-5 text-fog">
-            备份到项目 backups/ 目录：数据库完整副本 + 图片硬链接（不占双倍空间）
-          </p>
+          <button
+            type="button"
+            onClick={() => setShowNotes((v) => !v)}
+            aria-expanded={showNotes}
+            className="flex items-center gap-1 self-start text-[11px] text-fog transition-colors hover:text-chalk"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={`h-3 w-3 transition-transform ${showNotes ? 'rotate-90' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+            备份与恢复说明
+          </button>
+          {showNotes && (
+            <div className="flex flex-col gap-2 text-[11px] leading-5 text-fog">
+              <p>备份到项目 backups/ 目录：数据库完整副本 + 图片硬链接（不占双倍空间）</p>
+              <div className="rounded-md border border-line bg-white/[0.02] px-3 py-2.5">
+                <p>
+                  超过 20 份自动清理最旧；恢复方式见 docs/DEPLOYMENT.md（把备份里的 shuttermap.db 与 media/
+                  拷回 data/）。
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {notice && (
@@ -92,9 +120,6 @@ export default function BackupManager({ onClose }: { onClose: () => void }) {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[11px] leading-5 text-fog">
-            超过 20 份自动清理最旧；恢复方式见 docs/DEPLOYMENT.md（把备份里的 shuttermap.db 与 media/ 拷回 data/）。
-          </p>
         </div>
       </div>
     </Modal>

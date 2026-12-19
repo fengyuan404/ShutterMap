@@ -425,6 +425,7 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 ### 7.6 备份与迁移
 
 - **手动备份**（网页「立即备份」或 `pnpm backup`）→ `backups/shuttermap-<时间戳>/`：SQLite `db.backup()` 在线备份（服务运行中执行安全）+ `media/` 硬链接镜像（图片内容不可变，多份备份共享磁盘块；跨卷回退完整拷贝）。默认保留 20 份滚动清理（`BACKUP_KEEP` 可调）。
+- **网页备份面板（BackupManager）**：范围、历史列表与空状态常显；「立即备份」为全宽主按钮（2026-12-19 用户反馈文案冗长后调整）；备份内容说明（backups/ 目录、硬链接）与自动清理/恢复方式说明收纳进「备份与恢复说明」点击展开折叠区（默认收起，与 ExportPanel 的「模板与使用说明」同构）。
 - 备份写入 `meta.json` 数据指纹（spots MAX(updated_at) + photos MAX(created_at)）：再次点备份时无变化则跳过，不产生冗余份。
 - **应急恢复** = 停服后把某份备份的 `shuttermap.db` 与 `media/` 拷回 `data/`（整时点回滚，会丢备份之后的新增）。
 - **误删单个机位**走「回收站」（软删除恢复），不依赖备份——滚动清理会淘汰旧份。
