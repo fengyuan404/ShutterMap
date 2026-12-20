@@ -82,6 +82,7 @@
 | 卫星档影像源切换器（2026-10-25 已交付，见 §7.15） | 卫星档内单选影像源：**Esri 现行（默认）/ 天地图影像 img_w+cia_w**（V2 候选「天地图影像档」并入本条交付），解决现行卫星图部分区域云层遮挡；含 Esri Wayback 国内不可达的实测记录（走代理环境可复活，架构已预留插槽） | — |
 | **区域标记（2026-11 已交付，见 §7.16）** | 第二类标记「区域」（`kind: 'spot' \| 'area'`，复用 spots 实体）：面向**自然风光大范围目的地**（景区/徒步路线/起点）——城市机位精确到楼，区域只锚定"这一片值得去"；标记职责（收藏目的地）+ 规划职责（看点位分布形成地理骨架排旅行动线）。类型筛选进 FilterBar（多选 OR，同屏/仅机位/仅区域）；区域 marker 青绿圆盘 + 双峰剪影 + 可开关的常显名称标签；区域完整复用拍摄状态三态（想去/去过/出片即旅行规划语义）；表单隐藏朝向/焦段/FOV 区块；不参与聚合（渲染走独立通路留后路）；高德导出包含区域（描述加【区域】前缀）；reverse geocode 预填地名 | — |
 | **探索机位（2026-11-08 已交付，见 §7.17）** | 地图探索场景的「待确认点位」：建点时勾选「探索机位」，marker 紫色区分；拍摄状态强制未去；确认后编辑页取消勾选转回正式机位，服务端自动补标签「探索转入」。独立布尔字段 `isExplore`（正交于 kind，仅机位可勾），FilterBar 中与机位/区域**同层多选 OR**（机位=正式机位不含探索），高德导出描述加【探索】前缀 | — |
+| **可观测性 · Prometheus 指标端点（2026-12 已交付，见 §7.20）** | 服务端在**独立端口**暴露 `/metrics`：API 请求量（按路由模板 × 状态码）与耗时分布、机位/照片/样张占用等业务指标、Node 进程指标；供 Prometheus 抓取（监控栈编排随后续提交交付）。不进 `/api`、不属于客户端契约 | @prometheus-io/client（Prometheus 官方 Node 客户端） |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
 | 结构化“最佳时机”字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
 | HEIC 服务端转码评估 | 浏览器 canvas 或 libheif（§7.4）；相机直出 HEIC 才有实际需求 | — |
@@ -112,6 +113,7 @@
 | 太阳计算 | suncalc v2 | 罗盘制方位角与朝向存储同制零换算、自带 TS 类型（§7.10） |
 | 参数校验 | zod | **接口契约的一部分**（见 §6.2），与 TS 类型联动 |
 | 地名搜索 | 天地图（浏览器直连，主）+ Photon / Nominatim（后端代理，备） | 中文 POI 覆盖远好于 OSM 系；代理层保留统一 UA/限速/缓存/可替换（见 §7.8） |
+| 指标 | @prometheus-io/client | Prometheus 官方 Node 客户端（原 `prom-client`，2026-08 随仓库转入 Prometheus 官方组织而改名，旧包已标记弃用）；独立注册表 + 进程默认指标，**只在服务端引用**、不进前端产物（见 §7.20） |
 | 测试 | Vitest | 重点覆盖筛选匹配逻辑与**接口契约冒烟测试**（见 §6.4） |
 | 进程守护 | Windows 任务计划/nssm；NAS 用 Docker Compose | 单进程，挂了自动拉起 |
 
@@ -129,6 +131,7 @@
 │  /api/spots  /api/photos  /api/geocode  /api/config  /api/backups  /api/health     │
 │        │                                                                           │
 │  services: exif.ts (exifr) ── images.ts (sharp 三档压缩) ── geocoder.ts ── backup.ts │
+│  metrics.ts (@prometheus-io/client) ──► 独立端口 :9101/metrics（仅内网，§7.20）           │
 │        │                                                                           │
 │  db.ts (better-sqlite3) ──► data/shuttermap.db          ◄── 单文件数据库            │
 └────────────────────────────────────────────────────────────────────────────────────┘
@@ -146,6 +149,7 @@
 数据流要点：
 - 筛选在**前端**执行（机位量级为个人几百个，一次全量拉取 + 内存过滤最简单且即时联动）；服务端保留相同筛选参数能力（`shared/filter.ts` 两端复用），为 V2 数据量增长留后路。
 - 图片由浏览器直连本服务 `/media/` 读取；瓦片与天地图搜索由浏览器直连；**Photon/Nominatim 搜索经服务端代理**（遵守上游使用政策 + 缓存，见 §7.8）。
+- **指标端点与业务端口分离（§7.20）**：`/metrics` 监听独立端口（默认 `127.0.0.1:9101`），不经 Caddy、不公开；只有监控栈（Prometheus 容器）经 compose 内网抓取。
 
 ---
 
@@ -248,6 +252,7 @@ interface FilterQuery {
 | GET | `/api/export?format=amap&ids=&folder=` | query：format 必填（当前仅 amap）；ids=逗号分隔机位 id（缺省=全部未删除）；folder=高德「文件夹」列（缺省 `ShutterMap`，支持 a/b 多级） | xlsx 附件（高德「地图标记」批量导入模板，坐标 GCJ-02 输出端转换 §7.14；geojson 格式未实现） |
 | POST | `/api/import` | body: GeoJSON | `{ imported: number }` |
 | GET | `/api/health` | — | `{ ok: true; version: string; spotCount: number }` |
+| GET | `/metrics`（**独立端口，默认 9101，不在 `/api` 下**） | — | Prometheus 文本格式指标（§7.20）。**运维端点而非客户端契约**：不在 `shared/api.ts`，不公开——裸机默认只监听 127.0.0.1，Docker 内仅 compose 内网可达 |
 
 ### 6.2 请求/响应类型（`src/shared/api.ts` 摘录）
 
@@ -615,6 +620,32 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **HTTP/3 关闭（2026-11-30 实机发现）**：Caddy 默认通告 `Alt-Svc: h3`，云安全组只放行 TCP 443 时，浏览器对 UDP 443 的 QUIC 连接被静默丢弃，首屏模块脚本请求 stall 30s+（现象：HTML 能到、`#root` 为空、白屏）。Caddyfile 全局 `servers { protocols h1 h2 }` + compose 去掉 443/udp；h2 对个人应用足够，将来放行 UDP 443 可恢复 h3。
 - **实机部署（2026-11-30，香港腾讯云）**：Ubuntu 24.04 / 2C/1.9G（自带 1.9G swap）/ Docker 29.10；`git archive` 上传（本地提交未 push）、`/opt/shuttermap` + `.env` 600；`docker compose config` 通过、应用 healthy、Caddy **HTTP-01 证书签发成功**（说明 80 入站已通）；**外网 443 仍被腾讯云安全组挡住**（Caddy 已在 0.0.0.0:443 监听、UFW inactive）；容器内无 `pnpm`，备份 CLI 改用 `./node_modules/.bin/tsx src/server/services/backup.ts`；每日 3:00 root cron 已装并保留腾讯云预置任务。其余 9 条实战问题见 AGENTS.md §8.3。
 
+### 7.20 可观测性：Prometheus 指标端点（2026-12 交付）
+
+- **目标与定位**：给服务端补上可观测性的第一根支柱——指标（metrics）。Prometheus 定时抓取 `/metrics` 并按时间存储，Grafana 用 PromQL 查询后画图。它回答三类此前没有数据的问题：接口的请求量/错误率/耗时（RED）、Node 进程健康状况（内存、事件循环）、业务规模（机位数、照片数、样张占用）。单用户小站并非运维刚需，定位是排障时多一双眼睛 + 工程环节的完整；日志、链路追踪不在本期范围。
+- **数据流（Pull 模型）**：`应用进程 ──(每 30s 被抓取)──► Prometheus（时序数据库）──(PromQL 查询)──► Grafana（画图）`。应用只负责「记账 + 输出文本」，不知道监控系统的存在；Grafana 不碰 `/metrics`，只向 Prometheus 发查询。
+- **端点与安全边界（独立端口）**：`/metrics` 监听独立端口，默认 `127.0.0.1:9101`（`SHUTTERMAP_METRICS_PORT` / `SHUTTERMAP_METRICS_HOST` 可改）。不放在业务端口 3001 上——3001 经 Caddy 对公网转发，而指标属内部信息。Docker 内设 `SHUTTERMAP_METRICS_HOST=0.0.0.0` 并在 compose 里只 `expose` 不映射：同网络的 Prometheus 容器经 compose 内网抓取，Caddy 不认识该端口，公网不可达。安全靠「结构」（没映射就不通）而非「记得写拦截规则」；在业务端口上访问 `/metrics` 得到的是 SPA 首页（未知路径兜底），不是指标。
+- **契约归属**：`/metrics` 是给 Prometheus 的运维端点，不是前端消费的 JSON 接口——不进 `/api` 命名空间、不进 `shared/api.ts`、不受 PWA Service Worker 缓存影响（零契约变更）。
+- **客户端库**：`@prometheus-io/client`（Prometheus 官方 Node 客户端）。选型实测：旧包名 `prom-client` 于 2026-08 随仓库转入 Prometheus 官方组织（`prometheus/client_js`）而改名，npm 上已标记弃用（`prom-client has been replaced by @prometheus-io/client`），新依赖一律用新包名。实现上用**独立 `Registry`**（不用库的全局默认注册表）并**固定为 Prometheus 文本格式**（`text/plain; version=0.0.4`）：即使抓取方声明优先 OpenMetrics，输出格式与指标名也不随请求方变化；多个实例互不串扰（测试每个用例各建一个）。计数器名字按约定自带 `_total`（库只在 OpenMetrics 格式下才自动补）、gauge 不带、时间单位统一秒。纯 JS、Apache-2.0、两个小依赖，只在服务端引用（`pnpm build` 前端产物中无痕迹）。声明引擎 `^22 || ^24 || >=26`：Docker 与 CI 为 Node 22；本机 Node 25 实测可用。
+- **指标清单**：
+
+  | 指标 | 类型 | 标签 | 含义 |
+  | --- | --- | --- | --- |
+  | `http_requests_total` | counter | method、route、status | `/api/*` 请求累计数 |
+  | `http_request_duration_seconds` | histogram | method、route | `/api/*` 请求耗时分布（桶 5ms–10s，另导出 `_sum`/`_count`） |
+  | `shuttermap_spots` | gauge | kind | 未删除的条目数（spot=机位 / area=区域；两种 kind 恒有序列） |
+  | `shuttermap_photos` | gauge | — | 照片记录数（回收站机位的照片文件仍在，一并计入） |
+  | `shuttermap_media_bytes` | gauge | — | 样张三档图片占用的磁盘字节数 |
+  | 进程默认指标（库采集） | — | — | `process_resident_memory_bytes`、`nodejs_heap_size_used_bytes`、`nodejs_eventloop_lag_seconds`、`process_start_time_seconds`、GC 等 |
+
+- **标签设计（防基数爆炸）**：`route` 取**路由模板**（`/api/spots/:id`）而不是真实 URL——真实 URL 里的机位 id 每个都是新值，指标序列会随数据量无限膨胀。实现用 Hono 的 `routePath(c)`（`hono/route` 辅助函数，非已弃用的同名 getter），取「当前执行到的路由」，必须在 `await next()` **之后**调用；不能取「最后一个匹配项」——JSON 404 兜底处理器同样匹配所有 `/api` 路径（未匹配路径最终记为 `route="/api/*"`）。
+- **业务 gauge 的采集时机**：在 Prometheus **抓取时现算**（查库计数 + 递归扫样张目录求和），不在每次写操作后维护——对业务路由零侵入；代价是每次抓取多两条 SQL 和一次目录遍历（个人量级毫秒级）。
+- **中间件实现要点**：`app.use('/api/*', …)` 注册在 `onError` 之后、业务路由之前；`process.hrtime.bigint()` 单调时钟计时；处理器抛出的 `Error` 由 Hono 的 `onError` 兜成 500（`next()` 正常返回，按响应状态码记账），非 `Error` 的异常会穿透——中间件先按 500 记账再原样抛回，保证最该被看见的失败请求不会漏记。`AppDeps.metrics` 为**可选**依赖：未注入时不挂中间件（既有测试与独立脚本零改动、请求路径零开销）。
+- **容错**：指标端口起不来（如被占用）只打印 `[metrics] 指标端点启动失败 …` 告警、不拖垮主服务——表现为 Prometheus 侧该目标 DOWN，可见可查。
+- **测试**：`metrics.test.ts` 6 条（每个用例独立的临时数据库与指标实例）——空库格式与类型声明、请求后 counter/histogram 记账、route 标签是模板且不含真实 id、404 落到 `/api/*`、业务 gauge 随数据变化（回收站条目不计、照片与磁盘字节保留）、异常两条路径都记 500。
+- **走查记录（2026-12-21，隔离数据目录 + PORT=3107，真实 data/ 未动）**：`netstat` 实测指标端口只监听 `127.0.0.1:9101`、业务端口仍 `0.0.0.0`；`Content-Type: text/plain; version=0.0.4; charset=utf-8`；共 34 个指标（5 个自定义 + 29 个进程默认）；发 3 次 POST / 1 次 PATCH / 1 次 404 后，计数为 `POST /api/spots 201 → 3`、`PATCH /api/spots/:id 200 → 1`、`GET /api/* 404 → 1`，真实 id 在全部输出中出现 0 次，业务 gauge 为 `spot=2 / area=1`；抓取方带 OpenMetrics 的 Accept 头时输出格式不变；`promtool check metrics` 对自定义指标零提示（报的 5 条均针对库自带默认指标的命名，如 gauge 名带 `_total` 后缀，不影响抓取）；占用 9101 后启动，主服务 200、日志有 EADDRINUSE 告警、进程未退出。
+- **监控栈（Prometheus + Grafana + node-exporter）**：编排、数据源与仪表盘的文件化预置见本节后续补充（随监控编排提交交付）。
+
 ---
 
 ## 8. 目录结构
@@ -636,9 +667,11 @@ shutter-map/
 │  │  └─ main.tsx
 │  ├─ server/
 │  │  ├─ index.ts             # Hono 入口：/api + 静态 dist + /media
-│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts / health.ts / export.ts（§7.14）
+│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts / health.ts / export.ts（§7.14）/
+│  │  │                       #   metrics.ts（Prometheus 抓取端点 GET /metrics，§7.20）
 │  │  ├─ services/            # images.ts / exif.ts / geocoder.ts（视野偏置代理，§7.8 回退源）/ backup.ts（在线备份）/
-│  │  │                       #   zip.ts（自研 zip 读写，Node 内置 zlib）/ amapExport.ts（高德模板填数导出，§7.14）
+│  │  │                       #   zip.ts（自研 zip 读写，Node 内置 zlib）/ amapExport.ts（高德模板填数导出，§7.14）/
+│  │  │                       #   metrics.ts（Prometheus 指标：注册表 + 请求计时中间件 + 业务 gauge，§7.20）
 │  │  ├─ assets/              # amap-template.xlsx：高德「地图标记」批量导入官方模板原件（§7.14，改版时重下替换）
 │  │  └─ db.ts                # better-sqlite3 初始化 + migration
 │  ├─ shared/

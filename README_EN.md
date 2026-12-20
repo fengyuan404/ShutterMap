@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 169 passing](https://img.shields.io/badge/tests-169%20passing-2E7D32?style=flat-square)
+![Tests 175 passing](https://img.shields.io/badge/tests-175%20passing-2E7D32?style=flat-square)
 ![Self-hosted](https://img.shields.io/badge/self--hosted-single%20process-0C0A09?style=flat-square)
 
 > Every camera spot you've scouted, pinned on a map: location, facing, focal length, sample shots and notes — searchable anytime by facing / focal length / tags / keywords.
@@ -66,7 +66,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 | --- | --- |
 | Frontend | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
 | Backend | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| Quality | TypeScript strict mode · Vitest (169 tests: pure-logic unit tests + API contract smoke tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
+| Quality | TypeScript strict mode · Vitest (175 tests: pure-logic unit tests + API contract smoke tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
 | Delivery | PWA (Workbox) · Docker multi-stage build (incl. ARM compilation) · Windows Task Scheduler / nssm |
 
 ## Engineering design

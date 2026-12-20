@@ -14,6 +14,7 @@ pnpm start          # 生产模式：http://0.0.0.0:3001
 - 数据目录：默认 `<项目>/data`，可用 `SHUTTERMAP_DATA_DIR` 指到别处（如 D 盘数据盘）。
 - 环境变量文件：Docker 部署由 Compose 自动读取同目录 `.env`（模板 `.env.example`，`cp .env.example .env` 后填写；Key/域名只写 `.env`，已 .gitignore）；裸机 `pnpm start` **不会**自动读 `.env`，需用 shell 环境变量（上例）。
 - 原图保留：默认开；`SHUTTERMAP_KEEP_ORIGINALS=false` 只存 web/thumb 两档。
+- 指标端点（DEVELOPMENT.md §7.20）：服务启动时另起一个端口提供 Prometheus 文本格式的 `/metrics`，默认只监听本机 `127.0.0.1:9101`（`SHUTTERMAP_METRICS_PORT` / `SHUTTERMAP_METRICS_HOST` 可改）。本机查看：`curl http://127.0.0.1:9101/metrics`。该端口起不来不影响主服务（只打印 `[metrics]` 告警）。
 - 天地图底图与搜索（可选）：`SHUTTERMAP_TIANDITU_KEY=<你的 Key>`。配置后底图切换出现「天地图」档（矢量图 + 中文注记，小区名等显示更全），**搜索也会切到天地图视野内搜索**（中文 POI/小区覆盖远好于默认的 OSM 系）。Key 在[天地图控制台](https://console.tianditu.gov.cn/api/key)申请，**必须为「浏览器端」类型**（服务端类型 Key 无法用于浏览器直连的搜索接口），并把实际访问源（`localhost`、Tailscale IP/MagicDNS 名）加入白名单——白名单不含访问源时瓦片 403（表现为该图层空白）。不配置则该档隐藏、搜索走默认服务端代理，OSM/Esri 不受影响；Key 只存服务端，瓦片模板与搜索 base URL 经 `GET /api/config` 下发，不入前端构建产物，SW 也不持久缓存其瓦片与搜索请求（DEVELOPMENT.md §7.1/§7.8）。
 - 演示实例（可选，作品集场景）：`SHUTTERMAP_DEMO=1` —— `/api/config` 下发 `demoMode=true`，前端显示「倡导文明拍摄，保护机位」横幅（2026-12-08 起；演示数据仍由每日快照重置保证，见 §7；DEVELOPMENT.md §7.18）；个人部署不设该变量，界面与本地零差异。完整做法见 §7。
 - 验证：浏览器打开 `http://<主机>:3001`，`GET /api/health` 返回 `{ok:true,...}`。
@@ -148,6 +149,7 @@ docker compose up -d --build
 - [ ] 3001 端口不向公网映射（局域网形态由路由器/内网负责；公网形态用 `docker-compose.prod.yml`，应用仅 compose 内网）；**Docker 发布端口会绕过 UFW，勿把防火墙当唯一防线**。
 - [ ] 上传限制已内置：类型白名单（jpg/png/webp/heic/heif）、单文件 ≤50MB。
 - [ ] `data/` 目录纳入备份但不入 git（已 .gitignore）。
+- [ ] 指标端口 9101 不对公网映射：裸机默认只监听 127.0.0.1；两份 compose 里只有 `expose`（仅 compose 内网，供监控栈抓取），不要改成 `ports`。
 
 ### 6.1 SSH 密钥登录与关闭密码（推荐；本项目 HK 实例已启用）
 

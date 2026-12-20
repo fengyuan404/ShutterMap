@@ -16,6 +16,10 @@ export function createApiApp(deps: AppDeps): Hono {
     return c.json({ error: '服务器内部错误' }, 500);
   });
 
+  // 请求指标（§7.20）：中间件必须注册在业务路由之前才能给它们计时；
+  // 未注入 metrics（测试/独立脚本）时不挂，请求路径零开销
+  if (deps.metrics) app.use('/api/*', deps.metrics.instrument);
+
   app.route('/api', healthRoutes(deps));
   app.route('/api', configRoutes(deps));
   app.route('/api', spotRoutes(deps));

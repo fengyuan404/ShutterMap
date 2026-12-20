@@ -3,6 +3,7 @@ import type { PhotoDTO, SpotDTO } from '../shared/api';
 import { SPOT_KINDS, VISIT_STATUSES } from '../shared/types';
 import type { PhotoExif, SpotKind, VisitStatus } from '../shared/types';
 import type { Geocoder } from './services/geocoder';
+import type { Metrics } from './services/metrics';
 
 export interface AppDeps {
   db: Database;
@@ -14,6 +15,8 @@ export interface AppDeps {
   tiandituKey: string | null;
   /** 演示实例（SHUTTERMAP_DEMO=1，§7.18）；true 时 /api/config 下发 demoMode，前端渲染演示横幅 */
   demoMode: boolean;
+  /** Prometheus 指标（§7.20）；可选——未注入时 API 请求不计指标（测试与独立脚本零负担） */
+  metrics?: Metrics;
 }
 
 export interface SpotRow {
