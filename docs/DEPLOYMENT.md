@@ -137,6 +137,7 @@ docker compose up -d --build
 | 监控栈起不来，报 `GRAFANA_ADMIN_PASSWORD` 相关错误 | `.env` 未设置或为空（刻意设计：不带默认密码启动） | 按 §4.4 在 `.env` 追加密码后重新 `up -d` |
 | SSH 隧道打不开 Grafana（`127.0.0.1:13000` 拒绝连接） | 隧道窗口没开 / 监控栈没起 / 本地 13000 被占用 | 确认 `ssh -N -L …` 窗口在运行；`docker compose -f … ps` 看 grafana 是否 Up；或换一个本地端口 |
 | 面板显示 No data | 抓取失败、服务刚启动还没攒够数据，或时间范围内确实没有流量 | 经隧道看 Prometheus `/targets` 是否全部 UP；刚部署先等 5 分钟（`rate(…[5m])` 需要窗口内至少两个采样点）；完全没有流量时无数据属正常（「5xx 错误比例」在没有 5xx 时显示 0） |
+| 上传解包更新代码后，顶层文件换了、`src/` 等子目录里的没换（或报 `Permission denied` / `Cannot open: File exists`） | 部署目录各层属主不一致：首次部署用 `sudo` 解包，子目录及文件属主是 root，普通用户改不动 | 一次性修正：`sudo chown -R ubuntu:ubuntu src docs public scripts .github monitoring`（**不含 `data`**）；此后以普通用户解包即可。解包脚本用 `set -e` 出错即停，避免半更新后继续部署 |
 | `docker stats` 里 Grafana 内存接近上限 | 该数字包含可回收的文件缓存，不等于真实占用 | 看真实占用：`docker exec shuttermap-grafana grep -E '^(anon\|file) ' /sys/fs/cgroup/memory.stat`，`anon` 才是不可回收的部分。上限已按实测设为 512M；若 `anon` 持续逼近上限再上调 |
 | Grafana 启动日志报 `Failed to read plugin provisioning files` / `can't read alerting provisioning files` | 把整个 `/etc/grafana/provisioning` 目录挂载覆盖，镜像自带的 `plugins`、`alerting` 子目录消失 | 只挂载 `datasources`、`dashboards` 两个子目录（本仓库 compose 已如此） |
 | 用局域网 compose 暴露到公网 | `docker-compose.yml` 映射了 3001 | 公网务必用 `docker-compose.prod.yml`；**Docker 发布的端口会绕过 UFW 规则，安全靠不映射而不是防火墙** |
