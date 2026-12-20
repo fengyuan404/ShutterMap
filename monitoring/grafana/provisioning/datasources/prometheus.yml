@@ -1,0 +1,15 @@
+# Grafana 数据源预置（DEVELOPMENT.md §7.20）：Grafana 启动时自动创建，不在界面里手点。
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # 仪表盘 JSON 以 uid 引用数据源；改显示名不改 uid，仪表盘不受影响
+    uid: prometheus
+    type: prometheus
+    # proxy = 由 Grafana 后端转发查询请求（浏览器不需要能直接访问 Prometheus）
+    access: proxy
+    # compose 内按服务名寻址
+    url: http://prometheus:9090
+    isDefault: true
+    # 文件预置的数据源不允许在界面里修改：界面改动会被文件覆盖，要改就改这个文件
+    editable: false

@@ -1,0 +1,26 @@
+# Prometheus 抓取配置（DEVELOPMENT.md §7.20）。
+# 改完需要重启容器才生效：
+#   docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml restart prometheus
+global:
+  # 多久抓取一次。小站 30 秒足够：曲线够用，内存与磁盘占用小
+  scrape_interval: 30s
+  # 告警规则的求值间隔；当前没有告警规则，保持与抓取间隔一致即可
+  evaluation_interval: 30s
+
+# 每个抓取目标 = 一个「/metrics 页面」。job_name 与目标地址会成为标签 job / instance，
+# 查询时用 job="shuttermap" 这样的条件区分来源
+scrape_configs:
+  # Prometheus 自己（自监控，也是排障入口：/targets 页能看到全部目标的状态）
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+
+  # 主机指标（CPU / 内存 / 磁盘 / 负载）：node-exporter 容器
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # ShutterMap 应用指标：应用容器的独立指标端口（compose 内按服务名寻址）
+  - job_name: shuttermap
+    static_configs:
+      - targets: ["shuttermap:9101"]

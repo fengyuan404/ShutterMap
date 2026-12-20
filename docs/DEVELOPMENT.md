@@ -3,7 +3,7 @@
 > 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
 
 - 仓库/包名：`shutter-map`（版本随 package.json）
-- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选等迭代均已交付
+- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付
 - 文档状态：设计定稿并随代码同步维护（2026-09-29 全量审计校准；未实现项均在文中显式标注，如 §2.2 GeoJSON）
 
 ---
@@ -82,7 +82,7 @@
 | 卫星档影像源切换器（2026-10-25 已交付，见 §7.15） | 卫星档内单选影像源：**Esri 现行（默认）/ 天地图影像 img_w+cia_w**（V2 候选「天地图影像档」并入本条交付），解决现行卫星图部分区域云层遮挡；含 Esri Wayback 国内不可达的实测记录（走代理环境可复活，架构已预留插槽） | — |
 | **区域标记（2026-11 已交付，见 §7.16）** | 第二类标记「区域」（`kind: 'spot' \| 'area'`，复用 spots 实体）：面向**自然风光大范围目的地**（景区/徒步路线/起点）——城市机位精确到楼，区域只锚定"这一片值得去"；标记职责（收藏目的地）+ 规划职责（看点位分布形成地理骨架排旅行动线）。类型筛选进 FilterBar（多选 OR，同屏/仅机位/仅区域）；区域 marker 青绿圆盘 + 双峰剪影 + 可开关的常显名称标签；区域完整复用拍摄状态三态（想去/去过/出片即旅行规划语义）；表单隐藏朝向/焦段/FOV 区块；不参与聚合（渲染走独立通路留后路）；高德导出包含区域（描述加【区域】前缀）；reverse geocode 预填地名 | — |
 | **探索机位（2026-11-08 已交付，见 §7.17）** | 地图探索场景的「待确认点位」：建点时勾选「探索机位」，marker 紫色区分；拍摄状态强制未去；确认后编辑页取消勾选转回正式机位，服务端自动补标签「探索转入」。独立布尔字段 `isExplore`（正交于 kind，仅机位可勾），FilterBar 中与机位/区域**同层多选 OR**（机位=正式机位不含探索），高德导出描述加【探索】前缀 | — |
-| **可观测性 · Prometheus 指标端点（2026-12 已交付，见 §7.20）** | 服务端在**独立端口**暴露 `/metrics`：API 请求量（按路由模板 × 状态码）与耗时分布、机位/照片/样张占用等业务指标、Node 进程指标；供 Prometheus 抓取（监控栈编排随后续提交交付）。不进 `/api`、不属于客户端契约 | @prometheus-io/client（Prometheus 官方 Node 客户端） |
+| **可观测性 · Prometheus 指标端点（2026-12 已交付，见 §7.20）** | 服务端在**独立端口**暴露 `/metrics`：API 请求量（按路由模板 × 状态码）与耗时分布、机位/照片/样张占用等业务指标、Node 进程指标；供 Prometheus 抓取；Prometheus + Grafana + node-exporter 监控编排为可选叠加层。不进 `/api`、不属于客户端契约 | @prometheus-io/client（Prometheus 官方 Node 客户端） |
 | 分享单机位 | 生成只读分享链接/二维码（适合约拍时发给朋友；Tailscale 部署下外部分享价值存疑，先缓） | — |
 | 结构化“最佳时机”字段 | 最佳季节/时段/潮汐等结构化字段与筛选 | — |
 | HEIC 服务端转码评估 | 浏览器 canvas 或 libheif（§7.4）；相机直出 HEIC 才有实际需求 | — |
@@ -144,6 +144,10 @@
   天地图矢量+注记瓦片（可选；Key 服务端持有，模板经 /api/config 下发）
   天地图地名搜索 V2.0（浏览器直连，Key 经 /api/config 下发，主源，§7.8）
   Photon / Nominatim 地名搜索（免费，无需 Key，服务端代理并缓存，回退源）
+
+监控栈（可选叠加层 docker-compose.monitoring.yml，仅 compose 内网互通，§7.20）：
+  Prometheus ──每 30s 抓取──► shuttermap:9101/metrics（应用）/ node-exporter:9100（主机）
+  Grafana ──PromQL 查询──► prometheus:9090（Grafana 与 Prometheus 只发布到宿主机回环，经 SSH 隧道访问）
 ```
 
 数据流要点：
@@ -644,7 +648,16 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 - **容错**：指标端口起不来（如被占用）只打印 `[metrics] 指标端点启动失败 …` 告警、不拖垮主服务——表现为 Prometheus 侧该目标 DOWN，可见可查。
 - **测试**：`metrics.test.ts` 6 条（每个用例独立的临时数据库与指标实例）——空库格式与类型声明、请求后 counter/histogram 记账、route 标签是模板且不含真实 id、404 落到 `/api/*`、业务 gauge 随数据变化（回收站条目不计、照片与磁盘字节保留）、异常两条路径都记 500。
 - **走查记录（2026-12-21，隔离数据目录 + PORT=3107，真实 data/ 未动）**：`netstat` 实测指标端口只监听 `127.0.0.1:9101`、业务端口仍 `0.0.0.0`；`Content-Type: text/plain; version=0.0.4; charset=utf-8`；共 34 个指标（5 个自定义 + 29 个进程默认）；发 3 次 POST / 1 次 PATCH / 1 次 404 后，计数为 `POST /api/spots 201 → 3`、`PATCH /api/spots/:id 200 → 1`、`GET /api/* 404 → 1`，真实 id 在全部输出中出现 0 次，业务 gauge 为 `spot=2 / area=1`；抓取方带 OpenMetrics 的 Accept 头时输出格式不变；`promtool check metrics` 对自定义指标零提示（报的 5 条均针对库自带默认指标的命名，如 gauge 名带 `_total` 后缀，不影响抓取）；占用 9101 后启动，主服务 200、日志有 EADDRINUSE 告警、进程未退出。
-- **监控栈（Prometheus + Grafana + node-exporter）**：编排、数据源与仪表盘的文件化预置见本节后续补充（随监控编排提交交付）。
+- **监控栈（Prometheus + Grafana + node-exporter，2026-12 交付）**：`docker-compose.monitoring.yml` 是**可选叠加层**——`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d`，不改两份基础 compose 的运行方式（NAS/个人部署不需要监控就不带这个文件）。三个容器加入同一 compose 网络、按服务名寻址：
+  - **Prometheus**（`prom/prometheus:v3.17.0`）：抓取三个目标（自己 / `node-exporter:9100` / `shuttermap:9101`，配置在 `monitoring/prometheus.yml`），间隔 30s；时序数据保留 7 天、另设 512MB 硬上限；数据在命名卷 `prometheus_data`。
+  - **node-exporter**（`prom/node-exporter:v1.13.1`）：主机指标（CPU/内存/磁盘/负载）。`pid: host` + 只读挂载宿主机 `/proc`、`/sys`——读到的是主机的指标而不是容器自己的；不映射端口。
+  - **Grafana**（`grafana/grafana:13.4.0`）：数据源与仪表盘**文件化预置**（`monitoring/grafana/provisioning/`、`monitoring/grafana/dashboards/`）——换台机器或删卷重建都能原样恢复，不在界面里手点；数据在命名卷 `grafana_data`。管理员密码经 `.env` 的 `GRAFANA_ADMIN_PASSWORD` 注入，`:?` 语法保证未设置或为空时拒绝启动，不会带默认密码运行。
+  - **安全边界**：Grafana 3000 与 Prometheus 9090 只发布到宿主机回环地址（`127.0.0.1:…`），公网不可达、安全组无需开新端口；访问 Grafana 走 SSH 隧道（DEPLOYMENT.md §4.4）。管理入口不对公网，与 `/metrics` 独立端口是同一条原则。
+  - **资源**：`mem_limit` 封顶 Prometheus 256M / Grafana 384M / node-exporter 64M——只封顶不占用，防止监控挤占应用（2G 内存的小机器）。
+  - **数据与每日重置**：监控数据放命名卷，**不放 `./data`**——演示站每日 04:00 的重置脚本会 `rm -rf data`。重置会重启应用容器，造成约半分钟的抓取空档（面板上每天有一处小缺口）与应用进程指标归零（counter 重置，`rate()` 自动处理），属预期行为。
+  - **仪表盘**（两块，每个面板标题旁的 ⓘ 图标有中文说明，解释该面板的 PromQL 在算什么）：`ShutterMap · 应用`（uid `shuttermap-app`）= 业务规模 stat 行（机位/区域、照片、样张占用、运行时长）+ RED（按接口请求速率、5xx 比例、p50/p95 分位数、状态码分布）+ 进程健康（RSS/堆内存、事件循环延迟）；`ShutterMap · 主机`（uid `shuttermap-host`）= 抓取目标存活 stat + CPU / 可用内存 / 内存已用比例 / swap 已用 / 根分区 / 负载。
+  - **静态校验（本机无 Docker，沿用 §7.19 先例）**：6 个 YAML 经 `PyYAML safe_load` 解析通过；抓取目标与数据源地址的主机名逐一匹配 compose 服务名；两块仪表盘 JSON 结构合法（面板 id 唯一、无重叠、数据源 uid 与互相链接一致）；23 条面板查询去重后 20 条 PromQL 经 `promtool check rules` 语法校验通过。服务器首次启动作为集成验证，实录见 AGENTS.md。
+  - **取舍（拍板）**：最小三件套，不做 cAdvisor（容器级指标）、blackbox-exporter（外拨测/证书到期）、Alertmanager（告警）。同机监控有盲区——整机宕机时监控一起失联，真正的宕机告警需要外部拨测，不在本期范围。
 
 ---
 
@@ -694,7 +707,9 @@ shutter-map/
 ├─ docker-compose.yml         # 局域网/NAS：应用映射 3001（§7.19）
 ├─ docker-compose.prod.yml    # 公网：Caddy 自动 HTTPS + 应用仅内网（§7.19）
 ├─ Caddyfile                  # 站点配置（域名经 .env 注入）
-└─ .env.example               # 环境变量模板（Key/域名只写 .env，已 .gitignore）
+├─ .env.example               # 环境变量模板（Key/域名只写 .env，已 .gitignore）
+├─ docker-compose.monitoring.yml  # 可选叠加层：Prometheus + Grafana + node-exporter（§7.20）
+├─ monitoring/                    # 监控配置：prometheus.yml + grafana/（数据源与仪表盘的文件化预置，§7.20）
 ```
 
 ---
@@ -708,7 +723,7 @@ shutter-map/
 | M2 样张与 EXIF | 多图上传、焦段预填、sharp 三档压缩、封面管理 | 1–2 天 |
 | M3 检索筛选 | 朝向扇区/焦段容差/标签/关键词筛选，地图-列表联动 | 1 天 |
 | M4 移动端与交付 | 响应式 + 底部抽屉、PWA、Geolocation 一键建点、Tailscale 接入文档 | 1 天 |
-| M5+ 迭代 | 太阳方位/黄金时刻 ✅、FOV 锥 ✅（§7.10/§7.11）、区域标记 ✅（§7.16）、探索机位 ✅（§7.17）；分享链接等按需（见 §2.2） | 按需 |
+| M5+ 迭代 | 太阳方位/黄金时刻 ✅、FOV 锥 ✅（§7.10/§7.11）、区域标记 ✅（§7.16）、探索机位 ✅（§7.17）、可观测性 ✅（§7.20）；分享链接等按需（见 §2.2） | 按需 |
 
 每个里程碑的验收里都包含：`pnpm typecheck` 通过 + 接口冒烟测试通过（§6.4），保证前后端始终联通。
 

@@ -60,6 +60,8 @@ tailscale serve --bg --https=443 http://localhost:3001
 
 两份 compose 共用同一镜像与 `./data` 卷；环境变量统一从同目录 `.env` 读取。
 
+监控栈（Prometheus + Grafana + node-exporter）是**可选叠加层** `docker-compose.monitoring.yml`，与上面任一形态组合启动，见 §4.4；不需要监控的部署可以完全忽略它。
+
 ### 4.1 局域网 / NAS
 
 ```bash
@@ -115,7 +117,7 @@ docker compose up -d --build
    - [ ] `docker compose -f docker-compose.prod.yml exec -T shuttermap ./node_modules/.bin/tsx src/server/services/backup.ts` → `data/backups/` 出现产物；
    - [ ] 演示站：横幅出现、每日重置生效（§7）。
 8. **日常运维**：
-   - 更新：`cd /opt/shuttermap && git pull && docker compose -f docker-compose.prod.yml up -d --build`；
+   - 更新：`cd /opt/shuttermap && git pull && docker compose -f docker-compose.prod.yml up -d --build`（已启用监控栈时改为 `docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d --build`，否则更新会提示监控容器为 orphan——仅警告，不影响运行）；
    - 每日备份（`crontab -e`，按服务器时区）：`0 3 * * * cd /opt/shuttermap && docker compose -f docker-compose.prod.yml exec -T shuttermap ./node_modules/.bin/tsx src/server/services/backup.ts`；
    - 证书自动续期，无需人工。
 
@@ -132,7 +134,46 @@ docker compose up -d --build
 | 更新后仍是旧界面 | PWA Service Worker 缓存 | 点「有新版本」提示条的「立即刷新」；不同域名/端口是不同源，各自迁移一次 |
 | 手机装不了 PWA / 定位不可用 | 非 HTTPS（secure context） | 走本节 Caddy HTTPS；Tailscale 场景用 `tailscale serve`（§3） |
 | Docker 拉镜像 / 构建极慢 | Docker Hub 网络 | 配置 registry mirror 或换网络；构建层已尽量少 |
+| 监控栈起不来，报 `GRAFANA_ADMIN_PASSWORD` 相关错误 | `.env` 未设置或为空（刻意设计：不带默认密码启动） | 按 §4.4 在 `.env` 追加密码后重新 `up -d` |
+| SSH 隧道打不开 Grafana（`127.0.0.1:13000` 拒绝连接） | 隧道窗口没开 / 监控栈没起 / 本地 13000 被占用 | 确认 `ssh -N -L …` 窗口在运行；`docker compose -f … ps` 看 grafana 是否 Up；或换一个本地端口 |
+| 面板显示 No data | 抓取失败、服务刚启动还没攒够数据，或时间范围内确实没有流量 | 经隧道看 Prometheus `/targets` 是否全部 UP；刚部署先等 5 分钟（`rate(…[5m])` 需要窗口内至少两个采样点）；「5xx 错误比例」在零流量时无数据属正常 |
 | 用局域网 compose 暴露到公网 | `docker-compose.yml` 映射了 3001 | 公网务必用 `docker-compose.prod.yml`；**Docker 发布的端口会绕过 UFW 规则，安全靠不映射而不是防火墙** |
+
+### 4.4 监控栈（可选：Prometheus + Grafana + node-exporter）
+
+设计见 DEVELOPMENT.md §7.20。**可选叠加层**：不改两份基础 compose，与其中任一形态组合启动。
+
+1. **设置密码**（只需一次）：
+
+   ```bash
+   cd /opt/shuttermap
+   echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)" | tee -a .env >/dev/null && chmod 600 .env
+   ```
+
+   未设置或为空时 compose 直接报错，不会带着默认密码启动。查看密码：`grep GRAFANA_ADMIN_PASSWORD .env`。
+2. **启动**（公网形态）：
+
+   ```bash
+   docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
+   ```
+
+   首次会拉取三个镜像（Grafana 约 518MB）。局域网 / NAS 形态把第一个 `-f` 换成 `docker-compose.yml`。
+3. **访问 Grafana**——Grafana 与 Prometheus 只发布到服务器的回环地址，公网不可达，安全组不用开端口。在自己电脑上开一条 SSH 隧道并保持窗口开着：
+
+   ```bash
+   ssh -N -L 13000:127.0.0.1:3000 shuttermap-hk
+   ```
+
+   浏览器打开 `http://127.0.0.1:13000`，用户名 `admin`。仪表盘在左侧 **Dashboards → ShutterMap** 文件夹（应用 / 主机两块）。同理可转发 Prometheus 排障页：`ssh -N -L 19090:127.0.0.1:9090 shuttermap-hk` → `http://127.0.0.1:19090/targets`。
+4. **验证**：`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml ps` 三个容器 Up；Prometheus `/targets` 三个目标均为 UP；两块仪表盘出图。
+5. **日常运维**（以下 `…` 指 `-f docker-compose.prod.yml -f docker-compose.monitoring.yml`）：
+   - 改 `monitoring/prometheus.yml` → `docker compose … restart prometheus`；
+   - 改仪表盘 JSON → 约 30 秒内自动生效，不需要重启；
+   - 更新带监控栈的应用 → `docker compose … up -d --build`；
+   - 只停监控栈 → `docker compose … stop`；**不要加 `-v`**（会删掉监控数据卷）。
+6. **数据**：命名卷 `shuttermap_prometheus_data`（时序数据，保留 7 天）与 `shuttermap_grafana_data`（用户与偏好）。两者都**不在 `./data` 下**——演示站的每日重置（§7）不会清掉它们，应用备份也不会包含它们；两者都无需备份（配置与仪表盘在仓库文件里，可随时重建）。
+7. **已知行为**：演示站每日 04:00 重置会重启应用容器，面板上每天有一处约半分钟的抓取空档，属预期。
+8. **回滚**：`docker compose … down`（不加 `-v` 则保留数据卷）；应用与 Caddy 不受影响。
 
 ## 5. 备份与恢复
 

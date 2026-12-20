@@ -1,0 +1,72 @@
+# 监控栈（可选叠加层）：Prometheus + Grafana + node-exporter（DEVELOPMENT.md §7.20）。
+# 用法（公网部署）：
+#   1) 在 .env 里填写 GRAFANA_ADMIN_PASSWORD（未设置或为空时拒绝启动）
+#   2) docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
+# 叠加在现有编排上运行：不改动两份基础 compose；容器加入同一 compose 网络，按服务名互相寻址
+# （prometheus / node-exporter / shuttermap）。
+# 数据在命名卷 shuttermap_prometheus_data / shuttermap_grafana_data——刻意不放 ./data：
+# 演示站每日重置脚本会 rm -rf data（DEPLOYMENT.md §7）。
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: shuttermap-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 小站量级：保留 7 天，另设 512MB 硬上限，磁盘占用可预期
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=512MB
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    # 只发布到宿主机回环地址：供 SSH 隧道排障（/-/targets、/graph）；公网不可达，安全组无需开新端口
+    ports:
+      - "127.0.0.1:9090:9090"
+    # 内存上限：只封顶、不占用。防止监控挤占应用（本机总共约 1.9G 内存）
+    mem_limit: 256m
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    container_name: shuttermap-node-exporter
+    # 读取宿主机的 /proc /sys 才是「主机」的指标，而不是容器自己的
+    pid: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+    # 不映射端口：只有同 compose 网络的 Prometheus 按 node-exporter:9100 抓取
+    mem_limit: 64m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    container_name: shuttermap-grafana
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # 密码只写 .env（已 .gitignore）。":?" 语法 = 未设置或为空时 compose 直接报错，
+      # 不会带着默认密码 admin 启动
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?请在 .env 设置 GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      # 数据源与仪表盘「文件化预置」：换台机器、删卷重建都能原样恢复
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    # 容器内监听 0.0.0.0:3000（镜像默认），宿主机只发布到回环地址 → 公网不可达。
+    # 访问方式是 SSH 隧道：ssh -N -L 13000:127.0.0.1:3000 shuttermap-hk
+    #   然后浏览器打开 http://127.0.0.1:13000
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 384m
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:

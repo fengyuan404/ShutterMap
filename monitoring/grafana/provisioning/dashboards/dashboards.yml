@@ -1,0 +1,15 @@
+# Grafana 仪表盘预置（DEVELOPMENT.md §7.20）：从挂载目录里的 JSON 文件加载仪表盘。
+# 文件内容变化后约 30 秒内自动生效，不需要重启 Grafana。
+apiVersion: 1
+
+providers:
+  - name: ShutterMap
+    orgId: 1
+    # 仪表盘归入的文件夹（不存在时自动创建）
+    folder: ShutterMap
+    type: file
+    # 不允许在界面里删除：删除会被预置恢复，要删就删 JSON 文件
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
