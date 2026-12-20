@@ -281,7 +281,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "5xx 错误比例",
-      "description": "状态码为 5xx 的请求占全部请求的比例。没有流量时分子分母都是 0，面板无数据属正常。",
+      "description": "状态码为 5xx 的请求占全部请求的比例。分子带 `or vector(0)`：没有任何 5xx 时显示 0，而不是因为分子为空而显示无数据；完全没有流量时仍无数据。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -329,7 +329,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m]))",
+          "expr": "(sum(rate(http_requests_total{status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total[5m]))",
           "legendFormat": "5xx 占比",
           "range": true
         }

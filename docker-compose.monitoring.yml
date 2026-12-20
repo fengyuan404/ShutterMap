@@ -19,10 +19,13 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
+    environment:
+      # Go 运行时的软内存目标：逼近时更积极地回收内存，避免撞到下面的硬上限被杀
+      GOMEMLIMIT: 192MiB
     # 只发布到宿主机回环地址：供 SSH 隧道排障（/-/targets、/graph）；公网不可达，安全组无需开新端口
     ports:
       - "127.0.0.1:9090:9090"
-    # 内存上限：只封顶、不占用。防止监控挤占应用（本机总共约 1.9G 内存）
+    # 内存上限：只封顶、不占用。实测常驻约 110MB（真实堆约 36MB，其余为可回收缓存）
     mem_limit: 256m
     restart: unless-stopped
 
@@ -54,17 +57,24 @@ services:
       # 不会带着默认密码 admin 启动
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?请在 .env 设置 GRAFANA_ADMIN_PASSWORD}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # Go 运行时的软内存目标：逼近时更积极地回收内存，避免撞到下面的硬上限被杀
+      GOMEMLIMIT: 384MiB
     volumes:
       - grafana_data:/var/lib/grafana
-      # 数据源与仪表盘「文件化预置」：换台机器、删卷重建都能原样恢复
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      # 数据源与仪表盘「文件化预置」：换台机器、删卷重建都能原样恢复。
+      # 只挂载 datasources / dashboards 两个子目录，不覆盖整个 provisioning 目录——
+      # 镜像自带的 plugins / alerting 子目录若被盖掉，Grafana 启动会报两条读取失败的错误
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     # 容器内监听 0.0.0.0:3000（镜像默认），宿主机只发布到回环地址 → 公网不可达。
     # 访问方式是 SSH 隧道：ssh -N -L 13000:127.0.0.1:3000 shuttermap-hk
     #   然后浏览器打开 http://127.0.0.1:13000
     ports:
       - "127.0.0.1:3000:3000"
-    mem_limit: 384m
+    # 内存上限：只封顶、不占用。实测常驻约 370MB（真实堆约 170MB，其余是可回收的插件文件缓存）；
+    # 384M 会让缓存一直顶在上限（docker stats 显示 99%），留不出使用仪表盘时的增长余量，故设 512M
+    mem_limit: 512m
     restart: unless-stopped
 
 volumes:
