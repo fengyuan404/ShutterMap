@@ -14,6 +14,7 @@
 
 - `src/server/db.ts` 的增量 ALTER 升级收编为版本化迁移基线，行为与既有 schema 保持一致
 - `docs/DEVELOPMENT.md` / `docs/DEPLOYMENT.md` 标注 Phase 1 多用户改造目标与替代关系（演示模式下线、本地备份、服务端不存备份）
+- 补充 Phase 3（账号与安全运营完善）与 Phase 4（公开上线与规模化准备）的后续阶段规划（`AGENTS.md` §4、`docs/DEVELOPMENT.md` §11.13）
 
 ## [0.1.0] - 2026-12-21
 
