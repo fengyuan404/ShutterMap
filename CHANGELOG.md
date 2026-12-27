@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-28
+
+### Changed
+
+- **邮箱验证改为 6 位数字验证码（保留密码登录与「注册时一次性验证」模型）**：
+  - 注册/未验证账号验证改为「邮箱 + 内联『获取验证码』按钮 + 6 位验证码输入」；带码注册校验通过即创建已验证账号并直接登录，不再需要去邮箱点链接后回来登录
+  - 新增 `POST /api/auth/verify-email/code`（获取验证码，始终 204 防枚举，60s 冷却，IP 10/15min + 邮箱 3/15min）；`POST /api/auth/verify-email` 改为 `{email, code}`；`RegisterInput` 新增可选 `code`（强制验证模式下必填）
+  - DB 迁移 **version 5 `email_codes`**：按规范化邮箱存储，只存加盐 SHA-256，10 分钟有效，一次性，最多 5 次尝试（超出作废），签发与启动时清理过期记录
+  - 邮件模板改为 `buildVerificationCodeMessage`（大号等宽验证码）；移除 `POST /api/auth/verify-email/resend` 与前端 `/verify-email?token=` 深链页
+  - **忘记密码、修改邮箱仍保留链接**；本地免验证开关（`SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED`）行为不变（关闭时不发码、注册直接登录）
+  - 前端新增 `components/EmailCodeForm.tsx`（获取验证码按钮 + 冷却倒计时 + 6 位数字自动过滤），注册页与未验证拦截页复用
+  - 测试：`emailAuth.test.ts` 重写为验证码用例（发码/错误码/5 次作废/过期/重发作废旧码/历史账号验证/冷却与限流/开关关闭不发码），全量 **249/249**
 ## [0.4.2] - 2026-12-28
 
 ### Changed
