@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Phase 3B：SMTP 邮箱验证与自助账号服务（2026-12-27，分支 `feat/phase3b-email`，尚未发布/部署）**：
+  - 通用 SMTP 发信（`nodemailer` 依赖 + `@types/nodemailer`）：`services/mailer.ts`（SMTP / console / disabled 三通道，未配置生产环境依赖邮件接口 503、非生产与显式 `SHUTTERMAP_MAIL_TRANSPORT=console` 打印邮件到日志）、`services/emailMessages.ts`（验证/重置密码/修改邮箱确认三类中文纯文本 + HTML 模板、HTML 转义、`SHUTTERMAP_PUBLIC_URL` 深链）、`services/emailTokens.ts`（32 字节随机令牌仅存 SHA-256、一次性、过期清理）、`services/emailAuth.ts`；新增指标 `shuttermap_mail_sent_total{type,result}`（sent/failed/not_configured）
+  - 强制邮箱验证（不可关闭）：`POST /api/auth/register` 201 但不建立会话，签发 24h 验证令牌并同步发信（发信失败回滚刚创建用户并 503）；`POST /api/auth/login` 密码正确但未验证 → 403 `code: EMAIL_NOT_VERIFIED`；未验证存量会话仅可访问 `GET /api/auth/me` 与 `POST /api/auth/logout`
+  - 自助找回密码：`POST /api/auth/forgot-password`（始终 204 防枚举，30min 一次性令牌）与 `POST /api/auth/reset-password`（改密、若未验证同时标记已验证、清空该用户全部邮件令牌、吊销全部会话）
+  - 修改邮箱：`POST /api/auth/email-change`（需登录 + 当前密码校验，向新邮箱发送 24h 确认链接）与 `POST /api/auth/email-change/confirm`（更新邮箱并标记已验证、吊销全部会话）
+  - `POST /api/auth/verify-email`、`POST /api/auth/verify-email/resend`、`POST /api/auth/email-change/confirm` 等公开端点；`POST /api/auth/logout` 改为公开；`UserDTO` 新增 `emailVerified`；新增 `EmailOnlyInput` / `EmailTokenInput` / `ResetPasswordInput` / `EmailChangeInput` / `EMAIL_NOT_VERIFIED_CODE` 契约
+  - 前端：`/verify-email`、`/reset-password`、`/confirm-email` 邮件深链页面（`EmailActionScreens.tsx`，GET 链接不消费令牌、页面 POST 确认、清理 URL token）、`AuthGate` 深链优先与未验证存量会话待验证页、`AuthScreen` 注册待验证提示/未验证登录重发入口/忘记密码模式、`AccountModal` 邮箱已验证徽标与修改邮箱区、`lib/api.ts` 错误 `code` 解析与 6 个新方法
+  - DB 迁移 version 4 `email_tokens`（`token_hash PK`、`user_id`、`purpose`、`payload`、`expires_at`、`used_at`、`created_at` + 索引；`CURRENT_SCHEMA_VERSION = 4`）
+  - 新增 CLI `pnpm user:verify-email <email>`（标记已验证并清理待用验证令牌）；`.env.example` 与两份 compose 透传 `SHUTTERMAP_PUBLIC_URL`、`SHUTTERMAP_SMTP_HOST/PORT/SECURE/USER/PASS`、`SHUTTERMAP_MAIL_FROM`、`SHUTTERMAP_MAIL_TRANSPORT`
+  - 测试：新增 `emailAuth.test.ts`（15 条）与 `services/mailer.test.ts`（6 条），全量 **242/242**；`testHelpers.registerUser` 改为创建已验证用户 + API 登录，既有 11 个测试文件调用跟随
+
+### Changed
+
+- `POST /api/auth/register` 不再下发会话 cookie（强制邮箱验证）；`UserDTO` 新增 `emailVerified`；认证公开路由白名单扩展（ADR 0006）
+- 依赖新增 `nodemailer`（dependencies）与 `@types/nodemailer`（devDependencies）
+
 ### Fixed
 
 - 修复回收站同毫秒连续删除时 `deleted_at` 相同导致「超出上限清理最旧条目」顺序不确定的问题：同一用户软删除时间戳通过 `nextDeletedAt` 保证严格递增；新增同毫秒连续删除回归测试（测试 221/221）

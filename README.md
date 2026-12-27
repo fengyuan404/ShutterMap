@@ -7,7 +7,7 @@
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 221 passing](https://img.shields.io/badge/tests-221%20passing-2E7D32?style=flat-square)
+![Tests 242 passing](https://img.shields.io/badge/tests-242%20passing-2E7D32?style=flat-square)
 ![Multi-user](https://img.shields.io/badge/multi--user-account%20isolation-0C0A09?style=flat-square)
 
 > 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，按朝向 / 焦段 / 标签 / 关键词随时检索。
@@ -27,9 +27,10 @@
 **账号与数据隔离**
 
 - 邮箱 + 密码 + 用户名开放注册（密码 `scrypt` 哈希、`HttpOnly` 会话 cookie、Origin 校验与限流），每人机位 / 照片 / 导出互不可见
+- **邮箱验证与自助账号（Phase 3B）**：接入通用 SMTP（nodemailer），注册后需点击邮件链接完成邮箱验证才能登录（强制验证）；支持忘记密码自助重置、登录后修改邮箱（向新邮箱发送确认链接）；邮件链接走 SPA 深链、令牌只存 SHA-256 且一次性；管理员 CLI `pnpm user:reset-password <邮箱>` / `pnpm user:verify-email <邮箱>` 保留兜底
 - 受保护媒体读取：图片经归属校验的 `/api/media/*` 返回，不再公开静态托管；公开 `/media/*` 不可访问
 - **组与机位共享（v0.3.0）**：三级角色（群主 / 管理员 / 成员）、邀请码加入；**每个组成员都能把自己的机位分享到所在组**；机位始终归发布者管理，组员只读查看（不提供原图，仅压缩 web/thumb），可维护**各自独立的拍摄状态**；筛选面板支持「全部 / 我的 / 共享」来源筛选
-- 旧本地数据可由管理员 CLI（`pnpm legacy:claim <邮箱>`）认领到个人账号；忘记密码可用 `pnpm user:reset-password <邮箱>`
+- 旧本地数据可由管理员 CLI（`pnpm legacy:claim <邮箱>`）认领到个人账号
 
 **地图与底图**
 
@@ -73,8 +74,8 @@
 | 层 | 选型 |
 | --- | --- |
 | 前端 | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
-| 后端 | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| 质量 | TypeScript 严格模式 · Vitest（221 条：纯逻辑单测 + 接口契约冒烟 + 认证/跨用户越权/组共享权限/迁移/备份导入测试）· typecheck / test 双闸门 · GitHub Actions 远程复核（typecheck / test / build） |
+| 后端 | Node.js · Hono · better-sqlite3 · sharp · exifr · nodemailer（SMTP） |
+| 质量 | TypeScript 严格模式 · Vitest（242 条：纯逻辑单测 + 接口契约冒烟 + 认证/邮箱验证与找回密码/跨用户越权/组共享权限/迁移/备份导入测试）· typecheck / test 双闸门 · GitHub Actions 远程复核（typecheck / test / build） |
 | 交付 | PWA（Workbox）· Docker 多阶段构建（含 ARM 编译）· Windows 任务计划 / nssm |
 
 ## 工程设计
@@ -82,7 +83,7 @@
 - **契约先行**：全部接口的 zod schema 与类型集中在 `src/shared/api.ts`，server 与 client 的唯一依赖源——两端任何不跟随的改动当场编译报错
 - **坐标体系**：存储全链路 WGS-84；高德导出仅在输出端做 GCJ-02 偏移转换，存储铁律不破
 - **克制依赖**：网格聚合、zip 读写（Node 内置 zlib + CRC32）、高德 xlsx 模板填数均为自研，全项目零新增重量级依赖
-- **安全与隔离**：密码 `scrypt` 哈希（随机盐 + 恒定时间比较）、不透明会话 token 仅存 SHA-256、`sm_session` cookie（HttpOnly / SameSite=Lax / HTTPS Secure）、Origin/Sec-Fetch-Site 校验、登录注册限流；全部机位/照片/导出查询按 `owner_id` 过滤，无权限统一 404；受保护媒体 `Cache-Control: private, no-store`
+- **安全与隔离**：密码 `scrypt` 哈希（随机盐 + 恒定时间比较）、不透明会话 token 仅存 SHA-256、`sm_session` cookie（HttpOnly / SameSite=Lax / HTTPS Secure）、Origin/Sec-Fetch-Site 校验、登录注册/邮件发送限流；邮箱验证强制（未验证不能登录），邮件令牌只存 SHA-256、一次性、带过期，忘记密码/重发验证统一响应防枚举；全部机位/照片/导出查询按 `owner_id` 过滤，无权限统一 404；受保护媒体 `Cache-Control: private, no-store`
 - **缓存策略**：多用户版不缓存 `/api/*` 与受保护媒体（避免跨账号离线泄漏），仅缓存应用外壳与公共地图瓦片；曾用 StaleWhileRevalidate 导致旧缓存吞掉变更结果的教训已沉淀为项目铁律
 - **密钥边界**：天地图 Key 只存服务端环境变量，瓦片 / 搜索模板经 `GET /api/config` 运行时下发，不入前端构建产物
 - **数据自持**：SQLite 单文件 + `data/` 媒体目录；用户可随时导出 ZIP 备份到本地，服务器不保存备份归档；服务端测试全部走临时目录隔离
@@ -95,10 +96,11 @@ pnpm dev                     # 开发：API :3001 + 前端 :5173
 pnpm build && pnpm start     # 生产单进程：http://localhost:3001
 pnpm typecheck && pnpm test  # 提交闸门
 pnpm user:reset-password <邮箱>  # 管理员重置密码（吊销该用户全部会话）
+pnpm user:verify-email <邮箱>    # 管理员手动标记邮箱已验证（清理待用验证令牌）
 pnpm legacy:claim <邮箱>         # 将旧库未认领机位归属到指定账号
 ```
 
-可选环境变量：`SHUTTERMAP_TIANDITU_KEY`（天地图底图与搜索）、`SHUTTERMAP_DATA_DIR`（数据目录）、`SHUTTERMAP_SESSION_DAYS`（会话有效期天数，默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（每用户回收站保留数，默认 20）、`SHUTTERMAP_COOKIE_SECURE`（HTTPS 生产默认 true，本地 HTTP 调试可设 false）
+可选环境变量：`SHUTTERMAP_TIANDITU_KEY`（天地图底图与搜索）、`SHUTTERMAP_DATA_DIR`（数据目录）、`SHUTTERMAP_SESSION_DAYS`（会话有效期天数，默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（每用户回收站保留数，默认 20）、`SHUTTERMAP_COOKIE_SECURE`（HTTPS 生产默认 true，本地 HTTP 调试可设 false）；**邮件（Phase 3B）**：`SHUTTERMAP_PUBLIC_URL`（邮件链接站点根地址）、`SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM`（通用 SMTP；本地开发可设 `SHUTTERMAP_MAIL_TRANSPORT=console` 把邮件打印到日志）。
 
 ## 文档与部署
 

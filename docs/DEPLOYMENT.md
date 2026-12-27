@@ -3,6 +3,8 @@
 > 目标形态：单进程 Node 服务（托管 SPA + API + 图片），数据全部落在 `data/` 目录。
 >
 > **多用户改造进展（2026-12-27）**：Phase 1（账号 + 数据隔离 + 本地备份导出，`v0.2.0`）与 Phase 2（组与共享 + 本地备份导入恢复 + 每人独立拍摄状态 + 来源筛选，`v0.3.0`）均已上线，当前线上为 `v0.3.0`。继续使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置已下线；服务器不保存备份数据（用户本地导出/导入）；回收站每用户保留最近 20 条；共享成员仅可读 web/thumb（原图 403，web/thumb 保留 EXIF/GPS）。Phase 1 切换记录见 §8.4，Phase 2 上线记录见 §8.5。
+>
+> **Phase 3B（邮箱能力）已实现于功能分支 `feat/phase3b-email`，尚未发布/部署**：强制邮箱验证（不可关闭）、自助找回密码、修改邮箱确认链接，接入通用 SMTP（nodemailer）；新增 `SHUTTERMAP_PUBLIC_URL` 与 `SHUTTERMAP_SMTP_*`/`SHUTTERMAP_MAIL_FROM` 环境变量（见 `.env.example`）；新增 `pnpm user:verify-email <email>`。**公网部署上线前必须配齐 SMTP 与 `SHUTTERMAP_PUBLIC_URL`**，否则注册/找回密码/修改邮箱将返回 503。上线准备清单见 §8.6。
 
 ## 1. 构建
 
@@ -19,7 +21,8 @@ pnpm start          # 生产模式：http://0.0.0.0:3001
 - 环境变量文件：Docker 部署由 Compose 自动读取同目录 `.env`（模板 `.env.example`，`cp .env.example .env` 后填写；Key/域名只写 `.env`，已 .gitignore）；裸机 `pnpm start` **不会**自动读 `.env`，需用 shell 环境变量（上例）。
 - 原图保留：默认开；`SHUTTERMAP_KEEP_ORIGINALS=false` 只存 web/thumb 两档（Phase 1 默认保留原图）。
 - 账号与会话（Phase 1）：`SHUTTERMAP_SESSION_DAYS`（默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（每用户回收站保留数，默认 20）、`SHUTTERMAP_COOKIE_SECURE`（生产 HTTPS 默认 true；局域网 HTTP 部署设 false；裸机 `pnpm start` 在 `NODE_ENV=production` 下默认 true，本地 http 调试需显式 false）。
-- 管理 CLI：`pnpm user:reset-password <email>`（重置密码并吊销该用户全部会话）、`pnpm legacy:claim <email>`（把 `owner_id IS NULL` 的老机位认领给指定账号）；均只在本机/服务器终端执行，数据目录遵循 `SHUTTERMAP_DATA_DIR`。
+- **邮件（Phase 3B）**：`SHUTTERMAP_PUBLIC_URL`（拼邮件链接的公开站点根地址，如 `https://shuttermap.yourdomain.com`）、`SHUTTERMAP_SMTP_HOST`、`SHUTTERMAP_SMTP_PORT`（默认 587；465 配 `SHUTTERMAP_SMTP_SECURE=true`）、`SHUTTERMAP_SMTP_USER`、`SHUTTERMAP_SMTP_PASS`、`SHUTTERMAP_MAIL_FROM`；仅本地开发/走查可设 `SHUTTERMAP_MAIL_TRANSPORT=console`（把邮件正文含链接打印到服务端日志，**禁止生产使用**）。生产环境（`NODE_ENV=production`）必须配齐 SMTP + PUBLIC_URL 才能注册/找回密码/改邮箱，未配齐时相关接口返回 503（已有已验证用户仍可正常登录使用），启动日志会打印 `邮件通道：…` 与缺失项（不含凭据）。发信域名建议配置 SPF/DKIM 降低进入垃圾箱概率。
+- 管理 CLI：`pnpm user:reset-password <email>`（重置密码并吊销该用户全部会话）、`pnpm user:verify-email <email>`（Phase 3B：手动标记邮箱已验证并清理待用验证令牌）、`pnpm legacy:claim <email>`（把 `owner_id IS NULL` 的老机位认领给指定账号）；均只在本机/服务器终端执行，数据目录遵循 `SHUTTERMAP_DATA_DIR`。
 - 指标端点（DEVELOPMENT.md §7.20）：服务启动时另起一个端口提供 Prometheus 文本格式的 `/metrics`，默认只监听本机 `127.0.0.1:9101`（`SHUTTERMAP_METRICS_PORT` / `SHUTTERMAP_METRICS_HOST` 可改）。本机查看：`curl http://127.0.0.1:9101/metrics`。该端口起不来不影响主服务（只打印 `[metrics]` 告警）。
 - 天地图底图与搜索（可选）：`SHUTTERMAP_TIANDITU_KEY=<你的 Key>`。配置后底图切换出现「天地图」档（矢量图 + 中文注记，小区名等显示更全），**搜索也会切到天地图视野内搜索**（中文 POI/小区覆盖远好于默认的 OSM 系）。Key 在[天地图控制台](https://console.tianditu.gov.cn/api/key)申请，**必须为「浏览器端」类型**（服务端类型 Key 无法用于浏览器直连的搜索接口），并把实际访问源（`localhost`、Tailscale IP/MagicDNS 名）加入白名单——白名单不含访问源时瓦片 403（表现为该图层空白）。不配置则该档隐藏、搜索走默认服务端代理，OSM/Esri 不受影响；Key 只存服务端，瓦片模板与搜索 base URL 经 `GET /api/config` 下发，不入前端构建产物，SW 也不持久缓存其瓦片与搜索请求（DEVELOPMENT.md §7.1/§7.8）。
 - 演示实例（`SHUTTERMAP_DEMO`）：**Phase 1 已移除**（见 §7）；不再有 `demoMode` 字段与演示横幅。
@@ -104,7 +107,8 @@ docker compose up -d --build
 4. **配置 `.env`**：`cp .env.example .env && nano .env`
    - 必填 `SHUTTERMAP_DOMAIN=shuttermap.你的域名`（不带 `https://`、不带端口、不带路径）；
    - 填 `SHUTTERMAP_TIANDITU_KEY`（天地图浏览器端 Key）；
-   - 演示站再加 `SHUTTERMAP_DEMO=1`、`SHUTTERMAP_KEEP_ORIGINALS=false`（§7）。
+   - 邮件（Phase 3B 起公网必填）：`SHUTTERMAP_PUBLIC_URL=https://shuttermap.你的域名` 与 SMTP 参数（`SHUTTERMAP_SMTP_HOST/PORT/SECURE/USER/PASS`、`SHUTTERMAP_MAIL_FROM`）；
+   - 监控栈需 `GRAFANA_ADMIN_PASSWORD`（§4.4）；演示模式变量已移除（§7）。
 5. **启动**：
 
    ```bash
@@ -204,8 +208,9 @@ docker compose up -d --build
 - [ ] 上传限制已内置：类型白名单（jpg/png/webp/heic/heif）、单文件 ≤50MB。
 - [ ] `data/` 目录不入 git（已 .gitignore）；Phase 1 起服务器不保存备份归档，部署/迁移前运维侧先做临时快照。
 - [ ] 指标端口 9101 不对公网映射：裸机默认只监听 127.0.0.1；两份 compose 里只有 `expose`（仅 compose 内网，供监控栈抓取），不要改成 `ports`。
-- [ ] **多用户安全（Phase 1/2 已上线）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权（`private, no-store`）；cookie `sm_session`（`HttpOnly + SameSite=Lax + Path=/`，HTTPS 生产 `Secure`）；非 GET 请求 Origin/Sec-Fetch-Site 校验；登录/注册限流；`/media/*` 公开静态路由已移除（404）；PWA 不缓存私有接口/图片并在启动/退出/401 清旧 cache；生产 `.env` 权限 600、日志不输出密码/token；安全响应头已加（`X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy`，HTTPS 下加 HSTS）。
+- [ ] **多用户安全（Phase 1/2 已上线）**：除 `GET /api/config`、`GET /api/health` 与公开认证端点（`POST /api/auth/register|login|logout|verify-email|verify-email/resend|forgot-password|reset-password|email-change/confirm`，Phase 3B 后）外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权（`private, no-store`）；cookie `sm_session`（`HttpOnly + SameSite=Lax + Path=/`，HTTPS 生产 `Secure`）；非 GET 请求 Origin/Sec-Fetch-Site 校验；登录/注册限流；`/media/*` 公开静态路由已移除（404）；PWA 不缓存私有接口/图片并在启动/退出/401 清旧 cache；生产 `.env` 权限 600、日志不输出密码/token；安全响应头已加（`X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy`，HTTPS 下加 HSTS）。
 - [ ] **Phase 2 组/共享权限**：组、成员、邀请码、分享、状态接口均在服务端校验角色与归属（非成员/无关用户 404、越权 403）；共享成员只读且仅可读 web/thumb（original 403）；共享压缩图保留 EXIF/GPS；组成员与分享记录随删组级联清理；跨用户越权反例测试保持全绿。
+- [ ] **Phase 3B 邮箱认证（上线时）**：生产 `.env` 已配齐 `SHUTTERMAP_PUBLIC_URL` 与 SMTP 凭据（`docker compose … logs` 启动日志显示 `邮件通道：SMTP（…）`，不是 `disabled`/`console`）；真实邮箱可完成注册 → 验证链接 → 登录；邮件令牌只存 SHA-256、一次性、带过期；忘记密码/重发验证统一 204（防枚举）；未验证账号不能登录（403）；限流生效；日志不打印令牌/密码；`SHUTTERMAP_MAIL_TRANSPORT=console` 未在线上启用。
 
 ### 6.1 SSH 密钥登录与关闭密码（推荐；本项目 HK 实例已启用）
 
@@ -280,3 +285,24 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - **启动与验收**：应用启动自动执行 DB 迁移 version 3（`schema_migrations` 追加 `groups_and_sharing`；迁移失败会阻止启动，容器最终 Healthy）；HTTPS `/api/health` → `{ok:true,version:"0.3.0"}`；首页 200；`/api/config` 200；未登录 `/api/auth/me`、`/api/spots`、`/api/groups`、`/api/me/export` → 401；旧 `/media/web/x.webp` → 404；POST `/api/auth/login` 错误凭据返回统一 401「邮箱或密码错误」（Origin 校验通过、数据库可读）；`/sw.js` 仅保留 `map-tiles` 规则、无 `/api/` 或 `/media/` 缓存。
 - **数据保留**：未清空 `data/`，Phase 1 数据原样保留；监控命名卷、仪表盘与数据源未触碰。
 - **回滚要点**：如阻断，保留数据目录快照前提下回退旧镜像 `shuttermap-shuttermap:pre-phase2` 并恢复 `pre-phase2-data-*.tgz`（旧程序无法启动高版本 schema）；`v0.3.0` 无新增环境变量，`.env` 无需回退。
+
+### 8.6 Phase 3B 上线准备清单（待发布，2026-12-27 实现完成于 `feat/phase3b-email`）
+
+> 设计见 DEVELOPMENT.md §11.15 与 `docs/adr/0006-email-verification-and-password-reset.md`。**尚未执行**；发布版本号建议 `0.4.0`（发布节点由用户确认），部署前需用户授权。
+
+- **发布前**：确认分支/工作区干净；`pnpm typecheck && pnpm test && pnpm build` 全绿（242/242）；更新 `CHANGELOG.md` 与 `package.json` 版本号、`README`/`README_EN`；打 annotated tag 并推送 GitHub。
+- **SMTP 准备（上线前必须完成）**：
+  1. 准备可用的 SMTP 账号（host / port / secure / user / pass / 发件人地址）；发信域名建议配置 SPF/DKIM（部分服务商要求发件人域名已验证）。
+  2. 线上 `.env` 增加：`SHUTTERMAP_PUBLIC_URL=https://shuttermap.formyshot.icu`（与 Caddy 域名一致，不带尾斜杠）、`SHUTTERMAP_SMTP_HOST`、`SHUTTERMAP_SMTP_PORT`、`SHUTTERMAP_SMTP_SECURE`、`SHUTTERMAP_SMTP_USER`、`SHUTTERMAP_SMTP_PASS`、`SHUTTERMAP_MAIL_FROM`。`docker-compose.prod.yml` 已透传这些变量。不要设置 `SHUTTERMAP_MAIL_TRANSPORT=console`。
+  3. 先用真实邮箱做一次收发验证（可用隔离实例或上线后立即验证）：注册 → 收到验证邮件 → 点击链接验证成功 → 登录。
+- **部署前预检与备份**：备份 `~/shuttermap-backups/`（源码 tgz、`data/` tgz、`.env` 600 副本）；旧应用镜像打标签（如 `shuttermap-shuttermap:pre-phase3b`）；检查线上数据库当前 `schema_migrations`（应为 `[1,2,3]`）与用户数、其中 `email_verified_at IS NULL` 的存量用户数。
+- **存量账号处理（强制邮箱验证）**：上线后所有 `email_verified_at IS NULL` 的存量账号（包括已有会话）会被要求完成邮箱验证——登录时会提示未验证并提供重发验证邮件入口，点击邮件链接后即可正常登录；管理员可对指定账号执行 `pnpm user:verify-email <email>`（容器内 `./node_modules/.bin/tsx scripts/verify-email.ts <email>`）直接标记已验证。**上线前建议通知现有用户**，或提前对可信存量账号执行该 CLI。
+- **切换步骤**：停/更新前备份 → `git archive vX.Y.Z` 上传并解包到 `/opt/shuttermap`（**保留 `.env` 与 `data/`**，属主 ubuntu）→ `docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d --build` → 启动自动执行迁移 version 4 `email_tokens`（失败会阻止启动）→ 验证 `schema_migrations` 为 `[1,2,3,4]`、`/api/health` 返回新版本、启动日志显示 `邮件通道：SMTP（…）`。
+- **验收清单**：
+  - [ ] 首页 200；未登录 `/api/spots` 401；旧 `/media/*` 404；`/api/auth/me` 401。
+  - [ ] 真实注册 → 收到验证邮件（检查垃圾箱/SPF/DKIM）→ 未验证登录 403 提示 → 点击深链验证成功 → 登录成功。
+  - [ ] 忘记密码 → 收到重置邮件 → 设置新密码 → 旧密码失效、新密码登录成功。
+  - [ ] 账号面板显示「邮箱已验证」；修改邮箱 → 新邮箱收到确认邮件 → 确认后新邮箱登录成功。
+  - [ ] 指标 `shuttermap_mail_sent_total` 在 `/metrics` 中可见（type/result 标签）；Grafana/Prometheus 目标保持 UP。
+  - [ ] 存量用户（若有）完成重新验证或被 CLI 标记；监控/数据原样保留。
+- **回滚要点**：保留 `pre-phase3b` 旧镜像与 `data/` 快照；回退旧版本程序时必须同时恢复旧数据库快照（旧程序无法启动 schema version 4 的库，见 db.ts 版本保护）；`.env` 中新增邮件变量可保留（旧程序不读取，无害）。
