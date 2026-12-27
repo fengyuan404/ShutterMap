@@ -14,6 +14,7 @@
   - 每人独立拍摄状态：`PATCH /api/spots/:id/status`；所有者状态存 `spots.visit_status`，共享成员状态存 `spot_user_status`，互不影响；列表/筛选按当前用户视角返回
   - 图片管线 web/thumb 使用 sharp `.withMetadata()` 保留 EXIF/GPS（共享压缩图仍保留元数据）；共享图仍为 WebP 压缩档
   - 前端：账号面板「我的组」→ GroupPanel（建组/邀请码/成员管理/角色/退组/删组）；机位详情「分享」→ ShareSpotModal（勾选组分享/取消）；共享机位卡片/详情「共享 · 来自 XXX」徽标与来源组、只读模式（隐藏编辑/上传/删除/改封面/互转，保留个人状态切换）；PhotoViewer 只读模式；导出仅自己的机位
+  - 筛选面板新增「来源」筛选（全部 / 我的 / 共享，含计数；纯前端过滤并联动列表/地图/类型/状态计数；回收站模式不显示；清除筛选同时重置来源）
   - **本地备份导入恢复** `POST /api/me/import`：请求体直接上传 Phase 1 导出的 ZIP 二进制流（不设整个 ZIP 大小上限，服务端流式落临时文件 + 文件版 ZIP 按需逐条读取，结束即删）；校验 manifest schemaVersion 1、条目数/单条目大小/路径穿越/重复条目安全；恢复为当前用户的新机位/照片（新 ID，不覆盖已有、不导入回收站/组分享）；原图原始字节落盘（保留 EXIF/GPS）、web/thumb 重生成、封面/说明/时间戳/EXIF 恢复；账号面板新增「导入备份（选择 ZIP）」
   - 测试：新增 `backupImport.test.ts`（5 条）、`groupsSharing.test.ts`（7 条），全量 **220/220**；隔离服务 API + IAB 浏览器走查通过
 
