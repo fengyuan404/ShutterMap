@@ -14,7 +14,7 @@ English | [简体中文](README.md)
 
 **Multi-user photography spot management** — full-stack TypeScript, single repo, single process (React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr), with account registration and per-user data isolation, accessible from desktop and mobile browsers (PWA).
 
-> **Live site**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — production multi-user release (v0.4.2): open registration and per-user isolation; mandatory email verification, self-service password reset and email change; create groups, join by invite code, share your own spots to a group (members read-only with their own independent shooting status); sign in to manage your library and export/import local backups from the Account panel.
+> **Live site**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — production multi-user release (v0.5.0): open registration and per-user isolation; mandatory email verification, self-service password reset and email change; create groups, join by invite code, share your own spots to a group (members read-only with their own independent shooting status); sign in to manage your library and export/import local backups from the Account panel.
 
 ![ShutterMap overview: spot clustering and area markers on the Tianditu basemap](docs/images/overview.webp)
 
