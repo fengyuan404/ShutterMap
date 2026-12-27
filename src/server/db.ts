@@ -234,6 +234,25 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    name: 'email_codes',
+    up(db) {
+      // 2026-12-28：邮箱验证改为 6 位验证码（注册前即可发码，按邮箱而非 user_id 存储；只存加盐哈希）
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS email_codes (
+          email      TEXT PRIMARY KEY,
+          code_hash  TEXT NOT NULL,
+          salt       TEXT NOT NULL,
+          attempts   INTEGER NOT NULL DEFAULT 0,
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_email_codes_expires ON email_codes(expires_at);
+      `);
+    },
+  },
 ];
 
 /** 当前程序支持的最新 schema 版本（= 最后一次迁移的 version） */

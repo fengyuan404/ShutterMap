@@ -41,8 +41,9 @@ describe('数据库迁移框架（Phase 0）', () => {
         { version: 2, name: 'multi_user_auth' },
         { version: 3, name: 'groups_and_sharing' },
         { version: 4, name: 'email_tokens' },
+        { version: 5, name: 'email_codes' },
       ]);
-      expect(CURRENT_SCHEMA_VERSION).toBe(4);
+      expect(CURRENT_SCHEMA_VERSION).toBe(5);
 
       const cols = (db.pragma('table_info(spots)') as Array<{ name: string }>).map((c) => c.name);
       for (const expected of [
@@ -74,6 +75,7 @@ describe('数据库迁移框架（Phase 0）', () => {
           'spot_shares',
           'spot_user_status',
           'email_tokens',
+          'email_codes',
         ]),
       );
       const indexes = (
@@ -165,7 +167,7 @@ describe('数据库迁移框架（Phase 0）', () => {
       const migCount = (
         db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }
       ).n;
-      expect(migCount).toBe(4);
+      expect(migCount).toBe(5);
     } finally {
       db.close();
     }
@@ -176,7 +178,7 @@ describe('数据库迁移框架（Phase 0）', () => {
       const migCount = (
         reopened.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }
       ).n;
-      expect(migCount).toBe(4);
+      expect(migCount).toBe(5);
     } finally {
       reopened.close();
     }

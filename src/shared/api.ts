@@ -20,12 +20,15 @@ import type {
 // ---------------------------------------------------------------------------
 
 const EmailField = z.string().trim().email('邮箱格式不正确').max(254);
+const VerificationCodeField = z.string().trim().regex(/^\d{6}$/, '验证码为 6 位数字').max(6);
 
-/** 注册：邮箱 + 密码 + 用户名；开放注册（Phase 3B 起强制邮箱验证，注册不再直接登录） */
+/** 注册：邮箱 + 密码 + 用户名 + 邮箱验证码；强制验证开启时 code 必填（本地免验证模式可省略） */
 export const RegisterInput = z.object({
   email: EmailField,
   password: z.string().min(8, '密码至少 8 位').max(200),
   username: z.string().trim().min(2, '用户名至少 2 个字符').max(30),
+  /** 邮箱验证码（6 位数字）；本地免验证模式（SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED=false）下不需要 */
+  code: VerificationCodeField.optional(),
 });
 export type RegisterInput = z.infer<typeof RegisterInput>;
 
@@ -41,13 +44,20 @@ export const PasswordChangeInput = z.object({
 });
 export type PasswordChangeInput = z.infer<typeof PasswordChangeInput>;
 
-/** 仅邮箱输入：重新发送验证邮件 / 忘记密码共用（服务端统一 204，防账号枚举） */
+/** 仅邮箱输入：获取邮箱验证码 / 忘记密码共用（服务端统一 204，防账号枚举） */
 export const EmailOnlyInput = z.object({
   email: EmailField,
 });
 export type EmailOnlyInput = z.infer<typeof EmailOnlyInput>;
 
-/** 邮箱验证 / 修改邮箱确认共用的一次性 token 输入 */
+/** 校验邮箱验证码（用于已有未验证账号）：邮箱 + 6 位验证码 */
+export const EmailVerifyCodeInput = z.object({
+  email: EmailField,
+  code: VerificationCodeField,
+});
+export type EmailVerifyCodeInput = z.infer<typeof EmailVerifyCodeInput>;
+
+/** 修改邮箱确认链接的一次性 token 输入 */
 export const EmailTokenInput = z.object({
   token: z.string().trim().min(1, '链接无效').max(200),
 });

@@ -41,7 +41,7 @@ export default function AccountModal({
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setMessage('已开始下载备份 ZIP（含原图的大备份可能耗时较长，请在浏览器下载栏查看进度）。');
+    setMessage('已开始下载备份 ZIP，请在浏览器下载栏查看进度。');
   };
 
   const importBackup = async (file: File) => {
@@ -146,9 +146,6 @@ export default function AccountModal({
           >
             备份我的数据（下载到本地）
           </button>
-          <p className="text-[11px] leading-5 text-fog">
-            备份 ZIP 包含你的机位元数据（含坐标）与图片：原图按上传原样打包，不二次压缩、不移除 EXIF/GPS；服务器不保存备份文件。
-          </p>
           <label
             className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-line px-4 py-2 text-xs text-chalk transition-colors hover:border-gold/50 hover:text-gold ${
               importing ? 'pointer-events-none opacity-50' : ''
@@ -170,9 +167,6 @@ export default function AccountModal({
               }}
             />
           </label>
-          <p className="text-[11px] leading-5 text-fog">
-            导入会恢复为当前账号下的新机位/照片（不覆盖已有数据；不包含回收站与组分享）。大备份包含原图，上传与重新生成缩略图可能需要数分钟，请保持页面打开。
-          </p>
         </div>
 
         <button
@@ -183,7 +177,7 @@ export default function AccountModal({
           }}
           className="w-full rounded-md border border-line px-4 py-2 text-xs text-chalk transition-colors hover:border-gold/50 hover:text-gold"
         >
-          我的组（创建 / 邀请成员 / 分享管理）
+          我的组
         </button>
 
         <div className="border-t border-line pt-3">
@@ -289,9 +283,6 @@ export default function AccountModal({
                 placeholder="当前密码（确认身份）"
                 className={inputClass}
               />
-              <p className="text-[11px] leading-5 text-fog">
-                点击提交后会向新邮箱发送确认链接（24 小时内有效）；确认后邮箱才生效，并需使用新邮箱重新登录。
-              </p>
               <button
                 type="submit"
                 disabled={changingEmail}

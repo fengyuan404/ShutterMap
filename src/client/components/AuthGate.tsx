@@ -1,13 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import App from '../App';
 import AuthScreen from './AuthScreen';
-import {
-  ConfirmEmailScreen,
-  ResetPasswordScreen,
-  ResendVerificationForm,
-  VerifyEmailScreen,
-} from './EmailActionScreens';
+import EmailCodeForm from './EmailCodeForm';
+import { ConfirmEmailScreen, ResetPasswordScreen } from './EmailActionScreens';
 import { api, ApiRequestError, setUnauthorizedHandler } from '../lib/api';
 import { useAppConfig } from '../hooks/useConfig';
 import { AuthContext } from '../hooks/useAuth';
@@ -23,18 +19,17 @@ async function clearPrivateCaches(): Promise<void> {
   }
 }
 
-type EmailActionKind = 'verify' | 'reset' | 'confirm';
+type EmailActionKind = 'reset' | 'confirm';
 
 interface EmailAction {
   kind: EmailActionKind;
   token: string;
 }
 
-/** 邮件深链（无路由）按 pathname + ?token= 分发；服务端 GET 不消费 token */
+/** 邮件深链（无路由）按 pathname + ?token= 分发（重置密码 / 修改邮箱确认）；服务端 GET 不消费 token */
 function parseEmailAction(): EmailAction | null {
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
   const kinds: Record<string, EmailActionKind> = {
-    '/verify-email': 'verify',
     '/reset-password': 'reset',
     '/confirm-email': 'confirm',
   };
@@ -57,6 +52,9 @@ export default function AuthGate() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [emailAction, setEmailAction] = useState<EmailAction | null>(() => parseEmailAction());
+  const [pendingCode, setPendingCode] = useState('');
+  const [pendingVerifying, setPendingVerifying] = useState(false);
+  const [pendingError, setPendingError] = useState<string | null>(null);
 
   const resetLocal = useCallback(
     (message?: string) => {
@@ -127,14 +125,13 @@ export default function AuthGate() {
     setEmailAction(null);
   }, []);
 
-  // 邮件深链优先于登录态判定：验证/重置/改邮箱确认页无需登录即可操作
+  // 邮件深链优先于登录态判定：重置密码/改邮箱确认页无需登录即可操作
   if (emailAction) {
     const props = {
       token: emailAction.token,
       onDone: finishEmailAction,
       onBack: backFromEmailAction,
     };
-    if (emailAction.kind === 'verify') return <VerifyEmailScreen {...props} />;
     if (emailAction.kind === 'reset') return <ResetPasswordScreen {...props} />;
     return <ConfirmEmailScreen {...props} />;
   }
@@ -200,7 +197,49 @@ export default function AuthGate() {
           <p className="mt-1 text-xs leading-5 text-fog">
             当前账号 {user.email} 尚未完成邮箱验证；验证后才能使用机位库等功能。
           </p>
-          <ResendVerificationForm initialEmail={user.email} />
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              if (pendingVerifying) return;
+              setPendingError(null);
+              if (pendingCode.trim().length !== 6) {
+                setPendingError('请填写 6 位邮箱验证码');
+                return;
+              }
+              setPendingVerifying(true);
+              void api
+                .verifyEmailCode({ email: user.email, code: pendingCode.trim() })
+                .then(() => {
+                  setPendingCode('');
+                  void loadMe();
+                })
+                .catch((err: unknown) => {
+                  setPendingError(err instanceof Error ? err.message : '邮箱验证失败');
+                })
+                .finally(() => setPendingVerifying(false));
+            }}
+            className="mt-4 flex flex-col gap-2.5"
+          >
+            <EmailCodeForm
+              email={user.email}
+              emailReadOnly
+              code={pendingCode}
+              onCodeChange={setPendingCode}
+              disabled={pendingVerifying}
+            />
+            {pendingError && (
+              <p className="rounded-md border border-red-400/40 bg-red-400/10 px-3 py-2 text-xs text-red-300">
+                {pendingError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={pendingVerifying}
+              className="rounded-md border border-gold/50 px-3 py-2 text-xs text-gold transition-colors hover:bg-gold/10 disabled:opacity-50"
+            >
+              {pendingVerifying ? '验证中…' : '验证邮箱'}
+            </button>
+          </form>
           <button
             type="button"
             onClick={() => void logout()}

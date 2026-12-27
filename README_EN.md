@@ -14,7 +14,7 @@ English | [简体中文](README.md)
 
 **Multi-user photography spot management** — full-stack TypeScript, single repo, single process (React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr), with account registration and per-user data isolation, accessible from desktop and mobile browsers (PWA).
 
-> **Live site**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — production multi-user release (v0.4.2): open registration and per-user isolation; mandatory email verification, self-service password reset and email change; create groups, join by invite code, share your own spots to a group (members read-only with their own independent shooting status); sign in to manage your library and export/import local backups from the Account panel.
+> **Live site**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — production multi-user release (v0.5.0): open registration and per-user isolation; mandatory email verification, self-service password reset and email change; create groups, join by invite code, share your own spots to a group (members read-only with their own independent shooting status); sign in to manage your library and export/import local backups from the Account panel.
 
 ![ShutterMap overview: spot clustering and area markers on the Tianditu basemap](docs/images/overview.webp)
 
@@ -27,7 +27,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 **Accounts & data isolation**
 
 - Open registration with email + password + username (password hashed with `scrypt`, `HttpOnly` session cookie, Origin checks and rate limits); every user's spots / photos / exports are isolated
-- **Email verification & self-service account (Phase 3B)**: generic SMTP via nodemailer; clicking the emailed link is required before the first login (verification is mandatory); self-service password reset and signed-in email change via a confirmation link to the new address; mail links open SPA deep links, tokens are stored only as SHA-256 and are single-use; admin CLIs `pnpm user:reset-password <email>` / `pnpm user:verify-email <email>` remain as fallbacks
+- **Email verification & self-service account (Phase 3B)**: generic SMTP via nodemailer; at sign-up you request a 6-digit code with the inline "Get code" button next to the email field and enter it to finish verification and sign in (verification is mandatory; code valid 10 minutes, max 5 attempts, resend after 60s); self-service password reset and signed-in email change via a confirmation link to the new address; mail links open SPA deep links, tokens are stored only as SHA-256 and are single-use; admin CLIs `pnpm user:reset-password <email>` / `pnpm user:verify-email <email>` remain as fallbacks
 - Protected media: images are served through an ownership-checked `/api/media/*` endpoint; the public `/media/*` path is no longer exposed
 - **Groups & sharing (v0.3.0)**: three roles (owner / admin / member), invite-code joining; **every group member can share their own spots to the group**; spots always stay owned and editable by their publisher, while members see a read-only view (compressed web/thumb only, no originals) and keep **independent per-user shooting status**; the filter panel includes a source filter (All / Mine / Shared)
 - Admin CLI: `pnpm legacy:claim <email>` assigns unclaimed legacy spots to an account
