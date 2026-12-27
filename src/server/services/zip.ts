@@ -11,11 +11,18 @@ export interface ZipEntry {
   data: Buffer;
 }
 
+export interface ReadZipLimits {
+  maxEntries?: number;
+  maxEntryBytes?: number;
+  maxTotalUncompressedBytes?: number;
+}
+
 const SIG_LOCAL = 0x04034b50;
 const SIG_CENTRAL = 0x02014b50;
 const SIG_EOCD = 0x06054b50;
 
-export function readZip(buf: Buffer): ZipEntry[] {
+export function readZip(buf: Buffer, limits: ReadZipLimits = {}): ZipEntry[] {
+  if (buf.length < 22) throw new Error('zip 解析失败：文件过短');
   let e = -1;
   for (let k = buf.length - 22; k >= 0; k--) {
     if (buf.readUInt32LE(k) === SIG_EOCD) {
@@ -25,24 +32,45 @@ export function readZip(buf: Buffer): ZipEntry[] {
   }
   if (e < 0) throw new Error('zip 解析失败：找不到 EOCD');
   const count = buf.readUInt16LE(e + 10);
+  if (limits.maxEntries != null && count > limits.maxEntries) {
+    throw new Error(`zip 条目数超过限制（${count} > ${limits.maxEntries}）`);
+  }
   let off = buf.readUInt32LE(e + 16);
   const entries: ZipEntry[] = [];
+  let totalUncompressed = 0;
   for (let n = 0; n < count; n++) {
-    if (buf.readUInt32LE(off) !== SIG_CENTRAL) {
+    if (off + 46 > buf.length || buf.readUInt32LE(off) !== SIG_CENTRAL) {
       throw new Error(`zip 解析失败：中央目录签名不符（条目 ${n}）`);
     }
     const method = buf.readUInt16LE(off + 10);
     const compSize = buf.readUInt32LE(off + 20);
+    const uncompSize = buf.readUInt32LE(off + 24);
     const nameLen = buf.readUInt16LE(off + 28);
     const extraLen = buf.readUInt16LE(off + 30);
     const commentLen = buf.readUInt16LE(off + 32);
     const localOff = buf.readUInt32LE(off + 42);
+    if (limits.maxEntryBytes != null && uncompSize > limits.maxEntryBytes) {
+      throw new Error(`zip 单条目过大：${uncompSize} 字节`);
+    }
+    totalUncompressed += uncompSize;
+    if (
+      limits.maxTotalUncompressedBytes != null &&
+      totalUncompressed > limits.maxTotalUncompressedBytes
+    ) {
+      throw new Error('zip 解压后总体积超过限制');
+    }
     const name = buf.slice(off + 46, off + 46 + nameLen).toString('utf8');
+    if (localOff + 30 > buf.length) throw new Error('zip 解析失败：本地文件头越界');
     const localNameLen = buf.readUInt16LE(localOff + 26);
     const localExtraLen = buf.readUInt16LE(localOff + 28);
     const dataStart = localOff + 30 + localNameLen + localExtraLen;
+    if (dataStart + compSize > buf.length) throw new Error('zip 解析失败：条目数据越界');
     const raw = buf.slice(dataStart, dataStart + compSize);
-    entries.push({ name, data: method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw) });
+    const data = method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw);
+    if (data.length > (limits.maxEntryBytes ?? Infinity)) {
+      throw new Error(`zip 条目解压后超过限制：${name}`);
+    }
+    entries.push({ name, data });
     off += 46 + nameLen + extraLen + commentLen;
   }
   return entries;
