@@ -342,3 +342,12 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - **变更**：注册/未验证账号验证由邮件链接改为 6 位数字验证码（邮箱旁「获取验证码」+ 下方验证码输入）；带码注册即创建已验证账号并直接登录；新增 `POST /api/auth/verify-email/code`，`POST /api/auth/verify-email` 改为 `{email, code}`，移除 `verify-email/resend` 与前端 `/verify-email?token=` 深链页；DB 迁移 **version 5 `email_codes`**（按邮箱、加盐 SHA-256、10 分钟、最多 5 次尝试）；忘记密码/修改邮箱仍用链接；不新增环境变量。
 - **部署注意**：启动自动迁移 version 5（失败会阻止启动）；存量未验证账号不受影响（登录时页面直接给「获取验证码 + 验证」）；旧邮件里的验证链接已不可用（自然过期）。
 - **验收**：`/api/health` 版本号；`schema_migrations` 含 `email_codes`；真实邮箱获取验证码 → 收到 6 位码 → 带码注册或验证 → 登录成功；同一邮箱 60 秒内重复点「获取验证码」返回 429；`/metrics` 的 `shuttermap_mail_sent_total{type="verify"}` 正常增长。
+
+### 8.11 v0.4.3 执行记录（2026-12-28 上线：邮箱验证改为 6 位验证码）
+
+- **发布**：合并 `feat/email-verification-code` → `main`（`c65e7c8`），发布提交 `0c0f853`（`package.json` `0.4.3` + `CHANGELOG.md` + README/README_EN），annotated tag `v0.4.3` 已推送 GitHub。
+- **备份/回滚点（`~/shuttermap-backups/`）**：`pre-v043-src-20261228-004609.tgz`、`pre-v043-data-20261228-004609.tgz`（213MB）、`env-pre-v043-20261228-004609.bak`（600）；旧镜像 `shuttermap-shuttermap:pre-v043`。
+- **部署与验收**：`git archive v0.4.3`（sha256 `6f72490b...` 两端一致，保留 `.env`/`data`）重建容器 Healthy；`/api/health` → `0.4.3`；启动自动迁移 **version 5 `email_codes`**（`schema_migrations` `[1,2,3,4,5]`）；users=1、未删除机位=72 原样保留；启动日志 `邮箱验证：开启（强制验证）`、`标准底图：隐藏（仅天地图/卫星）`、`邮件通道：SMTP（smtp.resend.com:465）`。
+- **真实发信冒烟**：`POST /api/auth/verify-email/code` 两次 —— 对 `example.com` 返回 204 但 Resend 拒绝（`550 Invalid to field ... use our testing email address`，属服务商防滥用，接口仍 204 防枚举，指标记 `failed`）；对 `delivered@resend.dev` 返回 204 且指标 `shuttermap_mail_sent_total{type="verify",result="sent"} 1`，验证码记录正确写入（10 分钟过期），冒烟后已清理该记录。
+- **注意**：旧邮件里的 `/verify-email?token=` 链接已失效（该深链页与 `verify-email/resend` 已移除），历史未验证账号改为登录后在页面直接「获取验证码 → 填写 → 验证」。
+- **回滚要点**：旧镜像 `shuttermap-shuttermap:pre-v043` + `pre-v043-data-*.tgz`；schema 回退到 v4 需同时恢复旧数据快照（旧程序无法启动 v5 库）。
