@@ -1,6 +1,6 @@
 # ADR 0006：SMTP 邮箱验证、自助找回密码与修改邮箱（Phase 3B）
 
-- 状态：已实施（Phase 3B，2026-12-27，分支 `feat/phase3b-email`；本地闸门 242/242 + 隔离走查通过；待用户审核发布/上线）
+- 状态：已实施并上线（Phase 3B，`v0.4.0`，2026-12-27；2026-12-27 追加本地免验证开关，测试 247/247）
 - 关联：ADR 0001（账号/认证/隔离）、ADR 0002（本地备份/回收站/图片）、ADR 0004（Phase 1 契约）
 
 ## 1. 背景与拍板
@@ -8,7 +8,7 @@
 Phase 1 明确把邮箱验证、SMTP 发信、自助找回密码留给后续阶段（`users.email_verified_at` 预留恒 NULL、提供管理员 CLI `user:reset-password` 兜底）。Phase 3B 决策（2026-12-27 用户拍板）：
 
 - **发信通道**：通用 SMTP（`nodemailer`），连接参数全部走环境变量，兼容任意 SMTP 服务商；未配置时生产环境安全降级（依赖邮件的接口 503），开发/走查可用 `SHUTTERMAP_MAIL_TRANSPORT=console`。
-- **邮箱验证强制且不可关闭**：未验证账号不能登录；注册不再直接建立会话。存量未验证账号需重新验证，管理员 CLI `pnpm user:verify-email <email>` 作为兜底。
+- **邮箱验证强制（生产默认开启）+ 本地免验证开关（2026-12-27 追加）**：未验证账号不能登录；注册不再直接建立会话。存量未验证账号需重新验证，管理员 CLI `pnpm user:verify-email <email>` 作为兜底。**追加开关 `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED`**：未设置时默认 = `NODE_ENV === 'production'`（本地 `pnpm dev/start` 非生产默认关闭：注册即标记已验证并直接登录、不发验证邮件、无需 SMTP；生产默认开启）；显式 `true/false` 可覆盖。`AppConfigDTO.emailVerificationRequired` 经 `/api/config` 下发供前端适配（关闭时 AuthGate 不再拦截未验证账号、AuthScreen 注册成功直接进入应用、AccountModal 隐藏邮箱验证徽标与相关文案切换）。本地 `docker-compose.yml` 默认 `false`、`docker-compose.prod.yml` 默认 `true`。
 - **修改邮箱**：登录后输入新邮箱 + 当前密码 → 向新邮箱发送确认链接 → 确认后生效并标记已验证；不发送旧邮箱通知。
 - **工作区**：`docs/ShutterMap-作品展示.docx` 取消暂存、本地保留，不进入版本库。
 

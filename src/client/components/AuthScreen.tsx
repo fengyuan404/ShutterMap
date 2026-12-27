@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, ApiRequestError } from '../lib/api';
+import { useAppConfig } from '../hooks/useConfig';
 import { EMAIL_NOT_VERIFIED_CODE, type UserDTO } from '../../shared/api';
 import { ResendVerificationForm } from './EmailActionScreens';
 
@@ -10,8 +11,10 @@ interface AuthScreenProps {
 
 type Mode = 'login' | 'register' | 'forgot';
 
-/** 登录 / 注册 / 忘记密码页（Phase 3B：强制邮箱验证，注册后需点击邮件链接激活） */
+/** 登录 / 注册 / 忘记密码页（Phase 3B：强制邮箱验证，本地开发可通过环境变量关闭） */
 export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
+  const { data: appConfig } = useAppConfig();
+  const verificationRequired = appConfig?.emailVerificationRequired ?? true;
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -57,8 +60,12 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
         onAuthed(user);
         return;
       }
-      // 注册：强制邮箱验证——服务端不建立会话，注册成功后等待邮件验证，再回登录页
-      await api.register({ email, password, username });
+      // 注册：邮箱验证开启时服务端不建会话（等待邮件验证）；关闭时直接登录（本地开发）
+      const user = await api.register({ email, password, username });
+      if (user.emailVerified) {
+        onAuthed(user);
+        return;
+      }
       setRegisteredEmail(email.trim());
       setPassword('');
       setBusy(false);
@@ -83,7 +90,9 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
     mode === 'login'
       ? '登录你的账号，管理自己的机位库。'
       : mode === 'register'
-        ? '注册新账号；完成邮箱验证后即可登录使用。'
+        ? verificationRequired
+          ? '注册新账号；完成邮箱验证后即可登录使用。'
+          : '注册新账号；当前未开启邮箱验证，注册后直接登录。'
         : '输入注册邮箱，我们会发送重置密码链接。';
 
   return (
@@ -254,7 +263,9 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
         )}
 
         <p className="mt-4 text-[11px] leading-5 text-fog">
-          注册后需查收邮件完成邮箱验证才能登录；忘记密码可通过邮箱自助重置。
+          {verificationRequired
+            ? '注册后需查收邮件完成邮箱验证才能登录；忘记密码可通过邮箱自助重置。'
+            : '当前未开启邮箱验证，注册后可直接登录；忘记密码可通过邮箱自助重置。'}
         </p>
       </div>
     </div>

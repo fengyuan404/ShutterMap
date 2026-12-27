@@ -392,6 +392,11 @@ export interface AppConfigDTO {
    * 故由浏览器直连，服务端代理仅作 Photon/Nominatim 回退（§7.8）。
    */
   tiandituSearchUrl: string | null;
+  /**
+   * 是否强制邮箱验证（Phase 3B 开关）：生产环境默认 true，本地非生产默认 false（注册即登录、不发验证邮件）。
+   * 由服务端环境变量 SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED 覆盖。
+   */
+  emailVerificationRequired: boolean;
 }
 
 // ---------------------------------------------------------------------------

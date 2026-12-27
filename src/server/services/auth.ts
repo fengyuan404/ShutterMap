@@ -53,6 +53,24 @@ export function getCookieSecure(deps: AppDeps): boolean {
   return deps.cookieSecure ?? false;
 }
 
+export function getEmailVerificationRequired(deps: AppDeps): boolean {
+  return deps.emailVerificationRequired ?? true;
+}
+
+/**
+ * 解析邮箱验证开关（index.ts 启动时用）：
+ * - 显式设置 SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED=true/false 时以它为准；
+ * - 未设置时默认 = NODE_ENV === 'production'（本地 pnpm dev/start 为非生产 → 默认关闭；
+ *   Docker 镜像设置 NODE_ENV=production → 生产默认开启）。
+ */
+export function resolveEmailVerificationRequired(
+  env: Record<string, string | undefined>,
+): boolean {
+  const raw = env.SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED?.trim().toLowerCase();
+  if (raw && raw.length > 0) return ['1', 'true', 'yes'].includes(raw);
+  return env.NODE_ENV === 'production';
+}
+
 export function authMiddleware(deps: AppDeps): MiddlewareHandler<ApiEnv> {
   return createMiddleware(async (c, next) => {
     const publicKey = `${c.req.method.toUpperCase()} ${c.req.path}`;
@@ -70,7 +88,12 @@ export function authMiddleware(deps: AppDeps): MiddlewareHandler<ApiEnv> {
     touchSession(deps.db, session.token_hash, getSessionDays(deps));
 
     // Phase 3B：强制邮箱验证——存量未验证账号的会话仅放行 me/登出，其余接口 403
-    if (userRow.email_verified_at === null && !UNVERIFIED_ALLOWED_ROUTES.has(publicKey)) {
+    // （本地开关关闭时跳过此门禁，免邮箱验证直接使用）
+    if (
+      getEmailVerificationRequired(deps) &&
+      userRow.email_verified_at === null &&
+      !UNVERIFIED_ALLOWED_ROUTES.has(publicKey)
+    ) {
       return c.json({ error: '请先完成邮箱验证', code: EMAIL_NOT_VERIFIED_CODE }, 403);
     }
 

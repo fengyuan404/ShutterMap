@@ -100,7 +100,7 @@ pnpm user:verify-email <email>    # Admin: mark an email verified and clear pend
 pnpm legacy:claim <email>         # Admin: assign unclaimed legacy spots to an account
 ```
 
-Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `SHUTTERMAP_SESSION_DAYS` (session lifetime in days, default 30), `SHUTTERMAP_TRASH_KEEP_PER_USER` (recycle-bin retention per user, default 20), `SHUTTERMAP_COOKIE_SECURE` (default true in production HTTPS; set false for local HTTP debugging); **mail (Phase 3B)**: `SHUTTERMAP_PUBLIC_URL` (site root used in email links), `SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM` (generic SMTP; for local development set `SHUTTERMAP_MAIL_TRANSPORT=console` to print mails to the server log).
+Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `SHUTTERMAP_SESSION_DAYS` (session lifetime in days, default 30), `SHUTTERMAP_TRASH_KEEP_PER_USER` (recycle-bin retention per user, default 20), `SHUTTERMAP_COOKIE_SECURE` (default true in production HTTPS; set false for local HTTP debugging); **mail (Phase 3B)**: `SHUTTERMAP_PUBLIC_URL` (site root used in email links), `SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM` (generic SMTP; for local development set `SHUTTERMAP_MAIL_TRANSPORT=console` to print mails to the server log), `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED` (mandatory email verification; defaults to on in production and off for local development).
 
 ## Docs & deployment
 

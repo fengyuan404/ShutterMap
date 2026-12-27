@@ -9,6 +9,7 @@ import {
   VerifyEmailScreen,
 } from './EmailActionScreens';
 import { api, ApiRequestError, setUnauthorizedHandler } from '../lib/api';
+import { useAppConfig } from '../hooks/useConfig';
 import { AuthContext } from '../hooks/useAuth';
 import type { PasswordChangeInput, UserDTO } from '../../shared/api';
 
@@ -50,6 +51,7 @@ function clearEmailActionUrl(): void {
 /** 登录态守卫：检查 /api/auth/me → 未登录显示登录/注册页，已登录渲染主应用 */
 export default function AuthGate() {
   const qc = useQueryClient();
+  const { data: appConfig, isPending: configPending } = useAppConfig();
   /** undefined = 正在检查登录态；null = 未登录 */
   const [user, setUser] = useState<UserDTO | null | undefined>(undefined);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -178,8 +180,15 @@ export default function AuthGate() {
     );
   }
 
-  // 强制邮箱验证：存量未验证账号的会话只展示待验证界面（服务端也会拦截其他接口）
-  if (!user.emailVerified) {
+  // 强制邮箱验证：仅在开关开启时拦截未验证会话（本地开发默认关闭，/api/config 下发）
+  if (!user.emailVerified && appConfig?.emailVerificationRequired !== false) {
+    if (configPending) {
+      return (
+        <div className="flex h-full w-full items-center justify-center bg-ink text-sm text-fog">
+          正在加载配置…
+        </div>
+      );
+    }
     return (
       <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-ink p-4">
         <div className="viewfinder w-full max-w-sm rounded-xl border border-line bg-panel p-6 shadow-2xl shadow-black/50">
