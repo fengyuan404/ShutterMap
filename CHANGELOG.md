@@ -8,7 +8,7 @@
 
 ### Added
 
-- **Phase 2：组、机位共享与每人独立拍摄状态**（待审核/上线，未发布版本 tag）：
+- **Phase 2：组、机位共享与每人独立拍摄状态**（2026-12-27 发布并上线 `v0.3.0`）：
   - 数据库迁移 version 3 `groups_and_sharing`：`spot_groups` / `group_members` / `group_invites` / `spot_shares` / `spot_user_status` 表与索引
   - 三级组角色 `owner` / `admin` / `member`；建组/改名/删组、成员加入/退出/移除/角色调整、随机邀请码（有效期/次数限制）与兑换加入
   - 每个组成员都可以把自己名下的机位分享到所在组；机位始终归所有者，只有所有者能修改位置/参数/照片/删除，组 owner/admin 可移除本组分享

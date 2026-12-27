@@ -2,11 +2,11 @@
 
 > 目标形态：单进程 Node 服务（托管 SPA + API + 图片），数据全部落在 `data/` 目录。
 >
-> **多用户改造（2026-12-27）**：Phase 1 已在分支 `feat/phase1-multi-user` 实现完成（账号 + 数据隔离 + 本地备份导出；测试 208/208），待用户审核后按 §8 执行上线切换——用「公开注册、账号隔离」的多用户正式版替换当前线上演示站（仍使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置下线；服务器不保存备份数据，改为用户本地导出；回收站保留最近 20 条）。切换前线上现状保持不变。
+> **多用户改造进展（2026-12-27）**：Phase 1（账号 + 数据隔离 + 本地备份导出，`v0.2.0`）与 Phase 2（组与共享 + 本地备份导入恢复 + 每人独立拍摄状态 + 来源筛选，`v0.3.0`）均已上线，当前线上为 `v0.3.0`。继续使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置已下线；服务器不保存备份数据（用户本地导出/导入）；回收站每用户保留最近 20 条；共享成员仅可读 web/thumb（原图 403，web/thumb 保留 EXIF/GPS）。Phase 1 切换记录见 §8.4，Phase 2 上线记录见 §8.5。
 
 ## 1. 构建
 
-> **Phase 1 变更（已实现，待上线切换）**：账号认证环境变量见 `.env.example`（`SHUTTERMAP_SESSION_DAYS`、`SHUTTERMAP_TRASH_KEEP_PER_USER`、`SHUTTERMAP_COOKIE_SECURE`）；已移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP` 与备份脚本/接口。上线前请用隔离数据目录与临时端口验证（`SHUTTERMAP_DATA_DIR=... PORT=... pnpm start`），不要直接触碰线上 `data/`。
+> **Phase 1/2 配置（已上线）**：账号认证环境变量见 `.env.example`（`SHUTTERMAP_SESSION_DAYS`、`SHUTTERMAP_TRASH_KEEP_PER_USER`、`SHUTTERMAP_COOKIE_SECURE`）；已移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP` 与备份脚本/接口。本地/测试请用隔离数据目录与临时端口验证（`SHUTTERMAP_DATA_DIR=... PORT=... pnpm start`），不要直接触碰线上 `data/`。
 
 ```bash
 pnpm install
@@ -180,20 +180,21 @@ docker compose up -d --build
    - 改仪表盘 JSON → 约 30 秒内自动生效，不需要重启；
    - 更新带监控栈的应用 → `docker compose … up -d --build`；
    - 只停监控栈 → `docker compose … stop`；**不要加 `-v`**（会删掉监控数据卷）。
-6. **数据**：命名卷 `shuttermap_prometheus_data`（时序数据，保留 7 天）与 `shuttermap_grafana_data`（用户与偏好）。两者都**不在 `./data` 下**——演示站的每日重置（§7）不会清掉它们，应用备份也不会包含它们；两者都无需备份（配置与仪表盘在仓库文件里，可随时重建）。
-7. **已知行为**：演示站每日 04:00 重置会重启应用容器，面板上每天有一处约半分钟的抓取空档，属预期。
+6. **数据**：命名卷 `shuttermap_prometheus_data`（时序数据，保留 7 天）与 `shuttermap_grafana_data`（用户与偏好）。两者都**不在 `./data` 下**，应用容器重建或数据清理不会影响它们；两者都无需备份（配置与仪表盘在仓库文件里，可随时重建）。
+7. **已知行为**：Phase 1 起演示模式与每日 04:00 重置已移除；应用容器重建/重启时监控抓取会短暂中断约几秒，属预期。
 8. **回滚**：`docker compose … down`（不加 `-v` 则保留数据卷）；应用与 Caddy 不受影响。
 
-## 5. 本地备份与恢复（Phase 1）
+## 5. 本地备份与恢复（Phase 1 导出 / Phase 2 导入）
 
 > **服务器不保存备份数据**（ADR 0002）：原有网页备份、`/api/backups`、`services/backup.ts`、`pnpm backup`、`backups/` 目录与 `SHUTTERMAP_BACKUP_DIR` / `BACKUP_KEEP` 环境变量均已移除。
 
-- **用户备份**：登录后打开右上角「账号」→「备份我的数据（下载到本地）」。服务器实时流式生成 ZIP（不落盘保存），浏览器保存到本机：
+- **用户备份导出**：登录后打开右上角「账号」→「备份我的数据（下载到本地）」。服务器实时流式生成 ZIP（不落盘保存），浏览器保存到本机：
   - `manifest.json`（`format: shuttermap-backup`、`schemaVersion: 1`、导出时间、应用版本、数量、照片文件映射、缺失文件 warnings）
   - `spots.json`（全部未删除机位/区域元数据，含经纬度坐标）与 `spots.geojson`
   - `media/originals/...`：**原图原始字节，不二次压缩、不移除 EXIF/GPS**
   - `media/web/...`：网页压缩图
-- **范围**：当前用户的未删除机位；回收站条目为临时恢复区，不进入备份。**导入恢复**将在 Phase 2 开始前补齐（ZIP 已带 `schemaVersion` 预留）。
+- **导入恢复（Phase 2 已实现）**：账号面板「导入备份（选择 ZIP）」→ `POST /api/me/import`（直接上传 ZIP 二进制流）。服务端把请求体流式写入系统临时文件后按需逐条读取，**不设整个 ZIP 大小上限**（仅保留条目数 ≤20000、单条目解压 ≤100MB、拒绝路径穿越/重复/加密/非法 schema 等格式安全限制），导入结束立即删除临时文件；恢复为当前账号的新机位/照片（新 ID、不覆盖已有、不导入回收站/组分享），原图原始字节落盘保留 EXIF/GPS，web/thumb 重生成，封面/说明/时间戳/EXIF 恢复。
+- **范围**：当前用户的未删除机位；回收站条目为临时恢复区，不进入备份。
 - **回收站**：每用户保留最近 20 个已删除机位（`SHUTTERMAP_TRASH_KEEP_PER_USER` 可调），超出按删除时间自动彻底删除最旧条目（含三档图片文件）。
 - **运维边界**：产品内无服务端备份/恢复功能；部署或数据库迁移前，运维仍应在服务器上自行做一次性临时快照（不属于产品功能，也不应长期存放）。
 
@@ -203,7 +204,8 @@ docker compose up -d --build
 - [ ] 上传限制已内置：类型白名单（jpg/png/webp/heic/heif）、单文件 ≤50MB。
 - [ ] `data/` 目录不入 git（已 .gitignore）；Phase 1 起服务器不保存备份归档，部署/迁移前运维侧先做临时快照。
 - [ ] 指标端口 9101 不对公网映射：裸机默认只监听 127.0.0.1；两份 compose 里只有 `expose`（仅 compose 内网，供监控栈抓取），不要改成 `ports`。
-- [ ] **Phase 1 多用户安全（已实现，上线时逐项核对）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权（`private, no-store`）；cookie `sm_session`（`HttpOnly + SameSite=Lax + Path=/`，HTTPS 生产 `Secure`）；非 GET 请求 Origin/Sec-Fetch-Site 校验；登录/注册限流；`/media/*` 公开静态路由已移除（404）；PWA 不缓存私有接口/图片并在启动/退出/401 清旧 cache；生产 `.env` 权限 600、日志不输出密码/token；安全响应头已加（`X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy`，HTTPS 下加 HSTS）。
+- [ ] **多用户安全（Phase 1/2 已上线）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权（`private, no-store`）；cookie `sm_session`（`HttpOnly + SameSite=Lax + Path=/`，HTTPS 生产 `Secure`）；非 GET 请求 Origin/Sec-Fetch-Site 校验；登录/注册限流；`/media/*` 公开静态路由已移除（404）；PWA 不缓存私有接口/图片并在启动/退出/401 清旧 cache；生产 `.env` 权限 600、日志不输出密码/token；安全响应头已加（`X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy`，HTTPS 下加 HSTS）。
+- [ ] **Phase 2 组/共享权限**：组、成员、邀请码、分享、状态接口均在服务端校验角色与归属（非成员/无关用户 404、越权 403）；共享成员只读且仅可读 web/thumb（original 403）；共享压缩图保留 EXIF/GPS；组成员与分享记录随删组级联清理；跨用户越权反例测试保持全绿。
 
 ### 6.1 SSH 密钥登录与关闭密码（推荐；本项目 HK 实例已启用）
 
@@ -235,9 +237,9 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 
 ---
 
-## 8. Phase 1 多用户上线切换（已于 2026-12-27 上线）
+## 8. 多用户上线切换（Phase 1 `v0.2.0` / Phase 2 `v0.3.0`，2026-12-27）
 
-> 设计见 DEVELOPMENT.md §11 与 `docs/adr/0001–0004`。**已于 2026-12-27 经用户授权执行并完成**：现有香港 VPS 与 Caddy/HTTPS 保持不变，版本 `v0.2.0`；旧演示重置 cron 已停用、旧演示数据已清空（演示种子不迁移）。下方 §8.1–§8.3 保留为流程与回滚参考，执行记录见 §8.4。
+> 设计见 DEVELOPMENT.md §11、§11.14 与 `docs/adr/0001–0005`。**Phase 1 已于 2026-12-27 经用户授权执行并完成**：现有香港 VPS 与 Caddy/HTTPS 保持不变，版本 `v0.2.0`；旧演示重置 cron 已停用、旧演示数据已清空（演示种子不迁移）。**Phase 2 已随后上线**：发布 `v0.3.0`、推送 GitHub、保留线上 `.env` 与 `data` 并自动迁移 version 3，执行记录见 §8.5。下方 §8.1–§8.3 保留为流程与回滚参考。
 
 ### 8.1 上线前准备
 
@@ -261,7 +263,7 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - 注意：Phase 1 的 schema version 2 迁移是向前迁移；回滚到旧版本程序时需一并恢复旧数据库备份（旧程序无法识别高版本 schema 会拒绝启动，见 `db.ts` 版本保护）。
 - 演示重置 cron 已停用，回滚演示站时如需继续演示再恢复。
 
-### 8.4 执行记录（2026-12-27 上线）
+### 8.4 Phase 1 执行记录（2026-12-27 上线）
 
 - **备份/回滚点（`~/shuttermap-backups/`）**：`pre-phase1-src-20261227-192157.tgz`、`pre-phase1-data-20261227-192157.tgz`、`env-pre-phase1-20261227-192157.bak`（600）、`root-crontab-pre-phase1-20261227-192157.txt`、`demo-seed-pre-phase1-20261227-192157.tar.gz`；旧应用镜像已打标签 `shuttermap-shuttermap:pre-phase1`。
 - **停用重置 cron**：root crontab 移除 `shuttermap-demo-reset` 行，仅保留腾讯云 `stargate` 预置任务；ubuntu crontab 为空。
@@ -269,3 +271,12 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - **代码与配置**：上传 `git archive v0.2.0`（sha256 `e045d975...`）解包到 `/opt/shuttermap`（属主 ubuntu）；保留 `.env` 中 `SHUTTERMAP_DOMAIN`/`SHUTTERMAP_TIANDITU_KEY`/`GRAFANA_ADMIN_PASSWORD`，移除 `SHUTTERMAP_DEMO`/`SHUTTERMAP_KEEP_ORIGINALS`/`BACKUP_KEEP`，写入 `SHUTTERMAP_KEEP_ORIGINALS=true`、`SHUTTERMAP_SESSION_DAYS=30`、`SHUTTERMAP_TRASH_KEEP_PER_USER=20`、`SHUTTERMAP_COOKIE_SECURE=true`；`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d --build` 重建应用，Caddy/Prometheus/Grafana/node-exporter 保持运行未重建。
 - **验收**：应用 healthy；HTTPS `/api/health` → `{ok:true,version:"0.2.0"}`；`/api/config` 无 `demoMode`；未登录 `/api/spots`、`/api/me/export`、`/api/geocode` → 401；旧 `/media/web/...` → 404；非法注册 → 400；真实 HTTPS 冒烟注册/me 成功（Set-Cookie 含 `HttpOnly; Secure; SameSite=Lax`）并清理了临时账号（users/sessions/spots 回 0）；`schema_migrations` 为 `[1,2]`；`dist/sw.js` 无 api/media 缓存规则且保留 `map-tiles`；Prometheus 三个 target 均 up；root cron 无 demo reset。
 - **说明**：本次上线未改 README 构建产物（README 为仓库文档，上线后追加提交）；监控命名卷与 Grafana 仪表盘/数据源原样保留。
+
+### 8.5 Phase 2 执行记录（2026-12-27 上线 `v0.3.0`）
+
+- **发布**：`main` 合并 Phase 2（`0ad7a5a`），发布提交 `1f1fc23`（`package.json` `0.3.0` + `CHANGELOG.md`），annotated tag `v0.3.0` 已推送 GitHub（`main` + tag 同步）；README/README_EN 已更新为 v0.3.0。
+- **部署前预检与备份**：线上 v0.2.0 health 正常；DB 计数 users=0 / sessions=0 / spots=0 / photos=0、`schema_migrations` `[1,2]`；备份写入 `~/shuttermap-backups/`：`pre-phase2-src-20261227-212412.tgz`、`pre-phase2-data-20261227-212425.tgz`、`env-pre-phase2-20261227-212425.bak`（600）；旧应用镜像标签 `shuttermap-shuttermap:pre-phase2`。
+- **代码与配置**：上传 `git archive v0.3.0` 打包（`/home/ubuntu/shuttermap-v0.3.0.tar.gz`，sha256 `3efadee1d661436702578291a2dcb80ce9931d97130a64a2eb37f79a379d78d1` 两端一致）；清理 `/opt/shuttermap` 内旧跟踪顶层文件/目录，**保留 `.env` 与 `data/`**，解包新版本（属主 ubuntu）；Phase 2 无新增环境变量，`.env` 未改动；`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d --build` 重建应用，Caddy / Prometheus / Grafana / node-exporter 保持运行。
+- **启动与验收**：应用启动自动执行 DB 迁移 version 3（`schema_migrations` 追加 `groups_and_sharing`；迁移失败会阻止启动，容器最终 Healthy）；HTTPS `/api/health` → `{ok:true,version:"0.3.0"}`；首页 200；`/api/config` 200；未登录 `/api/auth/me`、`/api/spots`、`/api/groups`、`/api/me/export` → 401；旧 `/media/web/x.webp` → 404；POST `/api/auth/login` 错误凭据返回统一 401「邮箱或密码错误」（Origin 校验通过、数据库可读）；`/sw.js` 仅保留 `map-tiles` 规则、无 `/api/` 或 `/media/` 缓存。
+- **数据保留**：未清空 `data/`，Phase 1 数据原样保留；监控命名卷、仪表盘与数据源未触碰。
+- **回滚要点**：如阻断，保留数据目录快照前提下回退旧镜像 `shuttermap-shuttermap:pre-phase2` 并恢复 `pre-phase2-data-*.tgz`（旧程序无法启动高版本 schema）；`v0.3.0` 无新增环境变量，`.env` 无需回退。
