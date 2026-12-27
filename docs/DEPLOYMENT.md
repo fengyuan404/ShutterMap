@@ -336,3 +336,9 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - **性能诊断记录**：服务端导出 214MB 经 Caddy 实测 3.4–5.1s、zip 完整（55 条目）；服务端 214MB 上传 1.5s；服务器出网 5MB 测试 ~58MB/s；用户本地→服务器 5MB 上传 ~1.37MB/s，服务器→用户本地下载实测 ~92KB/s（150s 仅收 13.8MB）→ 慢在用户到香港 VPS 的下载链路带宽，且恢复导入后数据翻倍放大耗时；Caddy 历史报错 `POST /api/me/import client disconnected`（23:50–23:52）为客户端长上传中断，非服务端逻辑故障。
 - **回滚要点**：旧镜像 `shuttermap-shuttermap:pre-v042` 与 `pre-v042-data-*.tgz` 可回退；schema 仍为 v4。恢复导入的重复数据清理需用户确认（保留原始 72 条或保留导入 72 条）。
 - **重复数据恢复（2026-12-28，按用户要求「帮我恢复」）**：以 `pre-v041-data-20261227-235900.tgz`（导入前 72 机位/26 照片）为基准比对当前库（144/52）：原始 72 个 spot ID 全部保留，额外 72 个 spot 均为 `updated_at='2026-12-27T16:06:02.090Z'` 的导入副本，对应额外 26 张照片、78 个媒体文件，无组分享/用户状态引用、无文件冲突/缺失。事务删除额外 72 spot + 26 photo 记录并删除 78 个媒体文件；恢复后 `spots=72`、`photos=26`、`badCovers=0`、`missingFiles=0`，`data` 目录 425MB→217MB；立即做线上导出复核：ZIP 224,292,530 字节（214MB）、55 条目、`zipfile.testzip()=None`（与导入前大小一致）。回滚点保留 `pre-v042-data-*.tgz`（恢复前 144/52 副本）。
+
+### 8.10 v0.5.0 上线记录（2026-12-28：邮箱验证改为 6 位验证码）
+
+- **变更**：注册/未验证账号验证由邮件链接改为 6 位数字验证码（邮箱旁「获取验证码」+ 下方验证码输入）；带码注册即创建已验证账号并直接登录；新增 `POST /api/auth/verify-email/code`，`POST /api/auth/verify-email` 改为 `{email, code}`，移除 `verify-email/resend` 与前端 `/verify-email?token=` 深链页；DB 迁移 **version 5 `email_codes`**（按邮箱、加盐 SHA-256、10 分钟、最多 5 次尝试）；忘记密码/修改邮箱仍用链接；不新增环境变量。
+- **部署注意**：启动自动迁移 version 5（失败会阻止启动）；存量未验证账号不受影响（登录时页面直接给「获取验证码 + 验证」）；旧邮件里的验证链接已不可用（自然过期）。
+- **验收**：`/api/health` 版本号；`schema_migrations` 含 `email_codes`；真实邮箱获取验证码 → 收到 6 位码 → 带码注册或验证 → 登录成功；同一邮箱 60 秒内重复点「获取验证码」返回 429；`/metrics` 的 `shuttermap_mail_sent_total{type="verify"}` 正常增长。

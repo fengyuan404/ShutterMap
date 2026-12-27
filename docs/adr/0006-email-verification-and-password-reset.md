@@ -1,6 +1,6 @@
 # ADR 0006：SMTP 邮箱验证、自助找回密码与修改邮箱（Phase 3B）
 
-- 状态：已实施并上线（Phase 3B，`v0.4.0`，2026-12-27；2026-12-27 追加本地免验证开关，测试 247/247）
+- 状态：已实施并上线（Phase 3B，`v0.4.0`，2026-12-27；追加本地免验证开关；**2026-12-28 邮箱验证改为 6 位验证码（`v0.5.0`），测试 249/249**）
 - 关联：ADR 0001（账号/认证/隔离）、ADR 0002（本地备份/回收站/图片）、ADR 0004（Phase 1 契约）
 
 ## 1. 背景与拍板
@@ -100,3 +100,17 @@ CREATE INDEX idx_email_tokens_expires ON email_tokens(expires_at);
   - 退出后忘记密码 → 通用提示 → 重置密码页面设置新密码 → 旧密码登录被拒 401、新密码登录成功；
   - 服务端指标 `shuttermap_mail_sent_total` 分别记录 verify=2 / change_email=1 / reset=1；DB `schema_migrations` 为 `[1,2,3,4]`；`pnpm user:verify-email` CLI 实测可用并清掉待用令牌。
 - 未部署线上、未升版本号（发布节点再确认，建议 `0.4.0`）。
+
+## 9. 修订：邮箱验证改为 6 位数字验证码（2026-12-28，`v0.5.0`）
+
+> 用户拍板：保留「密码登录 + 注册时一次性邮箱验证」的主流模型不动，仅把验证方式由邮件链接改为 6 位验证码，邮箱输入框旁加「获取验证码」，下方填验证码（更符合国内用户习惯）。忘记密码、修改邮箱**仍保留链接**。
+
+- **流程**：注册页填邮箱 → 点「获取验证码」（60s 冷却）→ 邮件收到 6 位码 → 填码 + 用户名 + 密码提交注册 → **校验通过即创建已验证账号并直接登录**（不再需要「注册后去邮箱点链接再回来登录」）。
+- **历史未验证账号**：用邮箱密码登录仍返回 403 `EMAIL_NOT_VERIFIED`，页面直接展示「获取验证码 + 填码 + 验证邮箱」，验证成功后回登录表单。
+- **DB 迁移 version 5 `email_codes`**：`email TEXT PRIMARY KEY, code_hash, salt, attempts, expires_at, created_at`；按邮箱存储（注册前无 user_id），只存**加盐 SHA-256**，不存明文。
+- **有效期与防刷**：10 分钟有效、一次性；**最多尝试 5 次**（第 5 次错误即作废）；重发 60s 冷却；发送限流 IP 10/15min + 邮箱 3/15min；校验接口 IP 20/15min；发送接口对未知邮箱也发（注册用）且始终 204 防枚举；已验证账号不再发码。
+- **接口调整**：新增 `POST /api/auth/verify-email/code`（获取验证码，`EmailOnlyInput`，始终 204）；`POST /api/auth/verify-email` 改为 `EmailVerifyCodeInput {email, code}`（验证已有未验证账号）；移除 `POST /api/auth/verify-email/resend` 与前端 `/verify-email?token=` 深链页；`RegisterInput` 新增可选 `code`（强制验证模式下必填）。
+- **邮件**：`buildVerificationCodeMessage`（纯文本 + 大号等宽验证码 HTML），不再含链接。
+- **前端**：新增 `EmailCodeForm` 组件（邮箱输入 + 内联「获取验证码」按钮 + 冷却倒计时 + 6 位数字输入，自动过滤非数字）；注册页与未验证拦截页复用。
+- **兼容**：`email_tokens` 表的 `verify_email` 用途保留但不再签发（旧链接自然过期）；本地免验证开关逻辑不变（关闭时不发码、注册直接登录）。
+- **验证**：`pnpm typecheck && pnpm test && pnpm build` 全绿（249/249）；隔离生产实例走查：发码邮件含 6 位码、注册带码直接进主界面、账号面板「邮箱已验证」、历史未验证账号登录 403 → 发码 → 验证成功 → 重新登录进入。
