@@ -197,6 +197,12 @@ export interface ImportResult {
   imported: number;
 }
 
+/** POST /api/me/import（Phase 2）：本地备份 ZIP 导入结果 */
+export interface ImportBackupResult {
+  imported: { spots: number; photos: number };
+  warnings: string[];
+}
+
 // ---------------------------------------------------------------------------
 // 导出（GET /api/export，§7.14）：勾选机位带走查看/导入外部工具。
 // amap = 高德「地图标记」批量导入模板 xlsx（wia.amap.com 上传，PC 端；

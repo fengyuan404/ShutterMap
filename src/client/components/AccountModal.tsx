@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import Modal from './Modal';
 import { api } from '../lib/api';
 import { useAuth } from '../hooks/useAuth';
@@ -17,9 +18,11 @@ function triggerDownload(blob: Blob, filename: string): void {
 /** 账号面板：用户信息 / 备份我的数据（本地 ZIP）/ 修改密码 / 退出登录 */
 export default function AccountModal({ onClose }: { onClose: () => void }) {
   const { user, logout, changePassword } = useAuth();
+  const qc = useQueryClient();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -39,6 +42,25 @@ export default function AccountModal({ onClose }: { onClose: () => void }) {
       setError(err instanceof Error ? err.message : '备份下载失败');
     } finally {
       setBackingUp(false);
+    }
+  };
+
+  const importBackup = async (file: File) => {
+    if (importing) return;
+    setMessage(null);
+    setError(null);
+    setImporting(true);
+    try {
+      const result = await api.importMyBackup(file);
+      void qc.invalidateQueries({ queryKey: ['spots'] });
+      setMessage(
+        `已导入 ${result.imported.spots} 个机位、${result.imported.photos} 张样张` +
+          (result.warnings.length ? `（${result.warnings.length} 条警告）` : ''),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '导入备份失败');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -90,6 +112,30 @@ export default function AccountModal({ onClose }: { onClose: () => void }) {
           </button>
           <p className="text-[11px] leading-5 text-fog">
             备份 ZIP 包含你的机位元数据（含坐标）与图片：原图按上传原样打包，不二次压缩、不移除 EXIF/GPS；服务器不保存备份文件。
+          </p>
+          <label
+            className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-line px-4 py-2 text-xs text-chalk transition-colors hover:border-gold/50 hover:text-gold ${
+              importing ? 'pointer-events-none opacity-50' : ''
+            }`}
+          >
+            {importing && (
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border border-current border-t-transparent" />
+            )}
+            {importing ? '正在导入…' : '导入备份（选择 ZIP）'}
+            <input
+              type="file"
+              accept=".zip,application/zip"
+              className="hidden"
+              disabled={importing}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void importBackup(file);
+              }}
+            />
+          </label>
+          <p className="text-[11px] leading-5 text-fog">
+            导入会恢复为当前账号下的新机位/照片（不覆盖已有数据；不包含回收站与组分享）。
           </p>
         </div>
 
