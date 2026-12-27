@@ -39,8 +39,9 @@ describe('数据库迁移框架（Phase 0）', () => {
       expect(versions).toEqual([
         { version: 1, name: 'baseline' },
         { version: 2, name: 'multi_user_auth' },
+        { version: 3, name: 'groups_and_sharing' },
       ]);
-      expect(CURRENT_SCHEMA_VERSION).toBe(2);
+      expect(CURRENT_SCHEMA_VERSION).toBe(3);
 
       const cols = (db.pragma('table_info(spots)') as Array<{ name: string }>).map((c) => c.name);
       for (const expected of [
@@ -60,7 +61,18 @@ describe('数据库迁移框架（Phase 0）', () => {
         }>
       ).map((r) => r.name);
       expect(tables).toEqual(
-        expect.arrayContaining(['spots', 'photos', 'users', 'sessions', 'schema_migrations']),
+        expect.arrayContaining([
+          'spots',
+          'photos',
+          'users',
+          'sessions',
+          'schema_migrations',
+          'spot_groups',
+          'group_members',
+          'group_invites',
+          'spot_shares',
+          'spot_user_status',
+        ]),
       );
       const indexes = (
         db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{
@@ -73,6 +85,11 @@ describe('数据库迁移框架（Phase 0）', () => {
           'idx_users_username',
           'idx_sessions_user',
           'idx_spots_owner_deleted',
+          'idx_spot_groups_owner',
+          'idx_group_members_user',
+          'idx_group_invites_group',
+          'idx_spot_shares_group',
+          'idx_spot_user_status_user',
         ]),
       );
     } finally {
@@ -146,7 +163,7 @@ describe('数据库迁移框架（Phase 0）', () => {
       const migCount = (
         db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }
       ).n;
-      expect(migCount).toBe(2);
+      expect(migCount).toBe(3);
     } finally {
       db.close();
     }
@@ -157,7 +174,7 @@ describe('数据库迁移框架（Phase 0）', () => {
       const migCount = (
         reopened.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }
       ).n;
-      expect(migCount).toBe(2);
+      expect(migCount).toBe(3);
     } finally {
       reopened.close();
     }

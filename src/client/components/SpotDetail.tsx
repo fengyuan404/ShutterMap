@@ -73,6 +73,7 @@ function FovSection({
   onToggle,
   fovLengthM,
   onLengthChange,
+  readOnly = false,
 }: {
   options: number[];
   checked: number[];
@@ -80,6 +81,8 @@ function FovSection({
   /** 当前生效锥长（已解析默认值） */
   fovLengthM: number;
   onLengthChange: (m: number) => void;
+  /** 共享机位：隐藏锥长编辑（位置/参数仅发布者可改），仍可切换本地查看的焦段 */
+  readOnly?: boolean;
 }) {
   const [lenInput, setLenInput] = useState(String(fovLengthM));
   const [sliderVal, setSliderVal] = useState(() => fovLengthToSlider(fovLengthM));
@@ -198,56 +201,62 @@ function FovSection({
           );
         })}
       </div>
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <span
-          className="text-[11px] text-fog"
-          title="锥长按机位有效视距设置（默认 500m），固定不随地图缩放变化"
-        >
-          锥长
-        </span>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={MIN_FOV_LENGTH_M}
-          max={MAX_FOV_LENGTH_M}
-          value={lenInput}
-          onChange={(e) => setLenInput(e.target.value)}
-          onBlur={commitLength}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          }}
-          aria-label="FOV 锥长（米）"
-          className="w-20 rounded border border-line bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-chalk focus:border-gold/60 focus:outline-none"
-        />
-        <span className="font-mono text-[10px] text-fog">m</span>
-        {FOV_LENGTH_PRESETS.map((p) => (
-          <button
-            key={p}
-            type="button"
-            onClick={() => onLengthChange(p)}
-            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors ${
-              fovLengthM === p
-                ? 'border-gold/60 bg-gold/15 text-gold'
-                : 'border-line text-fog hover:text-chalk'
-            }`}
-          >
-            {fovLengthLabel(p)}
-          </button>
-        ))}
-      </div>
-      {/* 锥长滑块（队列⑥，拍板线性刻度）：拖动即时改锥长，与数值输入/快捷档三向联动 */}
-      <input
-        ref={sliderRef}
-        type="range"
-        min={0}
-        max={1}
-        step={0.001}
-        value={sliderVal}
-        onChange={(e) => handleSliderInput(Number(e.target.value))}
-        aria-label="FOV 锥长滑块"
-        title="拖动调整锥长（线性刻度：左端 10m、右端 10km；精细值请用数值输入或快捷档）"
-        className="mt-2 w-full cursor-pointer accent-[var(--color-gold)]"
-      />
+      {readOnly ? (
+        <p className="mt-2.5 font-mono text-[11px] text-fog">锥长 {fovLengthLabel(fovLengthM)}（由发布者设置）</p>
+      ) : (
+        <>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span
+              className="text-[11px] text-fog"
+              title="锥长按机位有效视距设置（默认 500m），固定不随地图缩放变化"
+            >
+              锥长
+            </span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={MIN_FOV_LENGTH_M}
+              max={MAX_FOV_LENGTH_M}
+              value={lenInput}
+              onChange={(e) => setLenInput(e.target.value)}
+              onBlur={commitLength}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              aria-label="FOV 锥长（米）"
+              className="w-20 rounded border border-line bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-chalk focus:border-gold/60 focus:outline-none"
+            />
+            <span className="font-mono text-[10px] text-fog">m</span>
+            {FOV_LENGTH_PRESETS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => onLengthChange(p)}
+                className={`rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                  fovLengthM === p
+                    ? 'border-gold/60 bg-gold/15 text-gold'
+                    : 'border-line text-fog hover:text-chalk'
+                }`}
+              >
+                {fovLengthLabel(p)}
+              </button>
+            ))}
+          </div>
+          {/* 锥长滑块（队列⑥，拍板线性刻度）：拖动即时改锥长，与数值输入/快捷档三向联动 */}
+          <input
+            ref={sliderRef}
+            type="range"
+            min={0}
+            max={1}
+            step={0.001}
+            value={sliderVal}
+            onChange={(e) => handleSliderInput(Number(e.target.value))}
+            aria-label="FOV 锥长滑块"
+            title="拖动调整锥长（线性刻度：左端 10m、右端 10km；精细值请用数值输入或快捷档）"
+            className="mt-2 w-full cursor-pointer accent-[var(--color-gold)]"
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -366,6 +375,8 @@ interface SpotDetailProps {
   onSunDateChange: (key: string) => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** 分享到组（仅所有者未删除机位） */
+  onShare?: () => void;
   onRestore?: () => void;
   onPurge?: () => void;
   onClose: () => void;
@@ -393,6 +404,7 @@ export default function SpotDetail({
   onSunDateChange,
   onEdit,
   onDelete,
+  onShare,
   onRestore,
   onPurge,
   onClose,
@@ -403,6 +415,8 @@ export default function SpotDetail({
   const fileRef = useRef<HTMLInputElement>(null);
   const deleted = spot.deletedAt != null;
   const isArea = spot.kind === 'area';
+  const isOwner = spot.access === 'owner';
+  const isShared = !isOwner;
 
   return (
     <div className="viewfinder flex h-full max-h-[inherit] flex-col overflow-hidden rounded-xl border border-line bg-panel/90 shadow-2xl shadow-black/50 backdrop-blur">
@@ -422,10 +436,20 @@ export default function SpotDetail({
                 探索
               </span>
             )}
+            {isShared && (
+              <span className="rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] tracking-normal text-gold">
+                共享
+              </span>
+            )}
           </p>
           <h2 className="mt-1 truncate text-lg font-medium text-chalk">
             {spot.name || (isArea ? '未命名区域' : '未命名机位')}
           </h2>
+          {isShared && (
+            <p className="mt-1 text-[11px] text-fog">
+              来自 {spot.ownerUsername || '其他用户'} · 只读共享（可修改自己的拍摄状态）
+            </p>
+          )}
           {deleted && (
             <p className="mt-1 inline-block rounded border border-red-400/50 bg-red-400/10 px-1.5 py-0.5 text-[10px] text-red-300">
               已删除 · {spot.deletedAt ? new Date(spot.deletedAt).toLocaleString() : ''}
@@ -504,6 +528,22 @@ export default function SpotDetail({
             )}
           </dd>
 
+          {spot.sharedGroups.length > 0 && !deleted && (
+            <>
+              <dt className="text-xs text-fog">{isOwner ? '已分享到' : '来源组'}</dt>
+              <dd className="flex flex-wrap gap-1">
+                {spot.sharedGroups.map((g) => (
+                  <span
+                    key={g.id}
+                    className="rounded-full border border-line px-2 py-0.5 text-[11px] text-fog"
+                  >
+                    {g.name}
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
+
           <dt className="text-xs text-fog">坐标</dt>
           <dd className="font-mono text-xs text-fog">
             {spot.lat.toFixed(6)}, {spot.lng.toFixed(6)}
@@ -513,8 +553,8 @@ export default function SpotDetail({
           <dd className="text-xs text-fog">{new Date(spot.updatedAt).toLocaleString()}</dd>
         </dl>
 
-        {/* 区域↔机位互转（§7.16）：踩点后发现精确点位即转机位（补朝向/焦段），反向同理 */}
-        {!deleted && (
+        {/* 区域↔机位互转（§7.16）：踩点后发现精确点位即转机位（补朝向/焦段），反向同理；仅所有者 */}
+        {isOwner && !deleted && (
           <button
             type="button"
             onClick={() => onConvertKind(isArea ? 'spot' : 'area')}
@@ -549,6 +589,7 @@ export default function SpotDetail({
             onToggle={onToggleFocal}
             fovLengthM={fovLengthM}
             onLengthChange={onFovLengthChange}
+            readOnly={isShared}
           />
         )}
         {!deleted && <SunSection spot={spot} sunDate={sunDate} onSunDateChange={onSunDateChange} />}
@@ -556,7 +597,7 @@ export default function SpotDetail({
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs text-fog">样张（{photos?.length ?? 0}）</span>
-            {!deleted && (
+            {isOwner && !deleted && (
               <>
                 <button
                   type="button"
@@ -607,7 +648,11 @@ export default function SpotDetail({
             </div>
           ) : (
             <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-xs text-fog">
-              {uploading ? '正在处理并上传…' : '还没有样张，点击上方按钮添加（服务端自动压缩三档并读取拍摄参数）'}
+              {uploading
+                ? '正在处理并上传…'
+                : isShared
+                  ? '发布者还没有上传样张'
+                  : '还没有样张，点击上方按钮添加（服务端自动压缩三档并读取拍摄参数）'}
             </p>
           )}
         </div>
@@ -650,8 +695,31 @@ export default function SpotDetail({
               </button>
             )}
           </>
+        ) : isShared ? (
+          <>
+            <span className="flex-1 text-xs leading-5 text-fog">
+              共享机位 · 只读{isShared && spot.ownerUsername ? `（来自 ${spot.ownerUsername}）` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-line px-3 py-2 text-sm text-chalk transition-colors hover:border-gold/50 hover:text-gold"
+            >
+              关闭
+            </button>
+          </>
         ) : (
           <>
+            {onShare && (
+              <button
+                type="button"
+                onClick={onShare}
+                title="把机位分享到组（组员可查看压缩图并维护各自拍摄状态）"
+                className="rounded-md border border-line px-3 py-2 text-sm text-chalk transition-colors hover:border-gold/60 hover:text-gold"
+              >
+                分享
+              </button>
+            )}
             <button
               type="button"
               onClick={onEdit}

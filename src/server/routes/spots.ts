@@ -1,6 +1,12 @@
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
-import { SpotCreateInput, SpotUpdateInput, parseSpotsQuery } from '../../shared/api';
+import {
+  SpotCreateInput,
+  SpotStatusInput,
+  SpotUpdateInput,
+  parseSpotsQuery,
+} from '../../shared/api';
+import type { SpotDTO } from '../../shared/api';
 import { normalizeDirectionsDeg } from '../../shared/compass';
 import { EXPLORE_TAG } from '../../shared/types';
 import type { AppDeps, SpotListRow, SpotRow } from '../mappers';
@@ -9,6 +15,11 @@ import { inBbox, spotMatchesQuery } from '../../shared/filter';
 import { badRequest } from '../http';
 import type { ApiEnv } from '../services/auth';
 import { getTrashKeepPerUser } from '../services/auth';
+import {
+  findSpotAccess,
+  findVisibleSpot,
+  sharedGroupsForSpots,
+} from '../services/access';
 import { enforceTrashLimit, purgeSpotById } from '../services/spotCleanup';
 
 /** 标签上限（与契约 tags max(20) 一致）：转正自动标签满额时跳过，不挤掉用户标签 */
@@ -36,6 +47,22 @@ export function spotRoutes(deps: AppDeps) {
     WHERE s.owner_id = ? AND s.deleted_at IS NOT NULL
     ORDER BY s.deleted_at DESC
   `);
+  const sharedListStmt = db.prepare(`
+    SELECT s.*,
+           (SELECT COUNT(*) FROM photos p WHERE p.spot_id = s.id) AS photo_count,
+           cp.file_thumb AS cover_thumb,
+           u.username AS owner_username,
+           COALESCE(us.visit_status, 'unvisited') AS user_visit_status
+    FROM spots s
+    JOIN users u ON u.id = s.owner_id
+    JOIN spot_shares sh ON sh.spot_id = s.id
+    JOIN group_members gm ON gm.group_id = sh.group_id AND gm.user_id = ?
+    LEFT JOIN photos cp ON cp.id = s.cover_photo_id
+    LEFT JOIN spot_user_status us ON us.spot_id = s.id AND us.user_id = ?
+    WHERE s.deleted_at IS NULL AND s.owner_id != ?
+    GROUP BY s.id
+    ORDER BY s.created_at DESC
+  `);
   const getStmt = db.prepare(`
     SELECT s.*,
            (SELECT COUNT(*) FROM photos p WHERE p.spot_id = s.id) AS photo_count,
@@ -49,14 +76,21 @@ export function spotRoutes(deps: AppDeps) {
     VALUES (@id, @ownerId, @name, @lat, @lng, @directionsDeg, @fovLengthM, @visitStatus, @kind, @isExplore, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
   `);
 
-  // GET /api/spots —— 当前用户数据 + 服务端筛选；deleted=1 返回本人回收站集合
-  app.get('/spots', (c) => {
-    const user = c.get('user');
-    const params = parseSpotsQuery(c.req.query());
-    let rows = (params.deleted ? deletedListStmt : activeListStmt).all(user.id) as SpotListRow[];
+  const extrasFor = (
+    userId: string,
+    username: string,
+    spotId: string,
+  ): { ownerUsername: string; access: 'owner'; sharedGroups: Array<{ id: string; name: string }> } => ({
+    ownerUsername: username,
+    access: 'owner',
+    sharedGroups: sharedGroupsForSpots(db, userId, [spotId]).get(spotId) ?? [],
+  });
+
+  const applyQuery = (dtos: SpotDTO[], params: ReturnType<typeof parseSpotsQuery>): SpotDTO[] => {
+    let result = dtos;
     if (params.bbox) {
       const bbox = params.bbox;
-      rows = rows.filter((r) => inBbox(r.lat, r.lng, bbox));
+      result = result.filter((s) => inBbox(s.lat, s.lng, bbox));
     }
     if (
       params.q ||
@@ -68,27 +102,62 @@ export function spotRoutes(deps: AppDeps) {
       params.explore ||
       params.tags?.length
     ) {
-      rows = rows.filter((r) =>
-        spotMatchesQuery(
-          {
-            name: r.name,
-            notes: r.notes,
-            tags: JSON.parse(r.tags) as string[],
-            kind: normalizeSpotKind(r.kind),
-            isExplore: r.is_explore === 1,
-            directionsDeg: JSON.parse(r.directions_deg) as number[],
-            focalMin: r.focal_min,
-            focalMax: r.focal_max,
-            visitStatus: normalizeVisitStatus(r.visit_status),
-          },
-          params,
-        ),
-      );
+      result = result.filter((s) => spotMatchesQuery(s, params));
     }
-    return c.json(rows.map(toSpotDTO));
+    return result;
+  };
+
+  // GET /api/spots —— 自己的数据（含回收站）+ 通过组共享给我的未删除机位（active 模式并集）
+  app.get('/spots', (c) => {
+    const user = c.get('user');
+    const params = parseSpotsQuery(c.req.query());
+    if (params.deleted) {
+      const rows = deletedListStmt.all(user.id) as SpotListRow[];
+      const groups = sharedGroupsForSpots(
+        db,
+        user.id,
+        rows.map((r) => r.id),
+      );
+      const dtos = rows.map((r) =>
+        toSpotDTO(r, {
+          ownerUsername: user.username,
+          access: 'owner',
+          sharedGroups: groups.get(r.id) ?? [],
+          visitStatus: normalizeVisitStatus(r.visit_status),
+        }),
+      );
+      return c.json(applyQuery(dtos, params));
+    }
+
+    const ownRows = activeListStmt.all(user.id) as SpotListRow[];
+    const sharedRows = sharedListStmt.all(user.id, user.id, user.id) as Array<
+      SpotListRow & { owner_username: string; user_visit_status: string }
+    >;
+    const allIds = [...ownRows.map((r) => r.id), ...sharedRows.map((r) => r.id)];
+    const groups = sharedGroupsForSpots(db, user.id, allIds);
+    const ownDtos = ownRows.map((r) =>
+      toSpotDTO(r, {
+        ownerUsername: user.username,
+        access: 'owner',
+        sharedGroups: groups.get(r.id) ?? [],
+        visitStatus: normalizeVisitStatus(r.visit_status),
+      }),
+    );
+    const sharedDtos = sharedRows.map((r) =>
+      toSpotDTO(r, {
+        ownerUsername: r.owner_username,
+        access: 'shared',
+        sharedGroups: groups.get(r.id) ?? [],
+        visitStatus: normalizeVisitStatus(r.user_visit_status),
+      }),
+    );
+    const merged = [...ownDtos, ...sharedDtos].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+    return c.json(applyQuery(merged, params));
   });
 
-  // POST /api/spots —— 新机位自动归属当前用户
+  // POST /api/spots —— 新机位自动归属当前用户（所有注册用户都可发布自己的机位）
   app.post('/spots', async (c) => {
     const user = c.get('user');
     const body = await c.req.json().catch(() => null);
@@ -139,17 +208,28 @@ export function spotRoutes(deps: AppDeps) {
       createdAt: spot.created_at,
       updatedAt: spot.updated_at,
     });
-    return c.json(toSpotDTO(getStmt.get(spot.id, user.id) as SpotListRow), 201);
+    const dto = toSpotDTO(getStmt.get(spot.id, user.id) as SpotListRow, {
+      ownerUsername: user.username,
+      access: 'owner',
+      sharedGroups: [],
+    });
+    return c.json(dto, 201);
   });
 
-  // PATCH /api/spots/:id（仅本人的未删除机位可编辑）
+  // PATCH /api/spots/:id —— 仅所有者可编辑（共享成员 403；无关用户 404）
   app.patch('/spots/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
     const existing = db
       .prepare('SELECT * FROM spots WHERE id = ? AND owner_id = ? AND deleted_at IS NULL')
       .get(id, user.id) as SpotRow | undefined;
-    if (!existing) return c.json({ error: '机位不存在' }, 404);
+    if (!existing) {
+      const access = findSpotAccess(db, user.id, id);
+      if (access?.access === 'shared') {
+        return c.json({ error: '只有发布者可以修改该机位' }, 403);
+      }
+      return c.json({ error: '机位不存在' }, 404);
+    }
 
     const body = await c.req.json().catch(() => null);
     const parsed = SpotUpdateInput.safeParse(body);
@@ -167,15 +247,18 @@ export function spotRoutes(deps: AppDeps) {
     }
 
     const sets: string[] = [];
-    const args: Record<string, unknown> = { id, ownerId: user.id, updatedAt: new Date().toISOString() };
+    const args: Record<string, unknown> = {
+      id,
+      ownerId: user.id,
+      updatedAt: new Date().toISOString(),
+    };
 
     // 探索机位（§7.17）三条服务端约束（客户端只负责展示与确认，约束必须在这里兜底）：
     // ① 区域不支持探索（kind='area' 时强制清除）；② 探索态只能未去；
     // ③ 探索 → 正式机位（isExplore 显式 1→0）时自动合并标签「探索转入」（去重、满 20 跳过）。
     const existingIsExplore = existing.is_explore === 1;
     const nextKind = normalizeSpotKind(patch.kind ?? existing.kind);
-    const nextIsExplore =
-      nextKind === 'area' ? false : (patch.isExplore ?? existingIsExplore);
+    const nextIsExplore = nextKind === 'area' ? false : (patch.isExplore ?? existingIsExplore);
     if (nextIsExplore) {
       // 即使本次显式传 visited/shot 也强制回落未去
       patch.visitStatus = 'unvisited';
@@ -202,7 +285,11 @@ export function spotRoutes(deps: AppDeps) {
       ['name', 'name', (v) => v],
       ['lat', 'lat', (v) => v],
       ['lng', 'lng', (v) => v],
-      ['directionsDeg', 'directions_deg', (v) => JSON.stringify(normalizeDirectionsDeg((v as unknown[]) ?? []))],
+      [
+        'directionsDeg',
+        'directions_deg',
+        (v) => JSON.stringify(normalizeDirectionsDeg((v as unknown[]) ?? [])),
+      ],
       ['fovLengthM', 'fov_length_m', (v) => v],
       ['visitStatus', 'visit_status', (v) => v],
       ['kind', 'kind', (v) => v],
@@ -224,11 +311,60 @@ export function spotRoutes(deps: AppDeps) {
         `UPDATE spots SET ${sets.join(', ')}, updated_at = @updatedAt WHERE id = @id AND owner_id = @ownerId`,
       ).run(args);
     }
-    return c.json(toSpotDTO(getStmt.get(id, user.id) as SpotListRow));
+    const dto = toSpotDTO(
+      getStmt.get(id, user.id) as SpotListRow,
+      extrasFor(user.id, user.username, id),
+    );
+    return c.json(dto);
   });
 
-  // DELETE /api/spots/:id —— 软删除（回收站）；照片记录与文件原样保留，可恢复。
-  // 删除后按 TRASH_KEEP_PER_USER（默认 20）自动彻底删除最旧的超额条目。
+  // PATCH /api/spots/:id/status —— 当前可访问用户修改「自己的」拍摄状态（Phase 2）
+  app.patch('/spots/:id/status', async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id');
+    const visible = findVisibleSpot(db, user.id, id);
+    if (!visible) return c.json({ error: '机位不存在' }, 404);
+    if (visible.row.deleted_at != null) {
+      return c.json({ error: '回收站中的机位不可修改拍摄状态' }, 400);
+    }
+    const body = await c.req.json().catch(() => null);
+    const parsed = SpotStatusInput.safeParse(body);
+    if (!parsed.success) return badRequest(c, parsed.error);
+    // 探索机位只能未去（与 PATCH 保持同一规则）
+    const nextStatus =
+      visible.row.kind === 'spot' && visible.row.is_explore === 1
+        ? 'unvisited'
+        : parsed.data.visitStatus;
+    const now = new Date().toISOString();
+    if (visible.access === 'owner') {
+      db.prepare('UPDATE spots SET visit_status = ?, updated_at = ? WHERE id = ? AND owner_id = ?').run(
+        nextStatus,
+        now,
+        id,
+        user.id,
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO spot_user_status (spot_id, user_id, visit_status, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(spot_id, user_id) DO UPDATE SET
+           visit_status = excluded.visit_status,
+           updated_at = excluded.updated_at`,
+      ).run(id, user.id, nextStatus, now);
+    }
+    const reloaded = findVisibleSpot(db, user.id, id)!;
+    const groups = sharedGroupsForSpots(db, user.id, [id]).get(id) ?? [];
+    return c.json(
+      toSpotDTO(reloaded.row, {
+        ownerUsername: reloaded.ownerUsername,
+        access: reloaded.access,
+        sharedGroups: groups,
+        visitStatus: reloaded.visitStatus,
+      }),
+    );
+  });
+
+  // DELETE /api/spots/:id —— 软删除（回收站）；仅所有者
   app.delete('/spots/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
@@ -238,12 +374,18 @@ export function spotRoutes(deps: AppDeps) {
         'UPDATE spots SET deleted_at = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL',
       )
       .run(now, now, id, user.id);
-    if (info.changes === 0) return c.json({ error: '机位不存在' }, 404);
+    if (info.changes === 0) {
+      const access = findSpotAccess(db, user.id, id);
+      if (access?.access === 'shared') {
+        return c.json({ error: '只有发布者可以删除该机位' }, 403);
+      }
+      return c.json({ error: '机位不存在' }, 404);
+    }
     await enforceTrashLimit(db, deps.mediaDir, user.id, getTrashKeepPerUser(deps));
     return c.body(null, 204);
   });
 
-  // POST /api/spots/:id/restore —— 从回收站恢复（仅本人）
+  // POST /api/spots/:id/restore —— 从回收站恢复（仅所有者）
   app.post('/spots/:id/restore', (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
@@ -252,18 +394,32 @@ export function spotRoutes(deps: AppDeps) {
         'UPDATE spots SET deleted_at = NULL, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL',
       )
       .run(new Date().toISOString(), id, user.id);
-    if (info.changes === 0) return c.json({ error: '机位不在回收站中' }, 404);
-    return c.json(toSpotDTO(getStmt.get(id, user.id) as SpotListRow));
+    if (info.changes === 0) {
+      const access = findSpotAccess(db, user.id, id);
+      if (access?.access === 'shared') {
+        return c.json({ error: '只有发布者可以恢复该机位' }, 403);
+      }
+      return c.json({ error: '机位不在回收站中' }, 404);
+    }
+    return c.json(
+      toSpotDTO(getStmt.get(id, user.id) as SpotListRow, extrasFor(user.id, user.username, id)),
+    );
   });
 
-  // POST /api/spots/:id/purge —— 彻底删除：级联删照片记录 + 清三档文件，不可恢复（仅本人）
+  // POST /api/spots/:id/purge —— 彻底删除（仅所有者）：级联删照片记录 + 清三档文件
   app.post('/spots/:id/purge', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
     const existing = db
       .prepare('SELECT id FROM spots WHERE id = ? AND owner_id = ?')
       .get(id, user.id);
-    if (!existing) return c.json({ error: '机位不存在' }, 404);
+    if (!existing) {
+      const access = findSpotAccess(db, user.id, id);
+      if (access?.access === 'shared') {
+        return c.json({ error: '只有发布者可以彻底删除该机位' }, 403);
+      }
+      return c.json({ error: '机位不存在' }, 404);
+    }
     await purgeSpotById(db, deps.mediaDir, id);
     return c.body(null, 204);
   });

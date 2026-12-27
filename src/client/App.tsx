@@ -8,6 +8,8 @@ import FilterBar from './components/FilterBar';
 import SpotCard from './components/SpotCard';
 import ExportPanel from './components/ExportPanel';
 import AccountModal from './components/AccountModal';
+import GroupPanel from './components/GroupPanel';
+import ShareSpotModal from './components/ShareSpotModal';
 import UpdatePrompt from './components/UpdatePrompt';
 import SvgFilters from './components/SvgFilters';
 import { useAuth } from './hooks/useAuth';
@@ -44,7 +46,7 @@ interface MovingState {
 export default function App() {
   const { user } = useAuth();
   const spotsQuery = useSpots();
-  const { create, update, remove, restore, purge } = useSpotMutations();
+  const { create, update, remove, restore, purge, setStatus } = useSpotMutations();
 
   /** 底图选择：null = 尚未手动选择（按配置派生默认；2026-12-02 起默认天地图，无 Key 回落标准） */
   const [layer, setLayer] = useState<BaseLayer | null>(null);
@@ -63,6 +65,8 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [shareSpotId, setShareSpotId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [trashMode, setTrashMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -151,13 +155,25 @@ export default function App() {
     () => (hasFilter ? mapSpots.filter((s) => spotMatchesQuery(s, filter)) : mapSpots),
     [mapSpots, filter, hasFilter],
   );
-  /** 导出候选（§7.14）：始终基于未删除机位（回收站条目不参与导出），随当前筛选联动 */
+  /** 自己的未删除机位（Phase 2：导出仅限自己的机位，不含共享给自己的） */
+  const ownActiveSpots = useMemo(
+    () => activeSpots.filter((s) => s.access === 'owner'),
+    [activeSpots],
+  );
+  /** 导出候选（§7.14）：始终基于自己的未删除机位（回收站条目不参与导出），随当前筛选联动 */
   const exportableIds = useMemo(
     () =>
-      (hasFilter ? activeSpots.filter((s) => spotMatchesQuery(s, filter)) : activeSpots).map((s) => s.id),
-    [activeSpots, filter, hasFilter],
+      (hasFilter
+        ? ownActiveSpots.filter((s) => spotMatchesQuery(s, filter))
+        : ownActiveSpots
+      ).map((s) => s.id),
+    [ownActiveSpots, filter, hasFilter],
   );
   const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
+  const shareSpot = useMemo(
+    () => (shareSpotId ? activeSpots.find((s) => s.id === shareSpotId && s.access === 'owner') ?? null : null),
+    [shareSpotId, activeSpots],
+  );
 
   /** 标记类型计数（§7.16/§7.17）：类型 chips 上的「机位 N / 区域 M」，探索单独计数不重叠 */
   const kindCounts = useMemo(() => {
@@ -237,10 +253,10 @@ export default function App() {
     update.mutate({ id: selected.id, patch: { fovLengthM: m } }, { onError: flashError });
   };
 
-  /** 拍摄状态（队列③）：详情一键切换，即时 PATCH（手动标记，绝不从样张推导） */
+  /** 拍摄状态（队列③ + Phase 2）：详情一键切换；共享成员只更新自己的状态 */
   const setVisitStatus = (status: VisitStatus) => {
     if (!selected) return;
-    update.mutate({ id: selected.id, patch: { visitStatus: status } }, { onError: flashError });
+    setStatus.mutate({ id: selected.id, visitStatus: status }, { onError: flashError });
   };
 
   /** 区域↔机位互转（§7.16）：即时 PATCH kind，转换后打开编辑表单（转机位时可补朝向/焦段） */
@@ -1000,6 +1016,11 @@ export default function App() {
               setFormTarget({ lat: selected.lat, lng: selected.lng, spot: selected });
             }}
             onDelete={() => deleteSpot(selected.id)}
+            onShare={
+              selected.access === 'owner' && selected.deletedAt == null
+                ? () => setShareSpotId(selected.id)
+                : undefined
+            }
             onRestore={() => void restoreSpots([selected.id])}
             onPurge={() => void purgeSpots([selected.id])}
             onUpload={(files) => photoMuts.upload.mutate(files, { onError: flashError })}
@@ -1012,6 +1033,7 @@ export default function App() {
       {selected && viewingPhoto && (
         <PhotoViewer
           photo={viewingPhoto}
+          readOnly={selected.access !== 'owner'}
           onClose={() => setViewingPhotoId(null)}
           onUpdate={(patch) =>
             photoMuts.update.mutate(
@@ -1155,15 +1177,26 @@ export default function App() {
         />
       )}
 
-      {/* 账号（Phase 1）：用户信息 / 备份我的数据（本地 ZIP）/ 修改密码 / 退出登录 */}
-      {accountOpen && <AccountModal onClose={() => setAccountOpen(false)} />}
+      {/* 账号（Phase 1/2）：用户信息 / 备份导出与导入 / 我的组 / 修改密码 / 退出登录 */}
+      {accountOpen && (
+        <AccountModal
+          onClose={() => setAccountOpen(false)}
+          onOpenGroups={() => setGroupsOpen(true)}
+        />
+      )}
 
-      {/* 导出机位（§7.14）：回收站模式下「当前筛选命中」无意义，强制「全部未删除」 */}
+      {/* 我的组（Phase 2） */}
+      {groupsOpen && <GroupPanel onClose={() => setGroupsOpen(false)} />}
+
+      {/* 分享机位到组（Phase 2，仅所有者） */}
+      {shareSpot && <ShareSpotModal spot={shareSpot} onClose={() => setShareSpotId(null)} />}
+
+      {/* 导出机位（§7.14）：仅自己的未删除机位；回收站模式下强制全部 */}
       {exportOpen && (
         <ExportPanel
           onClose={() => setExportOpen(false)}
           filteredIds={exportableIds}
-          totalCount={activeSpots.length}
+          totalCount={ownActiveSpots.length}
           hasFilter={hasFilter && !trashMode}
         />
       )}

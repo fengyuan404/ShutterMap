@@ -5,6 +5,7 @@ import { MEDIA_VARIANTS } from '../../shared/api';
 import type { MediaVariant } from '../../shared/api';
 import type { AppDeps } from '../mappers';
 import type { ApiEnv } from '../services/auth';
+import { findPhotoAccess } from '../services/access';
 
 const MIME: Record<string, string> = {
   '.webp': 'image/webp',
@@ -15,18 +16,11 @@ const MIME: Record<string, string> = {
   '.heif': 'image/heif',
 };
 
-interface MediaRow {
-  id: string;
-  file_original: string | null;
-  file_web: string;
-  file_thumb: string;
-}
-
 /**
- * 受保护媒体端点（Phase 1，ADR 0004）：`GET /api/media/:photoId/:variant`
- * - 需登录（全局认证中间件）；且照片所属机位必须属于当前用户；无权限/不存在统一 404
- * - variant: web | thumb | original；不再暴露公开 /media/* 静态目录
- * - Cache-Control: private, no-store（保守策略，避免退出/撤销后缓存残留）
+ * 受保护媒体端点（Phase 1 + Phase 2）：
+ * - 所有者：web/thumb/original 均可（含回收站机位）；
+ * - 共享成员（Phase 2）：仅未删除机位的 web/thumb；请求 original 返回 403；
+ * - 无关用户 404；`Cache-Control: private, no-store`。
  */
 export function mediaRoutes(deps: AppDeps) {
   const { db } = deps;
@@ -40,17 +34,14 @@ export function mediaRoutes(deps: AppDeps) {
       return c.json({ error: '媒体不存在' }, 404);
     }
 
-    const row = db
-      .prepare(
-        `SELECT p.id, p.file_original, p.file_web, p.file_thumb
-         FROM photos p
-         JOIN spots s ON s.id = p.spot_id
-         WHERE p.id = ? AND s.owner_id = ?`,
-      )
-      .get(photoId, user.id) as MediaRow | undefined;
-    if (!row) return c.json({ error: '媒体不存在' }, 404);
-
+    const found = findPhotoAccess(db, user.id, photoId);
+    if (!found) return c.json({ error: '媒体不存在' }, 404);
     const v = variant as MediaVariant;
+    if (v === 'original' && found.access !== 'owner') {
+      return c.json({ error: '共享机位不提供原图' }, 403);
+    }
+
+    const row = found.photo;
     const rel =
       v === 'original'
         ? row.file_original

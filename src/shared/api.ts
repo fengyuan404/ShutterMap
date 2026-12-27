@@ -5,7 +5,15 @@
 import { z } from 'zod';
 import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M } from './fov';
 import { DIRECTION_SECTORS, SPOT_KINDS, VISIT_STATUSES } from './types';
-import type { DirectionSector, FilterQuery, PhotoExif, SpotKind, VisitStatus } from './types';
+import type {
+  DirectionSector,
+  FilterQuery,
+  GroupRole,
+  PhotoExif,
+  SpotAccess,
+  SpotKind,
+  VisitStatus,
+} from './types';
 
 // ---------------------------------------------------------------------------
 // 账号与认证（Phase 1，ADR 0001/0004）
@@ -38,6 +46,88 @@ export interface UserDTO {
   username: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// 组与共享（Phase 2，ADR 0005）
+// ---------------------------------------------------------------------------
+
+export const GroupCreateInput = z.object({
+  name: z.string().trim().min(1, '组名不能为空').max(60),
+  description: z.string().max(300).default(''),
+});
+export type GroupCreateInput = z.infer<typeof GroupCreateInput>;
+
+export const GroupUpdateInput = z.object({
+  name: z.string().trim().min(1).max(60).optional(),
+  description: z.string().max(300).optional(),
+});
+export type GroupUpdateInput = z.infer<typeof GroupUpdateInput>;
+
+/** 生成邀请码的选项：默认 7 天有效、不限次数；maxUses 可限制使用次数 */
+export const InviteCreateInput = z.object({
+  expiresInDays: z.number().int().min(1).max(30).optional(),
+  maxUses: z.number().int().min(1).max(1000).nullable().optional(),
+});
+export type InviteCreateInput = z.infer<typeof InviteCreateInput>;
+
+export const InviteRedeemInput = z.object({
+  code: z.string().trim().min(4).max(64),
+});
+export type InviteRedeemInput = z.infer<typeof InviteRedeemInput>;
+
+export const GroupMemberRoleInput = z.object({
+  role: z.enum(['admin', 'member']),
+});
+export type GroupMemberRoleInput = z.infer<typeof GroupMemberRoleInput>;
+
+export const SpotShareInput = z.object({
+  groupId: z.string().min(1),
+});
+export type SpotShareInput = z.infer<typeof SpotShareInput>;
+
+export const SpotStatusInput = z.object({
+  visitStatus: z.enum(VISIT_STATUSES),
+});
+export type SpotStatusInput = z.infer<typeof SpotStatusInput>;
+
+export interface GroupDTO {
+  id: string;
+  name: string;
+  description: string;
+  ownerId: string;
+  ownerName: string;
+  myRole: GroupRole;
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GroupMemberDTO {
+  userId: string;
+  username: string;
+  role: GroupRole;
+  joinedAt: string;
+}
+
+export interface GroupDetailDTO {
+  group: GroupDTO;
+  members: GroupMemberDTO[];
+}
+
+export interface GroupInviteDTO {
+  code: string;
+  groupId: string;
+  expiresAt: string | null;
+  maxUses: number | null;
+  usedCount: number;
+  createdAt: string;
+}
+
+export interface SpotShareDTO {
+  groupId: string;
+  groupName: string;
+  createdAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +168,13 @@ export type SpotUpdateInput = z.infer<typeof SpotUpdateInput>;
 
 export interface SpotDTO {
   id: string;
+  /** 所有者用户 id / 用户名（Phase 2 共享展示用；不含邮箱） */
+  ownerId: string;
+  ownerUsername: string;
+  /** 当前用户身份：owner=自己的机位 / shared=通过组共享可见（只读 + 自己的拍摄状态） */
+  access: SpotAccess;
+  /** 与当前用户相关的共享来源组：所有者=该机位分享到的自己所在组；共享成员=授予访问权的组 */
+  sharedGroups: Array<{ id: string; name: string }>;
   name: string;
   lat: number;
   lng: number;
@@ -88,7 +185,7 @@ export interface SpotDTO {
   directionsDeg: number[];
   /** FOV 锥长（米，队列②）；null=默认（DEFAULT_FOV_LENGTH_M），固定不随缩放 */
   fovLengthM: number | null;
-  /** 拍摄状态（队列③）：手动标记，默认 unvisited */
+  /** 拍摄状态（队列③；Phase 2 起为「当前用户视角」的个人状态：共享成员互不影响） */
   visitStatus: VisitStatus;
   focalMin: number | null;
   focalMax: number | null;

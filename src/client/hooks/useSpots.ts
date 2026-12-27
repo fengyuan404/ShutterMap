@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import type { SpotCreateInput, SpotUpdateInput } from '../../shared/api';
+import type { VisitStatus } from '../../shared/types';
 
 /** 机位全量列表（§4：个人量级一次拉取 + 内存过滤） */
 export function useSpots() {
@@ -43,6 +44,11 @@ export function useSpotMutations() {
     mutationFn: (ids: string[]) => Promise.all(ids.map((id) => api.purgeSpot(id))),
     onSuccess: invalidate,
   });
+  const setStatus = useMutation({
+    mutationFn: ({ id, visitStatus }: { id: string; visitStatus: VisitStatus }) =>
+      api.setSpotStatus(id, visitStatus),
+    onSuccess: invalidate,
+  });
 
-  return { create, update, remove, restore, purge };
+  return { create, update, remove, restore, purge, setStatus };
 }

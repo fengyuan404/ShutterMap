@@ -1,7 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import type { PhotoDTO, SpotDTO, UserDTO } from '../shared/api';
 import { SPOT_KINDS, VISIT_STATUSES } from '../shared/types';
-import type { PhotoExif, SpotKind, VisitStatus } from '../shared/types';
+import type { PhotoExif, SpotAccess, SpotKind, VisitStatus } from '../shared/types';
 import type { Geocoder } from './services/geocoder';
 import type { Metrics } from './services/metrics';
 import type { RateLimiter } from './services/rateLimit';
@@ -93,16 +93,29 @@ export const normalizeVisitStatus = (raw: string): VisitStatus =>
 export const normalizeSpotKind = (raw: string): SpotKind =>
   (SPOT_KINDS as readonly string[]).includes(raw) ? (raw as SpotKind) : 'spot';
 
-/** DB 行 → SpotDTO（§6.3：图片字段返回完整相对 URL） */
-export function toSpotDTO(row: SpotListRow): SpotDTO {
+export interface SpotDTOExtras {
+  /** 所有者用户名（Phase 2 共享展示；自己机位可传当前用户名） */
+  ownerUsername?: string;
+  access?: SpotAccess;
+  sharedGroups?: Array<{ id: string; name: string }>;
+  /** 当前用户视角的拍摄状态（共享成员读 spot_user_status） */
+  visitStatus?: VisitStatus;
+}
+
+/** DB 行 → SpotDTO（§6.3：图片字段返回完整相对 URL；Phase 2 增加 owner/access/共享组） */
+export function toSpotDTO(row: SpotListRow, extras: SpotDTOExtras = {}): SpotDTO {
   return {
     id: row.id,
+    ownerId: row.owner_id ?? '',
+    ownerUsername: extras.ownerUsername ?? '',
+    access: extras.access ?? 'owner',
+    sharedGroups: extras.sharedGroups ?? [],
     name: row.name,
     lat: row.lat,
     lng: row.lng,
     directionsDeg: parseDirectionsDeg(row.directions_deg),
     fovLengthM: row.fov_length_m,
-    visitStatus: normalizeVisitStatus(row.visit_status),
+    visitStatus: extras.visitStatus ?? normalizeVisitStatus(row.visit_status),
     kind: normalizeSpotKind(row.kind),
     isExplore: row.is_explore === 1,
     focalMin: row.focal_min,

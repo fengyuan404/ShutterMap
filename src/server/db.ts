@@ -155,6 +155,64 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     },
   },
+  {
+    version: 3,
+    name: 'groups_and_sharing',
+    up(db) {
+      // Phase 2（组与共享）：组、成员、邀请码、机位分享、每人独立拍摄状态。
+      // 注意表名用 spot_groups（GROUP 是 SQL 关键字；避免 groups 在某些上下文冲突）。
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS spot_groups (
+          id          TEXT PRIMARY KEY,
+          name        TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          owner_id    TEXT NOT NULL REFERENCES users(id),
+          created_at  TEXT NOT NULL,
+          updated_at  TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS group_members (
+          group_id  TEXT NOT NULL REFERENCES spot_groups(id) ON DELETE CASCADE,
+          user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          role      TEXT NOT NULL DEFAULT 'member',
+          joined_at TEXT NOT NULL,
+          PRIMARY KEY (group_id, user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS group_invites (
+          code       TEXT PRIMARY KEY,
+          group_id   TEXT NOT NULL REFERENCES spot_groups(id) ON DELETE CASCADE,
+          created_by TEXT NOT NULL REFERENCES users(id),
+          expires_at TEXT,
+          max_uses   INTEGER,
+          used_count INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS spot_shares (
+          spot_id    TEXT NOT NULL REFERENCES spots(id) ON DELETE CASCADE,
+          group_id   TEXT NOT NULL REFERENCES spot_groups(id) ON DELETE CASCADE,
+          shared_by  TEXT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (spot_id, group_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS spot_user_status (
+          spot_id      TEXT NOT NULL REFERENCES spots(id) ON DELETE CASCADE,
+          user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          visit_status TEXT NOT NULL DEFAULT 'unvisited',
+          updated_at   TEXT NOT NULL,
+          PRIMARY KEY (spot_id, user_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_spot_groups_owner ON spot_groups(owner_id);
+        CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members(user_id);
+        CREATE INDEX IF NOT EXISTS idx_group_invites_group ON group_invites(group_id);
+        CREATE INDEX IF NOT EXISTS idx_spot_shares_group ON spot_shares(group_id);
+        CREATE INDEX IF NOT EXISTS idx_spot_user_status_user ON spot_user_status(user_id);
+      `);
+    },
+  },
 ];
 
 /** 当前程序支持的最新 schema 版本（= 最后一次迁移的 version） */

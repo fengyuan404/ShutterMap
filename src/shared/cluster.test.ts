@@ -4,6 +4,10 @@ import type { SpotDTO } from './api';
 
 const spot = (over: Partial<SpotDTO> = {}): SpotDTO => ({
   id: 's1',
+  ownerId: 'owner0001',
+  ownerUsername: 'owner',
+  access: 'owner',
+  sharedGroups: [],
   name: '',
   lat: 0,
   lng: 0,

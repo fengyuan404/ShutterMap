@@ -31,7 +31,9 @@ export function exportRoutes(deps: AppDeps) {
       rows = rows.filter((r) => want.has(r.id));
     }
     if (rows.length === 0) return c.json({ error: '没有可导出的机位' }, 400);
-    const spots = rows.map(toSpotDTO);
+    const spots = rows.map((r) =>
+      toSpotDTO(r, { ownerUsername: user.username, access: 'owner' }),
+    );
 
     if (params.format === 'amap') {
       const buf = buildAmapXlsx(spots, params.folder ?? AMAP_DEFAULT_FOLDER);
