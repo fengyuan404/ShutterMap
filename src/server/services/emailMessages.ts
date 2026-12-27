@@ -35,7 +35,7 @@ export function normalizePublicUrl(raw: string): string {
 
 export function buildActionUrl(
   publicUrl: string,
-  pathname: '/verify-email' | '/reset-password' | '/confirm-email',
+  pathname: '/reset-password' | '/confirm-email',
   token: string,
 ): string {
   return `${normalizePublicUrl(publicUrl)}${pathname}?token=${encodeURIComponent(token)}`;
@@ -66,27 +66,28 @@ function wrapHtml(title: string, body: string): string {
   );
 }
 
-export function buildVerifyEmailMessage(input: {
+export function buildVerificationCodeMessage(input: {
   to: string;
-  username: string;
-  url: string;
-  ttlHours: number;
+  username?: string;
+  code: string;
+  ttlMinutes: number;
 }): MailMessage {
-  const subject = `验证你的 ${EMAIL_BRAND} 邮箱`;
-  const name = input.username || '你好';
+  const subject = `你的 ${EMAIL_BRAND} 邮箱验证码`;
+  const greeting = input.username ? `${input.username}，你好：` : '你好：';
   const text =
-    `${name}，你好：\n\n` +
-    `欢迎注册 ${EMAIL_BRAND}。请点击下面的链接验证你的邮箱（${input.ttlHours} 小时内有效）：\n\n` +
-    `${input.url}\n\n` +
+    `${greeting}\n\n` +
+    `你正在注册或验证 ${EMAIL_BRAND} 账号邮箱，验证码为：\n\n` +
+    `${input.code}\n\n` +
+    `验证码 ${input.ttlMinutes} 分钟内有效，请勿泄露给他人。\n` +
     `如果这不是你本人的操作，请忽略这封邮件。\n\n— ${EMAIL_BRAND}`;
   const html = wrapHtml(
     subject,
-    paragraph(`${escapeHtml(name)}，你好：`) +
+    paragraph(escapeHtml(greeting)) +
+      paragraph(`你正在注册或验证 ${EMAIL_BRAND} 账号邮箱，验证码为：`) +
+      `<p style="margin:16px 0;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:6px;color:#b8841a;">${escapeHtml(input.code)}</p>` +
       paragraph(
-        `欢迎注册 ${EMAIL_BRAND}。请点击下面的按钮验证你的邮箱（${input.ttlHours} 小时内有效）：`,
-      ) +
-      linkBlock(input.url, '验证邮箱') +
-      paragraph('如果这不是你本人的操作，请忽略这封邮件。'),
+        `验证码 ${input.ttlMinutes} 分钟内有效，请勿泄露给他人。如果这不是你本人的操作，请忽略这封邮件。`,
+      ),
   );
   return { to: input.to, subject, text, html };
 }

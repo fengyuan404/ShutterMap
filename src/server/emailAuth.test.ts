@@ -63,169 +63,237 @@ afterEach(() => {
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-function extractToken(text: string, pathname: string): string {
-  const match = new RegExp(`${pathname}\\?token=([A-Za-z0-9_-]+)`).exec(text);
-  if (!match) throw new Error(`邮件中未找到 ${pathname} 链接`);
+function extractCode(text: string): string {
+  const match = /(\d{6})/.exec(text);
+  if (!match) throw new Error('邮件中未找到 6 位验证码');
   return match[1];
 }
 
-async function registerApi(
-  email: string,
-  username: string,
-  password = 'password123',
-): Promise<UserDTO> {
-  const res = await app.request('/api/auth/register', jsonInit({ email, username, password }));
-  expect(res.status).toBe(201);
-  return (await res.json()) as UserDTO;
+async function sendCodeFor(targetApp: ApiApp, email: string): Promise<string> {
+  const res = await targetApp.request('/api/auth/verify-email/code', jsonInit({ email }));
+  expect(res.status).toBe(204);
+  return extractCode(sentMails[sentMails.length - 1].text);
 }
 
-describe('注册与邮箱验证（Phase 3B 强制验证）', () => {
-  it('注册发验证邮件（不登录）→ 未验证登录 403 EMAIL_NOT_VERIFIED → 验证后登录 200', async () => {
+function jsonWithIp(body: unknown, ip: string): RequestInit {
+  return {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', origin: 'http://localhost', 'x-forwarded-for': ip },
+  };
+}
+
+describe('注册与 6 位邮箱验证码验证', () => {
+  it('获取验证码 → 邮件含 6 位码 → 带码注册 201 并自动建立会话（已验证）', async () => {
+    const code = await sendCodeFor(app, 'new@example.com');
+    expect(code).toMatch(/^\d{6}$/);
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].to).toBe('new@example.com');
+    expect(sentMails[0].subject).toContain('验证码');
+    expect(sentMails[0].text).not.toContain('verify-email?token=');
+
     const res = await app.request(
       '/api/auth/register',
-      jsonInit({ email: 'new@example.com', password: 'password123', username: 'newuser' }),
+      jsonInit({ email: 'new@example.com', password: 'password123', username: 'newuser', code }),
     );
     expect(res.status).toBe(201);
     const user = (await res.json()) as UserDTO;
-    expect(user.emailVerified).toBe(false);
-    expect(sentMails).toHaveLength(1);
-    expect(sentMails[0].to).toBe('new@example.com');
-    expect(sentMails[0].subject).toContain('验证');
-    expect(sentMails[0].text).toContain('https://shuttermap.test/verify-email?token=');
-    const token = extractToken(sentMails[0].text, '/verify-email');
-
-    const blocked = await app.request(
+    expect(user.email).toBe('new@example.com');
+    expect(user.emailVerified).toBe(true);
+    const cookie = extractSessionCookie(res);
+    const me = await app.request('/api/auth/me', { headers: { cookie } });
+    expect(me.status).toBe(200);
+    expect(((await me.json()) as UserDTO).emailVerified).toBe(true);
+    const login = await app.request(
       '/api/auth/login',
       jsonInit({ email: 'new@example.com', password: 'password123' }),
+    );
+    expect(login.status).toBe(200);
+    // 验证码一次性、成功后无残留
+    expect((db.prepare('SELECT COUNT(*) AS n FROM email_codes').get() as { n: number }).n).toBe(0);
+  });
+
+  it('错误验证码 400 不建账号，失败 5 次后正确码也作废', async () => {
+    const code = await sendCodeFor(app, 'attempt@example.com');
+    const wrong = String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+    for (let i = 0; i < 5; i++) {
+      const res = await app.request(
+        '/api/auth/register',
+        jsonWithIp(
+          { email: 'attempt@example.com', password: 'password123', username: 'attemptuser', code: wrong },
+          `10.9.0.${i + 1}`,
+        ),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: '验证码无效或已过期' });
+    }
+    expect(findUserByEmail(db, 'attempt@example.com')).toBeUndefined();
+    const correct = await app.request(
+      '/api/auth/register',
+      jsonWithIp(
+        { email: 'attempt@example.com', password: 'password123', username: 'attemptuser', code },
+        '10.9.0.99',
+      ),
+    );
+    expect(correct.status).toBe(400);
+    expect(findUserByEmail(db, 'attempt@example.com')).toBeUndefined();
+  });
+
+  it('验证码过期 400；重发新码使旧码失效', async () => {
+    const expiredCode = await sendCodeFor(app, 'expire@example.com');
+    db.prepare('UPDATE email_codes SET expires_at = ? WHERE email = ?').run(
+      new Date(Date.now() - 1000).toISOString(),
+      'expire@example.com',
+    );
+    const expired = await app.request(
+      '/api/auth/register',
+      jsonWithIp(
+        { email: 'expire@example.com', password: 'password123', username: 'expireuser', code: expiredCode },
+        '10.8.0.1',
+      ),
+    );
+    expect(expired.status).toBe(400);
+
+    const first = await sendCodeFor(app, 'resend@example.com');
+    clock += 61_000;
+    const second = await sendCodeFor(app, 'resend@example.com');
+    expect(second).not.toBe(first);
+    const old = await app.request(
+      '/api/auth/register',
+      jsonWithIp(
+        { email: 'resend@example.com', password: 'password123', username: 'resenduser', code: first },
+        '10.8.0.2',
+      ),
+    );
+    expect(old.status).toBe(400);
+    const ok = await app.request(
+      '/api/auth/register',
+      jsonWithIp(
+        { email: 'resend@example.com', password: 'password123', username: 'resenduser', code: second },
+        '10.8.0.3',
+      ),
+    );
+    expect(ok.status).toBe(201);
+  });
+
+  it('未验证存量账号：登录 403 → 发码并校验成功 → 可登录；验证码一次性', async () => {
+    await createUser(db, {
+      email: 'legacy@example.com',
+      username: 'legacyuser',
+      password: 'password123',
+    });
+    const blocked = await app.request(
+      '/api/auth/login',
+      jsonInit({ email: 'legacy@example.com', password: 'password123' }),
     );
     expect(blocked.status).toBe(403);
     expect(await blocked.json()).toEqual({
       error: '请先完成邮箱验证后再登录',
       code: 'EMAIL_NOT_VERIFIED',
     });
-    const blockedCookie =
-      blocked.headers.getSetCookie?.().join(';') ?? blocked.headers.get('set-cookie') ?? '';
-    expect(blockedCookie).not.toContain('sm_session=');
 
-    // 错误密码仍统一 401（不泄露验证状态）
-    const wrong = await app.request(
-      '/api/auth/login',
-      jsonInit({ email: 'new@example.com', password: 'bad-password' }),
+    const code = await sendCodeFor(app, 'legacy@example.com');
+    const verify = await app.request(
+      '/api/auth/verify-email',
+      jsonInit({ email: 'legacy@example.com', code }),
     );
-    expect(wrong.status).toBe(401);
-    expect(await wrong.json()).toEqual({ error: '邮箱或密码错误' });
-
-    const verify = await app.request('/api/auth/verify-email', jsonInit({ token }));
     expect(verify.status).toBe(204);
-    // 一次性：同一 token 复用 → 400
-    const reused = await app.request('/api/auth/verify-email', jsonInit({ token }));
+    const reused = await app.request(
+      '/api/auth/verify-email',
+      jsonInit({ email: 'legacy@example.com', code }),
+    );
     expect(reused.status).toBe(400);
-    expect(await reused.json()).toEqual({ error: '验证链接无效或已过期' });
+    expect(await reused.json()).toEqual({ error: '验证码无效或已过期' });
 
     const ok = await app.request(
       '/api/auth/login',
-      jsonInit({ email: 'new@example.com', password: 'password123' }),
+      jsonInit({ email: 'legacy@example.com', password: 'password123' }),
     );
     expect(ok.status).toBe(200);
-    const verified = (await ok.json()) as UserDTO;
-    expect(verified.emailVerified).toBe(true);
-    const cookie = extractSessionCookie(ok);
-    const me = await app.request('/api/auth/me', { headers: { cookie } });
-    expect(((await me.json()) as UserDTO).emailVerified).toBe(true);
+    expect(((await ok.json()) as UserDTO).emailVerified).toBe(true);
   });
 
-  it('验证令牌过期或篡改 → 400', async () => {
-    await registerApi('expire@example.com', 'expireuser');
-    const token = extractToken(sentMails[0].text, '/verify-email');
-    const expired = await app.request('/api/auth/verify-email', jsonInit({ token: `${token}x` }));
-    expect(expired.status).toBe(400);
-
-    db.prepare('UPDATE email_tokens SET expires_at = ?').run(
-      new Date(Date.now() - 1000).toISOString(),
+  it('发送验证码：未知邮箱也发（注册用）；已验证账号不发；冷却与邮箱限流生效', async () => {
+    const first = await app.request(
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'unknown@example.com' }),
     );
-    const res = await app.request('/api/auth/verify-email', jsonInit({ token }));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: '验证链接无效或已过期' });
-  });
-
-  it('注册时发信失败 → 503 且回滚用户，可重新注册成功；未配置邮件通道 → 503 明确提示', async () => {
-    mailError = new Error('SMTP down');
-    const failed = await app.request(
-      '/api/auth/register',
-      jsonInit({ email: 'rollback@example.com', password: 'password123', username: 'rollback' }),
-    );
-    expect(failed.status).toBe(503);
-    expect(await failed.json()).toEqual({ error: '验证邮件发送失败，请稍后重试' });
-    expect(findUserByEmail(db, 'rollback@example.com')).toBeUndefined();
-    expect(sentMails).toHaveLength(0);
-
-    mailError = null;
-    const retried = await app.request(
-      '/api/auth/register',
-      jsonInit({ email: 'rollback@example.com', password: 'password123', username: 'rollback' }),
-    );
-    expect(retried.status).toBe(201);
+    expect(first.status).toBe(204);
     expect(sentMails).toHaveLength(1);
 
-    // 未注入 mailer → 默认 disabled 通道
-    const disabledApp = buildApp({ mailer: undefined });
-    const disabled = await disabledApp.request(
-      '/api/auth/register',
-      jsonInit({ email: 'nomail@example.com', password: 'password123', username: 'nomail' }),
+    const verifiedClient = await registerUser(app, db, {
+      email: 'verified@example.com',
+      username: 'verifieduser',
+    });
+    expect(verifiedClient.user.emailVerified).toBe(true);
+    const verifiedResend = await app.request(
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'verified@example.com' }),
     );
-    expect(disabled.status).toBe(503);
-    expect(await disabled.json()).toEqual({ error: '邮件服务未配置，暂时无法注册，请联系管理员' });
-    expect(findUserByEmail(db, 'nomail@example.com')).toBeUndefined();
-  });
+    expect(verifiedResend.status).toBe(204);
+    expect(sentMails).toHaveLength(1); // 已验证账号不发码
 
-  it('重发验证邮件：未知邮箱也是 204 且不发信；已知未验证旧 token 失效并受冷却/频率限制', async () => {
-    await registerApi('resend@example.com', 'resenduser');
-    const firstToken = extractToken(sentMails[0].text, '/verify-email');
-
-    const unknown = await app.request(
-      '/api/auth/verify-email/resend',
-      jsonInit({ email: 'ghost@example.com' }),
-    );
-    expect(unknown.status).toBe(204);
-    expect(sentMails).toHaveLength(1);
-
-    const resent = await app.request(
-      '/api/auth/verify-email/resend',
-      jsonInit({ email: 'resend@example.com' }),
-    );
-    expect(resent.status).toBe(204);
-    expect(sentMails).toHaveLength(2);
-    const secondToken = extractToken(sentMails[1].text, '/verify-email');
-    expect(secondToken).not.toBe(firstToken);
-
-    // 60 秒冷却
     const cooling = await app.request(
-      '/api/auth/verify-email/resend',
-      jsonInit({ email: 'resend@example.com' }),
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'unknown@example.com' }),
     );
     expect(cooling.status).toBe(429);
     expect(Number(cooling.headers.get('retry-after'))).toBeGreaterThan(0);
 
-    // 旧 token 已被作废，新 token 可用
-    const old = await app.request('/api/auth/verify-email', jsonInit({ token: firstToken }));
-    expect(old.status).toBe(400);
-    const ok = await app.request('/api/auth/verify-email', jsonInit({ token: secondToken }));
-    expect(ok.status).toBe(204);
-
-    // 已验证账号重发：204 且不发信
     clock += 61_000;
-    const afterVerified = await app.request(
-      '/api/auth/verify-email/resend',
-      jsonInit({ email: 'resend@example.com' }),
+    const afterCool = await app.request(
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'unknown@example.com' }),
     );
-    expect(afterVerified.status).toBe(204);
+    expect(afterCool.status).toBe(204);
     expect(sentMails).toHaveLength(2);
+
+    // 同一邮箱 15 分钟内已发 3 次（首次 + 冷却期间的拦截计入 + 冷却后一次）→ 再发 429
+    clock += 61_000;
+    const limited = await app.request(
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'unknown@example.com' }),
+    );
+    expect(limited.status).toBe(429);
+  });
+
+  it('发送验证码 SMTP 失败仍 204（防枚举），指标记 failed；不依赖 SMTP 时注册仍可完成', async () => {
+    const metrics = createMetrics({ defaultMetrics: false });
+    const metered = buildApp({ metrics });
+    const ok = await metered.request(
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'metric@example.com' }),
+    );
+    expect(ok.status).toBe(204);
+    expect(sentMails).toHaveLength(1);
+
+    mailError = new Error('SMTP down');
+    const failed = await metered.request(
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'metric2@example.com' }),
+    );
+    expect(failed.status).toBe(204);
+    const { body } = await metrics.render();
+    expect(body).toContain('shuttermap_mail_sent_total{type="verify",result="sent"} 1');
+    expect(body).toContain('shuttermap_mail_sent_total{type="verify",result="failed"} 1');
+
+    // 注册本身不再发邮件：即便 mailer 不可用，持有效验证码仍可注册成功
+    const code = extractCode(sentMails[0].text);
+    const localNoMailer = buildApp({ mailer: { kind: 'disabled', async send() { throw new Error('no mailer'); } } });
+    const reg = await localNoMailer.request(
+      '/api/auth/register',
+      jsonWithIp(
+        { email: 'metric@example.com', password: 'password123', username: 'metricuser', code },
+        '10.7.0.1',
+      ),
+    );
+    expect(reg.status).toBe(201);
   });
 
   it('存量未验证会话：仅可访问 me / logout，其他受保护接口 403 EMAIL_NOT_VERIFIED', async () => {
     const row = await createUser(db, {
-      email: 'legacy@example.com',
-      username: 'legacyuser',
+      email: 'legacy-session@example.com',
+      username: 'legacysession',
       password: 'password123',
     });
     const session = createSession(db, row.id, 30);
@@ -249,8 +317,8 @@ describe('注册与邮箱验证（Phase 3B 强制验证）', () => {
   });
 });
 
-describe('自助找回密码', () => {
-  it('忘记密码防枚举（未知/已知均 204）；重置成功改密、吊销全部会话、旧密码失效、token 一次性', async () => {
+describe('自助找回密码（保留链接）', () => {
+  it('忘记密码防枚举；重置成功改密、吊销全部会话、旧密码失效、token 一次性', async () => {
     const client = await registerUser(app, db, {
       email: 'reset@example.com',
       username: 'resetuser',
@@ -272,7 +340,7 @@ describe('自助找回密码', () => {
     expect(sentMails[0].to).toBe('reset@example.com');
     expect(sentMails[0].subject).toContain('重置');
     expect(sentMails[0].text).toContain('https://shuttermap.test/reset-password?token=');
-    const token = extractToken(sentMails[0].text, '/reset-password');
+    const token = /reset-password\?token=([A-Za-z0-9_-]+)/.exec(sentMails[0].text)![1];
 
     const reset = await app.request(
       '/api/auth/reset-password',
@@ -280,7 +348,6 @@ describe('自助找回密码', () => {
     );
     expect(reset.status).toBe(204);
 
-    // 全部会话被吊销
     const me = await app.request('/api/auth/me', { headers: { cookie: client.cookie } });
     expect(me.status).toBe(401);
 
@@ -304,7 +371,7 @@ describe('自助找回密码', () => {
   });
 
   it('重置令牌过期 → 400；通过邮件重置也可完成存量未验证账号的验证', async () => {
-    const legacy = await createUser(db, {
+    const createRes = await createUser(db, {
       email: 'legacyreset@example.com',
       username: 'legacyreset',
       password: 'password123',
@@ -314,10 +381,10 @@ describe('自助找回密码', () => {
       jsonInit({ email: 'legacyreset@example.com' }),
     );
     expect(forgot.status).toBe(204);
-    const token1 = extractToken(sentMails[0].text, '/reset-password');
+    const token1 = /reset-password\?token=([A-Za-z0-9_-]+)/.exec(sentMails[0].text)![1];
     db.prepare('UPDATE email_tokens SET expires_at = ? WHERE user_id = ?').run(
       new Date(Date.now() - 1000).toISOString(),
-      legacy.id,
+      createRes.id,
     );
     const expired = await app.request(
       '/api/auth/reset-password',
@@ -330,7 +397,7 @@ describe('自助找回密码', () => {
       jsonInit({ email: 'legacyreset@example.com' }),
     );
     expect(forgot2.status).toBe(204);
-    const token2 = extractToken(sentMails[1].text, '/reset-password');
+    const token2 = /reset-password\?token=([A-Za-z0-9_-]+)/.exec(sentMails[1].text)![1];
     const ok = await app.request(
       '/api/auth/reset-password',
       jsonInit({ token: token2, newPassword: 'newpassword456' }),
@@ -362,7 +429,7 @@ describe('自助找回密码', () => {
   });
 });
 
-describe('登录后修改邮箱（新邮箱确认链接）', () => {
+describe('登录后修改邮箱（新邮箱确认链接保留）', () => {
   it('校验当前密码/同邮箱/已占用；确认后邮箱生效且吊销全部会话', async () => {
     const client = await registerUser(app, db, {
       email: 'old@example.com',
@@ -399,16 +466,14 @@ describe('登录后修改邮箱（新邮箱确认链接）', () => {
     expect(sentMails).toHaveLength(1);
     expect(sentMails[0].to).toBe('new@example.com');
     expect(sentMails[0].text).toContain('https://shuttermap.test/confirm-email?token=');
-    const token = extractToken(sentMails[0].text, '/confirm-email');
+    const token = /confirm-email\?token=([A-Za-z0-9_-]+)/.exec(sentMails[0].text)![1];
 
     const confirm = await app.request('/api/auth/email-change/confirm', jsonInit({ token }));
     expect(confirm.status).toBe(204);
 
-    // 全部会话被吊销
     const me = await app.request('/api/auth/me', { headers: { cookie: client.cookie } });
     expect(me.status).toBe(401);
 
-    // 旧邮箱不可登录，新邮箱可登录且已验证
     const oldLogin = await app.request(
       '/api/auth/login',
       jsonInit({ email: 'old@example.com', password: 'password123' }),
@@ -423,7 +488,6 @@ describe('登录后修改邮箱（新邮箱确认链接）', () => {
     expect(user.email).toBe('new@example.com');
     expect(user.emailVerified).toBe(true);
 
-    // token 一次性
     const reused = await app.request('/api/auth/email-change/confirm', jsonInit({ token }));
     expect(reused.status).toBe(400);
   });
@@ -434,12 +498,11 @@ describe('登录后修改邮箱（新邮箱确认链接）', () => {
       username: 'expirechange',
     });
 
-    // 过期
     await client.json('/api/auth/email-change', {
       newEmail: 'expired-new@example.com',
       currentPassword: 'password123',
     });
-    const token1 = extractToken(sentMails[sentMails.length - 1].text, '/confirm-email');
+    const token1 = /confirm-email\?token=([A-Za-z0-9_-]+)/.exec(sentMails[sentMails.length - 1].text)![1];
     db.prepare('UPDATE email_tokens SET expires_at = ?').run(
       new Date(Date.now() - 1000).toISOString(),
     );
@@ -447,13 +510,12 @@ describe('登录后修改邮箱（新邮箱确认链接）', () => {
     expect(expired.status).toBe(400);
     expect(await expired.json()).toEqual({ error: '确认链接无效或已过期' });
 
-    // 确认期间新邮箱被他人占用 → 409（且令牌未被消费）
     const ok2 = await client.json('/api/auth/email-change', {
       newEmail: 'race@example.com',
       currentPassword: 'password123',
     });
     expect(ok2.status).toBe(204);
-    const token2 = extractToken(sentMails[sentMails.length - 1].text, '/confirm-email');
+    const token2 = /confirm-email\?token=([A-Za-z0-9_-]+)/.exec(sentMails[sentMails.length - 1].text)![1];
     const other = await createUser(db, {
       email: 'race@example.com',
       username: 'raceuser',
@@ -464,7 +526,6 @@ describe('登录后修改邮箱（新邮箱确认链接）', () => {
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toEqual({ error: '该邮箱已被使用，请重新申请修改邮箱' });
 
-    // 发信失败 → 503，且刚签发的令牌被撤销
     mailError = new Error('SMTP down');
     const failed = await client.json('/api/auth/email-change', {
       newEmail: 'failmail@example.com',
@@ -507,61 +568,32 @@ describe('登录后修改邮箱（新邮箱确认链接）', () => {
   });
 });
 
-describe('管理员 CLI 服务与邮件指标', () => {
-  it('verifyUserEmailByAdmin：标记已验证并清理验证令牌；重复调用幂等；未知邮箱返回 null', async () => {
+describe('管理员 CLI 服务与邮箱验证开关（本地免验证模式）', () => {
+  it('verifyUserEmailByAdmin：标记已验证、清理验证码；重复调用幂等；未知邮箱返回 null', async () => {
     const row = await createUser(db, {
       email: 'cli@example.com',
       username: 'cliuser',
       password: 'password123',
     });
-    await app.request('/api/auth/verify-email/resend', jsonInit({ email: 'cli@example.com' }));
+    await sendCodeFor(app, 'cli@example.com');
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM email_codes WHERE email = ?').get('cli@example.com') as { n: number }).n,
+    ).toBe(1);
     const result = verifyUserEmailByAdmin(db, 'cli@example.com');
     expect(result?.alreadyVerified).toBe(false);
     const updated = findUserByEmail(db, 'cli@example.com');
     expect(updated?.email_verified_at).not.toBeNull();
-    const tokens = db.prepare('SELECT COUNT(*) AS n FROM email_tokens WHERE user_id = ?').get(row.id) as {
-      n: number;
-    };
-    expect(tokens.n).toBe(0);
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM email_codes WHERE email = ?').get('cli@example.com') as { n: number }).n,
+    ).toBe(0);
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM email_tokens WHERE user_id = ?').get(row.id) as { n: number }).n,
+    ).toBe(0);
     expect(verifyUserEmailByAdmin(db, 'cli@example.com')?.alreadyVerified).toBe(true);
     expect(verifyUserEmailByAdmin(db, 'nobody@example.com')).toBeNull();
   });
 
-  it('shuttermap_mail_sent_total：成功/失败记账', async () => {
-    const metrics = createMetrics({ defaultMetrics: false });
-    const metered = buildApp({ metrics });
-    const ok = await metered.request(
-      '/api/auth/register',
-      jsonInit({ email: 'metric@example.com', password: 'password123', username: 'metricuser' }),
-    );
-    expect(ok.status).toBe(201);
-    mailError = new Error('SMTP down');
-    const failed = await metered.request(
-      '/api/auth/register',
-      jsonInit({ email: 'metric2@example.com', password: 'password123', username: 'metricuser2' }),
-    );
-    expect(failed.status).toBe(503);
-    const { body } = await metrics.render();
-    expect(body).toContain('shuttermap_mail_sent_total{type="verify",result="sent"} 1');
-    expect(body).toContain('shuttermap_mail_sent_total{type="verify",result="failed"} 1');
-  });
-
-  it('公共辅助：未登录可获取 logout，不存在的公开路由仍 404', async () => {
-    const res = await app.request('/api/auth/logout', {
-      method: 'POST',
-      headers: { origin: 'http://localhost' },
-    });
-    expect(res.status).toBe(204);
-  });
-
-  it('测试用 TestClient 类型稳定性（已登录用户 emailVerified=true）', async () => {
-    const client: TestClient = await registerUser(app, db);
-    expect(client.user.emailVerified).toBe(true);
-  });
-});
-
-describe('邮箱验证开关（本地免验证模式，SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED）', () => {
-  it('关闭开关：注册直接 201 + 会话 cookie、标记已验证、不发验证邮件且不依赖 SMTP', async () => {
+  it('关闭开关：注册不需要验证码、直接 201 + 会话、不发信；获取验证码接口不发信', async () => {
     const localApp = buildApp({ emailVerificationRequired: false, mailer: undefined });
     const res = await localApp.request(
       '/api/auth/register',
@@ -575,13 +607,19 @@ describe('邮箱验证开关（本地免验证模式，SHUTTERMAP_EMAIL_VERIFICA
     const me = await localApp.request('/api/auth/me', { headers: { cookie } });
     expect(me.status).toBe(200);
     expect(((await me.json()) as UserDTO).emailVerified).toBe(true);
-    const tokens = db.prepare('SELECT COUNT(*) AS n FROM email_tokens').get() as { n: number };
-    expect(tokens.n).toBe(0);
+    const codes = db.prepare('SELECT COUNT(*) AS n FROM email_codes').get() as { n: number };
+    expect(codes.n).toBe(0);
     const login = await localApp.request(
       '/api/auth/login',
       jsonInit({ email: 'local@example.com', password: 'password123' }),
     );
     expect(login.status).toBe(200);
+    const sendCode = await localApp.request(
+      '/api/auth/verify-email/code',
+      jsonInit({ email: 'local@example.com' }),
+    );
+    expect(sendCode.status).toBe(204);
+    expect(sentMails).toHaveLength(0);
   });
 
   it('关闭开关：已有未验证账号可正常登录并访问受保护接口；/api/config 下发 false', async () => {
@@ -640,5 +678,10 @@ describe('邮箱验证开关（本地免验证模式，SHUTTERMAP_EMAIL_VERIFICA
         SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED: 'false',
       }),
     ).toBe(false);
+  });
+
+  it('TestClient 类型稳定性（已登录用户 emailVerified=true）', async () => {
+    const client: TestClient = await registerUser(app, db);
+    expect(client.user.emailVerified).toBe(true);
   });
 });

@@ -49,24 +49,40 @@ afterEach(() => {
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-describe('POST /api/auth/register（开放注册 + 强制邮箱验证）', () => {
-  it('正例：201 UserDTO（emailVerified:false，无 password_hash）；不建立会话；发送验证邮件', async () => {
+async function codeFor(email: string): Promise<string> {
+  const res = await app.request('/api/auth/verify-email/code', jsonInit({ email }));
+  expect(res.status).toBe(204);
+  const mail = sentMails[sentMails.length - 1];
+  const match = /(\d{6})/.exec(mail.text);
+  if (!match) throw new Error('验证码邮件中未找到 6 位验证码');
+  return match[1];
+}
+
+describe('POST /api/auth/register（开放注册 + 6 位邮箱验证码）', () => {
+  it('正例：先获取邮箱验证码，带码注册 201 UserDTO(emailVerified:true) + 建立会话 cookie 属性正确', async () => {
+    const code = await codeFor('Alice@Example.com');
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].to).toBe('alice@example.com');
+    expect(sentMails[0].subject).toContain('验证码');
+    expect(sentMails[0].text).not.toContain('verify-email?token=');
+
     const res = await app.request(
       '/api/auth/register',
-      jsonInit({ email: 'Alice@Example.com', password: 'password123', username: 'Alice' }),
+      jsonInit({ email: 'Alice@Example.com', password: 'password123', username: 'Alice', code }),
     );
     expect(res.status).toBe(201);
     const body = (await res.json()) as UserDTO & { password_hash?: unknown };
     expect(body.email).toBe('alice@example.com'); // 小写归一
     expect(body.username).toBe('Alice');
-    expect(body.emailVerified).toBe(false);
+    expect(body.emailVerified).toBe(true);
     expect(typeof body.id).toBe('string');
     expect(body.password_hash).toBeUndefined();
     const setCookie = res.headers.getSetCookie?.().join(';') ?? res.headers.get('set-cookie') ?? '';
-    expect(setCookie).not.toContain('sm_session='); // 强制邮箱验证：注册不发会话
-    expect(sentMails).toHaveLength(1);
-    expect(sentMails[0].to).toBe('alice@example.com');
-    expect(sentMails[0].text).toContain('http://localhost/verify-email?token=');
+    expect(setCookie).toContain('sm_session=');
+    expect(setCookie.toLowerCase()).toContain('httponly');
+    expect(setCookie.toLowerCase()).toContain('samesite=lax');
+    expect(setCookie.toLowerCase()).toContain('path=/');
+    expect(setCookie).not.toContain('Secure'); // 本地 http 默认 false
   });
 
   it('cookieSecure=true 时登录 Set-Cookie 带 Secure，且 HttpOnly/SameSite=Lax', async () => {
@@ -97,11 +113,12 @@ describe('POST /api/auth/register（开放注册 + 强制邮箱验证）', () =>
     expect(setCookie.toLowerCase()).toContain('path=/');
   });
 
-  it('反例：参数校验 400（邮箱/密码/用户名）', async () => {
+  it('反例：参数校验 400（邮箱/密码/用户名/缺少验证码）', async () => {
     for (const body of [
       { email: 'not-an-email', password: 'password123', username: 'okname' },
       { email: 'a@b.com', password: 'short', username: 'okname' },
       { email: 'a@b.com', password: 'password123', username: 'x' },
+      { email: 'a@b.com', password: 'password123', username: 'okname' },
     ]) {
       const res = await app.request('/api/auth/register', jsonInit(body));
       expect(res.status).toBe(400);
@@ -220,9 +237,15 @@ describe('POST /api/auth/login 与会话', () => {
 describe('限流与 CSRF/Origin 校验（Phase 1 安全基线）', () => {
   it('注册限流：同一 IP 第 6 次 → 429 + Retry-After；窗口期后可恢复', async () => {
     for (let i = 0; i < 5; i++) {
+      const code = await codeFor(`r${i}@example.com`);
       const res = await app.request(
         '/api/auth/register',
-        jsonInit({ email: `r${i}@example.com`, password: 'password123', username: `ruser${i}` }),
+        jsonInit({
+          email: `r${i}@example.com`,
+          password: 'password123',
+          username: `ruser${i}`,
+          code,
+        }),
       );
       expect(res.status).toBe(201);
     }
@@ -233,9 +256,15 @@ describe('限流与 CSRF/Origin 校验（Phase 1 安全基线）', () => {
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
     clock += 60 * 60 * 1000;
+    const code5 = await codeFor('r5@example.com');
     const after = await app.request(
       '/api/auth/register',
-      jsonInit({ email: 'r5@example.com', password: 'password123', username: 'ruser5' }),
+      jsonInit({
+        email: 'r5@example.com',
+        password: 'password123',
+        username: 'ruser5',
+        code: code5,
+      }),
     );
     expect(after.status).toBe(201);
   });

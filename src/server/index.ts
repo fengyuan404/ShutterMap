@@ -8,6 +8,7 @@ import type { AppDeps } from './mappers';
 import { createApiApp } from './app';
 import { openDatabase, resolvePaths } from './db';
 import { metricsRoutes } from './routes/metrics';
+import { deleteExpiredEmailCodes } from './services/emailCodes';
 import { deleteExpiredEmailTokens } from './services/emailTokens';
 import { createMailerFromEnv, describeMailerSetup } from './services/mailer';
 import { createGeocoder } from './services/geocoder';
@@ -22,6 +23,7 @@ const { version } = require('../../package.json') as { version: string };
 const paths = resolvePaths();
 const db = openDatabase();
 deleteExpiredEmailTokens(db); // Phase 3B：启动时清掉过期/已用邮箱令牌（无需定时任务）
+deleteExpiredEmailCodes(db); // 启动时清掉过期邮箱验证码
 
 // 天地图 Key 只存服务端（§7.1），瓦片模板经 GET /api/config 下发；空串视为未配置
 const tiandituKey = process.env.SHUTTERMAP_TIANDITU_KEY?.trim() || null;

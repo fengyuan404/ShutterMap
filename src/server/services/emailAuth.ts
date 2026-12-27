@@ -3,14 +3,21 @@
  * 路由层负责参数校验、限流、发信；本服务负责令牌 + 用户数据的原子变更。
  */
 import type { Database } from 'better-sqlite3';
+import { nanoid } from 'nanoid';
 import type { UserRow } from './users';
-import { findUserByEmail, findUserById, markEmailVerified, normalizeEmail } from './users';
+import {
+  findUserByEmail,
+  findUserById,
+  markEmailVerified,
+  normalizeEmail,
+  normalizeUsername,
+} from './users';
 import { hashPassword } from './password';
 import { deleteSessionsForUser } from './session';
+import { consumeEmailCode, deleteEmailCode } from './emailCodes';
 import {
   CHANGE_EMAIL_TTL_MS,
   RESET_PASSWORD_TTL_MS,
-  VERIFY_EMAIL_TTL_MS,
   consumeEmailToken,
   deleteEmailTokensForUser,
   deleteEmailTokensForUserPurpose,
@@ -18,18 +25,61 @@ import {
   issueEmailToken,
 } from './emailTokens';
 
-/** 签发邮箱验证令牌（24h，作废旧验证令牌） */
-export function issueVerificationToken(
+export type RegisterWithCodeResult =
+  | { ok: true; user: UserRow }
+  | { ok: false; reason: 'invalid_code' };
+
+/**
+ * 邮箱验证码注册（强制验证模式）：在同一事务里消费验证码并创建已验证用户。
+ * 验证码无效/过期/尝试次数用尽返回 invalid_code（不创建用户）；
+ * 邮箱/用户名唯一冲突抛 SQLite 错误，由路由映射 409。
+ */
+export async function registerWithEmailCode(
   db: Database,
-  userId: string,
+  input: { email: string; username: string; password: string; code: string },
   now: Date = new Date(),
-): { token: string; expiresAt: string } {
-  return issueEmailToken(db, {
-    userId,
-    purpose: 'verify_email',
-    ttlMs: VERIFY_EMAIL_TTL_MS,
-    now,
+): Promise<RegisterWithCodeResult> {
+  const email = normalizeEmail(input.email);
+  const username = normalizeUsername(input.username);
+  const passwordHash = await hashPassword(input.password);
+  const id = nanoid(10);
+  const ts = now.toISOString();
+  let created = false;
+  const tx = db.transaction(() => {
+    if (!consumeEmailCode(db, email, input.code, now)) return;
+    db.prepare(
+      `INSERT INTO users (id, email, username, password_hash, email_verified_at, role, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'user', ?, ?)`,
+    ).run(id, email, username, passwordHash, ts, ts, ts);
+    created = true;
   });
+  tx();
+  if (!created) return { ok: false, reason: 'invalid_code' };
+  return { ok: true, user: findUserById(db, id) as UserRow };
+}
+
+/**
+ * 用验证码验证已有未验证账号（用于历史未验证账号/登录回退）：
+ * 校验并消费验证码、写入 email_verified_at；失败返回 null。
+ */
+export function verifyUserEmailWithCode(
+  db: Database,
+  email: string,
+  code: string,
+  now: Date = new Date(),
+): UserRow | null {
+  const norm = normalizeEmail(email);
+  const user = findUserByEmail(db, norm);
+  if (!user || user.email_verified_at !== null) return null;
+  let ok = false;
+  const tx = db.transaction(() => {
+    if (!consumeEmailCode(db, norm, code, now)) return;
+    markEmailVerified(db, user.id, now);
+    ok = true;
+  });
+  tx();
+  if (!ok) return null;
+  return findUserById(db, user.id) ?? user;
 }
 
 /** 签发密码重置令牌（30min，作废旧重置令牌） */
@@ -60,25 +110,6 @@ export function issueEmailChangeToken(
     ttlMs: CHANGE_EMAIL_TTL_MS,
     now,
   });
-}
-
-/** 消费邮箱验证令牌：写入 email_verified_at，删除该用户剩余验证令牌 */
-export function verifyEmailByToken(
-  db: Database,
-  token: string,
-  now: Date = new Date(),
-): UserRow | null {
-  let userId: string | null = null;
-  const tx = db.transaction(() => {
-    const row = consumeEmailToken(db, token, 'verify_email', now);
-    if (!row) return;
-    userId = row.user_id;
-    markEmailVerified(db, row.user_id, now);
-    deleteEmailTokensForUserPurpose(db, row.user_id, 'verify_email');
-  });
-  tx();
-  if (!userId) return null;
-  return findUserById(db, userId) ?? null;
 }
 
 export type ResetPasswordResult =
@@ -168,6 +199,7 @@ export function verifyUserEmailByAdmin(
   const tx = db.transaction(() => {
     markEmailVerified(db, user.id, now);
     deleteEmailTokensForUserPurpose(db, user.id, 'verify_email');
+    deleteEmailCode(db, user.email);
   });
   tx();
   return { user: findUserById(db, user.id) ?? user, alreadyVerified };

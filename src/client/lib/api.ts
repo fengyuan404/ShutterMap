@@ -9,6 +9,7 @@ import type {
   EmailChangeInput,
   EmailOnlyInput,
   EmailTokenInput,
+  EmailVerifyCodeInput,
   ExportParams,
   GeocodeResult,
   GroupCreateInput,
@@ -72,7 +73,7 @@ const AUTH_EXEMPT_PATHS = [
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/auth/verify-email',
-  '/api/auth/verify-email/resend',
+  '/api/auth/verify-email/code',
   '/api/auth/email-change',
   '/api/auth/email-change/confirm',
 ];
@@ -143,12 +144,12 @@ export const api = {
   me: () => request<UserDTO>('/api/auth/me'),
   changePassword: (body: PasswordChangeInput) =>
     request<void>('/api/auth/password', { ...jsonBody(body), method: 'PATCH' }),
-  /** 邮箱验证（前端深链页面 POST token 消费；GET 链接本身不消费） */
-  verifyEmail: (body: EmailTokenInput) =>
+  /** 获取 6 位邮箱验证码（注册/未验证账号通用；服务端始终 204，防枚举） */
+  sendEmailCode: (body: EmailOnlyInput) =>
+    request<void>('/api/auth/verify-email/code', jsonBody(body)),
+  /** 校验 6 位邮箱验证码并验证已有未验证账号 */
+  verifyEmailCode: (body: EmailVerifyCodeInput) =>
     request<void>('/api/auth/verify-email', jsonBody(body)),
-  /** 重发验证邮件（服务端始终 204，防枚举） */
-  resendVerification: (body: EmailOnlyInput) =>
-    request<void>('/api/auth/verify-email/resend', jsonBody(body)),
   /** 忘记密码：发送重置邮件（服务端始终 204，防枚举） */
   forgotPassword: (body: EmailOnlyInput) =>
     request<void>('/api/auth/forgot-password', jsonBody(body)),

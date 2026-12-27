@@ -30,7 +30,7 @@ export const PUBLIC_ROUTES = new Set([
   'POST /api/auth/login',
   'POST /api/auth/logout',
   'POST /api/auth/verify-email',
-  'POST /api/auth/verify-email/resend',
+  'POST /api/auth/verify-email/code',
   'POST /api/auth/forgot-password',
   'POST /api/auth/reset-password',
   'POST /api/auth/email-change/confirm',

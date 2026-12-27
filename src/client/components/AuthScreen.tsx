@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiRequestError } from '../lib/api';
 import { useAppConfig } from '../hooks/useConfig';
 import { EMAIL_NOT_VERIFIED_CODE, type UserDTO } from '../../shared/api';
-import { ResendVerificationForm } from './EmailActionScreens';
+import EmailCodeForm from './EmailCodeForm';
 
 interface AuthScreenProps {
   notice?: string | null;
@@ -11,7 +11,7 @@ interface AuthScreenProps {
 
 type Mode = 'login' | 'register' | 'forgot';
 
-/** 登录 / 注册 / 忘记密码页（Phase 3B：强制邮箱验证，本地开发可通过环境变量关闭） */
+/** 登录 / 注册 / 忘记密码页（Phase 3B：6 位邮箱验证码验证，密码登录；本地开发可通过环境变量关闭验证） */
 export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
   const { data: appConfig } = useAppConfig();
   const verificationRequired = appConfig?.emailVerificationRequired ?? true;
@@ -19,19 +19,22 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
+  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** 注册成功后的待验证提示：记录邮箱 */
-  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
-  /** 登录发现邮箱未验证：记录邮箱并展示重发入口 */
+  const [success, setSuccess] = useState<string | null>(null);
+  /** 登录发现邮箱未验证：记录邮箱并展示验证码验证入口 */
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
 
   const switchMode = (next: Mode) => {
     setMode(next);
     setError(null);
+    setSuccess(null);
     setUnverifiedEmail(null);
-    setRegisteredEmail(null);
+    setVerifyCode('');
     setForgotSent(false);
   };
 
@@ -39,6 +42,7 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
     e.preventDefault();
     if (busy) return;
     setError(null);
+    setSuccess(null);
     setUnverifiedEmail(null);
     setBusy(true);
 
@@ -60,14 +64,23 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
         onAuthed(user);
         return;
       }
-      // 注册：邮箱验证开启时服务端不建会话（等待邮件验证）；关闭时直接登录（本地开发）
-      const user = await api.register({ email, password, username });
+      if (verificationRequired && code.trim().length !== 6) {
+        setError('请先获取并填写 6 位邮箱验证码');
+        setBusy(false);
+        return;
+      }
+      // 注册：强制验证模式下携带 6 位邮箱验证码，校验通过即创建已验证账号并登录；本地免验证模式无需验证码
+      const user = await api.register({
+        email,
+        password,
+        username,
+        ...(verificationRequired ? { code: code.trim() } : {}),
+      });
       if (user.emailVerified) {
         onAuthed(user);
         return;
       }
-      setRegisteredEmail(email.trim());
-      setPassword('');
+      setUnverifiedEmail(email.trim());
       setBusy(false);
     } catch (err) {
       if (
@@ -76,10 +89,33 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
         err.code === EMAIL_NOT_VERIFIED_CODE
       ) {
         setUnverifiedEmail(email.trim());
+        setVerifyCode('');
       } else {
         setError(err instanceof Error ? err.message : '操作失败，请重试');
       }
       setBusy(false);
+    }
+  };
+
+  const verifyEmail = async (e: FormEvent) => {
+    e.preventDefault();
+    if (verifying || !unverifiedEmail) return;
+    setError(null);
+    setSuccess(null);
+    if (verifyCode.trim().length !== 6) {
+      setError('请填写 6 位邮箱验证码');
+      return;
+    }
+    setVerifying(true);
+    try {
+      await api.verifyEmailCode({ email: unverifiedEmail.trim(), code: verifyCode.trim() });
+      setSuccess('邮箱验证成功，请使用邮箱和密码登录');
+      setUnverifiedEmail(null);
+      setVerifyCode('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '邮箱验证失败');
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -91,7 +127,7 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
       ? '登录你的账号，管理自己的机位库。'
       : mode === 'register'
         ? verificationRequired
-          ? '注册新账号；完成邮箱验证后即可登录使用。'
+          ? '注册新账号；填写邮箱验证码完成验证后即可登录使用。'
           : '注册新账号；当前未开启邮箱验证，注册后直接登录。'
         : '输入注册邮箱，我们会发送重置密码链接。';
 
@@ -108,22 +144,13 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
             {notice}
           </p>
         )}
+        {success && (
+          <p className="mt-3 rounded-md border border-gold/40 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold">
+            {success}
+          </p>
+        )}
 
-        {registeredEmail ? (
-          <div className="mt-4">
-            <p className="rounded-md border border-gold/40 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold">
-              验证邮件已发送至 {registeredEmail}。请点击邮件中的链接完成验证，然后再登录。
-            </p>
-            <ResendVerificationForm initialEmail={registeredEmail} />
-            <button
-              type="button"
-              onClick={() => switchMode('login')}
-              className="mt-3 w-full rounded-md bg-gold px-4 py-2.5 text-sm font-medium text-ink transition-opacity hover:opacity-90"
-            >
-              我已验证，去登录
-            </button>
-          </div>
-        ) : forgotSent ? (
+        {forgotSent ? (
           <div className="mt-4">
             <p className="rounded-md border border-gold/40 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold">
               如果该邮箱已注册，我们已发送重置密码邮件，请查收（链接 30 分钟内有效，包括垃圾邮件）。
@@ -176,19 +203,29 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
                   />
                 </label>
               )}
-              <label className="flex flex-col gap-1 text-xs text-fog">
-                邮箱
-                <input
-                  type="email"
-                  required
-                  maxLength={254}
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className={inputClass}
+              {mode === 'register' && verificationRequired ? (
+                <EmailCodeForm
+                  email={email}
+                  onEmailChange={setEmail}
+                  code={code}
+                  onCodeChange={setCode}
+                  disabled={busy}
                 />
-              </label>
+              ) : (
+                <label className="flex flex-col gap-1 text-xs text-fog">
+                  邮箱
+                  <input
+                    type="email"
+                    required
+                    maxLength={254}
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className={inputClass}
+                  />
+                </label>
+              )}
               {mode !== 'forgot' && (
                 <label className="flex flex-col gap-1 text-xs text-fog">
                   <span className="flex items-center justify-between">
@@ -242,12 +279,25 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
             </form>
 
             {unverifiedEmail && (
-              <div className="mt-4">
+              <form onSubmit={(e) => void verifyEmail(e)} className="mt-4 flex flex-col gap-2.5">
                 <p className="rounded-md border border-gold/40 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold">
-                  该邮箱尚未完成验证，请先点击邮件中的验证链接；未收到可以重新发送。
+                  该邮箱尚未完成验证，请先获取邮箱验证码完成验证。
                 </p>
-                <ResendVerificationForm initialEmail={unverifiedEmail} />
-              </div>
+                <EmailCodeForm
+                  email={unverifiedEmail}
+                  onEmailChange={(v) => setUnverifiedEmail(v)}
+                  code={verifyCode}
+                  onCodeChange={setVerifyCode}
+                  disabled={verifying}
+                />
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="rounded-md border border-gold/50 px-3 py-2 text-xs text-gold transition-colors hover:bg-gold/10 disabled:opacity-50"
+                >
+                  {verifying ? '验证中…' : '验证邮箱'}
+                </button>
+              </form>
             )}
 
             {mode === 'forgot' && (
@@ -264,7 +314,7 @@ export default function AuthScreen({ notice, onAuthed }: AuthScreenProps) {
 
         <p className="mt-4 text-[11px] leading-5 text-fog">
           {verificationRequired
-            ? '注册后需查收邮件完成邮箱验证才能登录；忘记密码可通过邮箱自助重置。'
+            ? '注册需填写邮箱验证码完成验证；登录使用邮箱和密码，忘记密码可通过邮箱自助重置。'
             : '当前未开启邮箱验证，注册后可直接登录；忘记密码可通过邮箱自助重置。'}
         </p>
       </div>

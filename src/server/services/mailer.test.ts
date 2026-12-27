@@ -9,7 +9,7 @@ import {
   buildActionUrl,
   buildChangeEmailMessage,
   buildResetPasswordMessage,
-  buildVerifyEmailMessage,
+  buildVerificationCodeMessage,
   escapeHtml,
   normalizePublicUrl,
 } from './emailMessages';
@@ -88,8 +88,8 @@ describe('mailer 配置选择（Phase 3B）', () => {
 describe('邮件模板与链接（Phase 3B）', () => {
   it('buildActionUrl：去尾斜杠 + 正确路径 + token 编码；normalizePublicUrl', () => {
     expect(normalizePublicUrl('https://a.example///')).toBe('https://a.example');
-    expect(buildActionUrl('https://a.example/', '/verify-email', 'tok_123-ABC')).toBe(
-      'https://a.example/verify-email?token=tok_123-ABC',
+    expect(buildActionUrl('https://a.example/', '/confirm-email', 'tok_123-ABC')).toBe(
+      'https://a.example/confirm-email?token=tok_123-ABC',
     );
     expect(buildActionUrl('https://a.example', '/reset-password', 'a b')).toBe(
       'https://a.example/reset-password?token=a%20b',
@@ -103,19 +103,28 @@ describe('邮件模板与链接（Phase 3B）', () => {
   });
 
   it('三类邮件：收件人/主题/文本与 HTML 链接正确，HTML 中用户名与邮箱转义', () => {
-    const verify = buildVerifyEmailMessage({
+    const verifyCode = buildVerificationCodeMessage({
       to: 'to@example.com',
       username: '<b>user</b>',
-      url: 'https://a.example/verify-email?token=t1',
-      ttlHours: 24,
+      code: '123456',
+      ttlMinutes: 10,
     });
-    expect(verify.to).toBe('to@example.com');
-    expect(verify.subject).toContain('验证');
-    expect(verify.text).toContain('24 小时');
-    expect(verify.text).toContain('https://a.example/verify-email?token=t1');
-    expect(verify.html).toContain('&lt;b&gt;user&lt;/b&gt;');
-    expect(verify.html).not.toContain('<b>user</b>');
-    expect(verify.html).toContain('https://a.example/verify-email?token=t1');
+    expect(verifyCode.to).toBe('to@example.com');
+    expect(verifyCode.subject).toContain('验证码');
+    expect(verifyCode.text).toContain('10 分钟');
+    expect(verifyCode.text).toContain('123456');
+    expect(verifyCode.text).not.toContain('verify-email?token=');
+    expect(verifyCode.html).toContain('&lt;b&gt;user&lt;/b&gt;');
+    expect(verifyCode.html).not.toContain('<b>user</b>');
+    expect(verifyCode.html).toContain('123456');
+
+    const anonCode = buildVerificationCodeMessage({
+      to: 'new@example.com',
+      code: '000123',
+      ttlMinutes: 10,
+    });
+    expect(anonCode.text).toContain('你好：');
+    expect(anonCode.text).toContain('000123');
 
     const reset = buildResetPasswordMessage({
       to: 'to@example.com',
