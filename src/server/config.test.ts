@@ -6,6 +6,7 @@ import { openDatabase } from './db';
 import { createApiApp } from './app';
 import type { ApiApp } from './testHelpers';
 import { createGeocoder } from './services/geocoder';
+import { resolveStandardBasemapEnabled } from './services/config';
 import type { AppConfigDTO } from '../shared/api';
 
 let dataDir: string;
@@ -22,7 +23,11 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-const buildApp = (tiandituKey: string | null, emailVerificationRequired?: boolean): ApiApp =>
+const buildApp = (
+  tiandituKey: string | null,
+  emailVerificationRequired?: boolean,
+  standardBasemapEnabled?: boolean,
+): ApiApp =>
   createApiApp({
     db,
     mediaDir: path.join(dataDir, 'media'),
@@ -32,6 +37,7 @@ const buildApp = (tiandituKey: string | null, emailVerificationRequired?: boolea
     }),
     tiandituKey,
     ...(emailVerificationRequired === undefined ? {} : { emailVerificationRequired }),
+    ...(standardBasemapEnabled === undefined ? {} : { standardBasemapEnabled }),
   });
 
 describe('GET /api/config（契约：天地图瓦片/搜索模板下发，公开端点）', () => {
@@ -46,6 +52,7 @@ describe('GET /api/config（契约：天地图瓦片/搜索模板下发，公开
       tiandituCiaUrl: null,
       tiandituSearchUrl: null,
       emailVerificationRequired: true,
+      standardBasemapEnabled: true,
     });
     expect(body.demoMode).toBeUndefined();
   });
@@ -55,6 +62,32 @@ describe('GET /api/config（契约：天地图瓦片/搜索模板下发，公开
     expect(((await on.json()) as AppConfigDTO).emailVerificationRequired).toBe(true);
     const off = await buildApp(null, false).request('/api/config');
     expect(((await off.json()) as AppConfigDTO).emailVerificationRequired).toBe(false);
+  });
+
+  it('标准底图开关：缺省 true（显示标准底图），显式 false（生产隐藏标准底图）随配置下发', async () => {
+    const on = await buildApp(null).request('/api/config');
+    expect(((await on.json()) as AppConfigDTO).standardBasemapEnabled).toBe(true);
+    const off = await buildApp(null, undefined, false).request('/api/config');
+    const body = (await off.json()) as AppConfigDTO;
+    expect(body.standardBasemapEnabled).toBe(false);
+  });
+
+  it('resolveStandardBasemapEnabled：本地非生产默认显示、生产默认隐藏、显式环境变量优先', () => {
+    expect(resolveStandardBasemapEnabled({})).toBe(true);
+    expect(resolveStandardBasemapEnabled({ NODE_ENV: 'development' })).toBe(true);
+    expect(resolveStandardBasemapEnabled({ NODE_ENV: 'production' })).toBe(false);
+    expect(
+      resolveStandardBasemapEnabled({
+        NODE_ENV: 'production',
+        SHUTTERMAP_STANDARD_BASEMAP_ENABLED: 'true',
+      }),
+    ).toBe(true);
+    expect(
+      resolveStandardBasemapEnabled({
+        NODE_ENV: 'development',
+        SHUTTERMAP_STANDARD_BASEMAP_ENABLED: 'false',
+      }),
+    ).toBe(false);
   });
 
   it('已配置 Key → 下发含 tk 的 vec_w/cva_w/img_w/cia_w 模板与搜索 base URL', async () => {

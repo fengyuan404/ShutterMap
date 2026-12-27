@@ -397,6 +397,11 @@ export interface AppConfigDTO {
    * 由服务端环境变量 SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED 覆盖。
    */
   emailVerificationRequired: boolean;
+  /**
+   * 是否显示「标准」底图（OSM，开关）：本地开发默认 true，生产默认 false（仅保留天地图/卫星）；
+   * 由服务端环境变量 SHUTTERMAP_STANDARD_BASEMAP_ENABLED 覆盖。
+   */
+  standardBasemapEnabled: boolean;
 }
 
 // ---------------------------------------------------------------------------

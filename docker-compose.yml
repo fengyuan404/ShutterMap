@@ -34,4 +34,6 @@ services:
       SHUTTERMAP_MAIL_TRANSPORT: ${SHUTTERMAP_MAIL_TRANSPORT:-}
       # 本地/局域网 compose 默认关闭邮箱验证（容器 NODE_ENV=production 但本地无需邮箱）；生产见 prod compose
       SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED: ${SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED:-false}
+      # 标准底图（OSM）：本地/局域网 compose 默认显示（生产 prod compose 默认隐藏）
+      SHUTTERMAP_STANDARD_BASEMAP_ENABLED: ${SHUTTERMAP_STANDARD_BASEMAP_ENABLED:-true}
     restart: unless-stopped

@@ -34,7 +34,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 
 **Map & basemaps**
 
-- Three basemap tiers: Tianditu vector (default) / OSM standard / Esri satellite; inside the satellite tier you can switch imagery sources (Esri / Tianditu imagery)
+- Basemaps: Tianditu vector (default) / Esri satellite; inside the satellite tier you can switch imagery sources (Esri / Tianditu imagery). The OSM "standard" basemap is controlled by `SHUTTERMAP_STANDARD_BASEMAP_ENABLED` (shown by default in local development, hidden in production — only Tianditu/satellite remain)
 - Place-name search: Tianditu in-view search first (two-stage expansion 0.2°→1.0°), with a server-side Photon / Nominatim view-biased proxy as fallback; candidates carry their administrative region to disambiguate same-name places, and a pulsing pin marks the chosen drop point
 - Low-zoom grid clustering (self-built, zero dependencies): nearby spots merge into numbered discs; click to fly in and watch them spread apart
 
@@ -100,7 +100,7 @@ pnpm user:verify-email <email>    # Admin: mark an email verified and clear pend
 pnpm legacy:claim <email>         # Admin: assign unclaimed legacy spots to an account
 ```
 
-Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `SHUTTERMAP_SESSION_DAYS` (session lifetime in days, default 30), `SHUTTERMAP_TRASH_KEEP_PER_USER` (recycle-bin retention per user, default 20), `SHUTTERMAP_COOKIE_SECURE` (default true in production HTTPS; set false for local HTTP debugging); **mail (Phase 3B)**: `SHUTTERMAP_PUBLIC_URL` (site root used in email links), `SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM` (generic SMTP; for local development set `SHUTTERMAP_MAIL_TRANSPORT=console` to print mails to the server log), `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED` (mandatory email verification; defaults to on in production and off for local development).
+Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `SHUTTERMAP_SESSION_DAYS` (session lifetime in days, default 30), `SHUTTERMAP_TRASH_KEEP_PER_USER` (recycle-bin retention per user, default 20), `SHUTTERMAP_COOKIE_SECURE` (default true in production HTTPS; set false for local HTTP debugging); **mail (Phase 3B)**: `SHUTTERMAP_PUBLIC_URL` (site root used in email links), `SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM` (generic SMTP; for local development set `SHUTTERMAP_MAIL_TRANSPORT=console` to print mails to the server log), `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED` (mandatory email verification; defaults to on in production and off for local development), `SHUTTERMAP_STANDARD_BASEMAP_ENABLED` (show the OSM "standard" basemap; defaults to on locally and off in production).
 
 ## Docs & deployment
 

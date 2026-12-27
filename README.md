@@ -34,7 +34,7 @@
 
 **地图与底图**
 
-- 三档底图：天地图矢量（默认）/ OSM 标准 / Esri 卫星；卫星档内可切换影像源（Esri / 天地图影像）
+- 底图：天地图矢量（默认）/ Esri 卫星；卫星档内可切换影像源（Esri / 天地图影像）。OSM「标准」底图由 `SHUTTERMAP_STANDARD_BASEMAP_ENABLED` 开关控制（本地开发默认显示、生产默认隐藏，仅保留天地图/卫星）
 - 地名搜索：天地图视野内搜索为主（0.2°→1.0° 两级外扩），服务端 Photon / Nominatim 视野偏置代理兜底；候选带行政区辅助分辨同名，选中后落点脉冲图钉
 - 低缩放网格聚合（自研、零依赖）：邻近机位合并为数字圆盘，点击飞近逐级散开
 
@@ -100,7 +100,7 @@ pnpm user:verify-email <邮箱>    # 管理员手动标记邮箱已验证（清�
 pnpm legacy:claim <邮箱>         # 将旧库未认领机位归属到指定账号
 ```
 
-可选环境变量：`SHUTTERMAP_TIANDITU_KEY`（天地图底图与搜索）、`SHUTTERMAP_DATA_DIR`（数据目录）、`SHUTTERMAP_SESSION_DAYS`（会话有效期天数，默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（每用户回收站保留数，默认 20）、`SHUTTERMAP_COOKIE_SECURE`（HTTPS 生产默认 true，本地 HTTP 调试可设 false）；**邮件（Phase 3B）**：`SHUTTERMAP_PUBLIC_URL`（邮件链接站点根地址）、`SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM`（通用 SMTP；本地开发可设 `SHUTTERMAP_MAIL_TRANSPORT=console` 把邮件打印到日志）、`SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED`（是否强制邮箱验证；未设置时生产默认开启、本地开发默认关闭）。
+可选环境变量：`SHUTTERMAP_TIANDITU_KEY`（天地图底图与搜索）、`SHUTTERMAP_DATA_DIR`（数据目录）、`SHUTTERMAP_SESSION_DAYS`（会话有效期天数，默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（每用户回收站保留数，默认 20）、`SHUTTERMAP_COOKIE_SECURE`（HTTPS 生产默认 true，本地 HTTP 调试可设 false）；**邮件（Phase 3B）**：`SHUTTERMAP_PUBLIC_URL`（邮件链接站点根地址）、`SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM`（通用 SMTP；本地开发可设 `SHUTTERMAP_MAIL_TRANSPORT=console` 把邮件打印到日志）、`SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED`（是否强制邮箱验证；未设置时生产默认开启、本地开发默认关闭）、`SHUTTERMAP_STANDARD_BASEMAP_ENABLED`（是否显示 OSM「标准」底图；未设置时本地默认显示、生产默认隐藏）。
 
 ## 文档与部署
 

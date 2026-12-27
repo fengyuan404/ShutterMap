@@ -106,12 +106,21 @@ export default function App() {
     const cia = appConfig?.tiandituCiaUrl;
     return vec && cva && img && cia ? { vecUrl: vec, cvaUrl: cva, imgUrl: img, ciaUrl: cia } : null;
   }, [appConfig]);
-  /** 可选底图集合：未配置天地图 Key 时不出现该档；天地图排第一（默认档） */
-  const layerOptions = (tianditu
-    ? ['tianditu', 'standard', 'satellite']
-    : ['standard', 'satellite']) as BaseLayer[];
-  /** 有效底图：未手动选择时默认天地图（需 Key），无 Key 自动回落标准；不记忆上次选择 */
-  const effectiveLayer = layer ?? (tianditu ? 'tianditu' : 'standard');
+  /** 标准底图（OSM）开关：本地开发默认显示，生产默认隐藏（/api/config 下发，可 env 覆盖） */
+  const standardBasemapEnabled = appConfig?.standardBasemapEnabled !== false;
+  /** 可选底图集合：未配置天地图 Key 时不出现该档；标准底图关闭时隐藏「标准」；天地图排第一（默认档） */
+  const layerOptions: BaseLayer[] = [
+    ...(tianditu ? (['tianditu'] as BaseLayer[]) : []),
+    ...(standardBasemapEnabled ? (['standard'] as BaseLayer[]) : []),
+    'satellite',
+  ];
+  /** 有效底图：未手动选择时默认天地图（需 Key），无 Key 时回落标准（标准关闭则回落卫星）；不记忆上次选择 */
+  const defaultLayer: BaseLayer = tianditu
+    ? 'tianditu'
+    : standardBasemapEnabled
+      ? 'standard'
+      : 'satellite';
+  const effectiveLayer = layer && layerOptions.includes(layer) ? layer : defaultLayer;
   const layerLabel: Record<BaseLayer, string> = {
     standard: '标准',
     satellite: '卫星',
@@ -430,12 +439,13 @@ export default function App() {
   // 切换选中机位时重置 FOV 焦段勾选（回到默认最长焦端）
   useEffect(() => setFovFocals(null), [selectedId]);
 
-  // 天地图依赖服务端下发的模板；配置消失（如重启未带 Key）时退回标准图层；
-  // 卫星档影像源同理：天地图影像不可用时回落 Esri 现行（§7.15）
+  // 天地图依赖服务端下发的模板；配置消失（如重启未带 Key）时退回标准图层（标准底图关闭则回落卫星）；
+  // 标准底图被开关隐藏时清掉手选状态；卫星档影像源同理：天地图影像不可用时回落 Esri 现行（§7.15）
   useEffect(() => {
-    if (layer === 'tianditu' && !tianditu) setLayer('standard');
+    if (layer === 'tianditu' && !tianditu) setLayer(standardBasemapEnabled ? 'standard' : null);
+    if (layer === 'standard' && !standardBasemapEnabled) setLayer(null);
     if (satSource === 'tdt' && !tianditu) setSatSource('esri');
-  }, [layer, satSource, tianditu]);
+  }, [layer, satSource, tianditu, standardBasemapEnabled]);
 
   useEffect(() => {
     if (!flash) return;
@@ -1014,7 +1024,7 @@ export default function App() {
               </span>
             )}
           </button>
-          {/* 底图切换控件（三档：标准/卫星/天地图，保持原样）+ 卫星档影像源子控件。
+          {/* 底图切换控件（按配置显示 天地图/标准/卫星，标准底图可由开关隐藏）+ 卫星档影像源子控件。
               子控件渲染在底图控件正下方（§7.15 用户定稿 UI，2026-10-25 二次反馈：
               不要独立按钮，选到卫星时在其下方出现源选项）。
               桌面：三档 segmented；手机：单按钮循环（header 放不下四组控件）。 */}
