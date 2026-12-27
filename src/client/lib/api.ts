@@ -161,8 +161,6 @@ export const api = {
   /** 消费修改邮箱确认令牌（成功后需用新邮箱重新登录） */
   confirmEmailChange: (body: EmailTokenInput) =>
     request<void>('/api/auth/email-change/confirm', jsonBody(body)),
-  /** 本地备份下载：ZIP（原图原样 + 元数据，服务端不保存） */
-  downloadMyBackup: () => downloadZip('/api/me/export', 'shuttermap-backup.zip'),
   /** 本地备份导入：直接以 ZIP 二进制流上传（不设整个 ZIP 大小上限），恢复为当前用户的新机位/照片 */
   importMyBackup: (file: File) =>
     request<ImportBackupResult>('/api/me/import', {

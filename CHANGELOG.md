@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **本地备份改为浏览器原生下载（2026-12-28）**：账号面板「备份我的数据」不再用 `fetch + blob` 把整包读进 JS 内存（大备份时长时间转圈且无进度），改为直接触发 `/api/me/export` 原生下载，由浏览器下载管理器显示进度；导入按钮/说明补充「大备份上传与重新生成缩略图可能需数分钟」提示；移除客户端未使用的 `api.downloadMyBackup`
+
+### Fixed
+
+- **本地免验证模式对外统一返回 `emailVerified:true`（2026-12-28）**：`/api/auth/login` 与 `GET /api/auth/me` 在 `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED=false` 时把返回的 `emailVerified` 视为 true（DB 中 `email_verified_at` 不变），兼容旧缓存 PWA/旧前端；避免本地开关已关闭但仍被「请先验证邮箱」页拦住
+
 ## [0.4.1] - 2026-12-27
 
 ### Added

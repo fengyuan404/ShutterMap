@@ -97,7 +97,10 @@ export function authMiddleware(deps: AppDeps): MiddlewareHandler<ApiEnv> {
       return c.json({ error: '请先完成邮箱验证', code: EMAIL_NOT_VERIFIED_CODE }, 403);
     }
 
-    c.set('user', toUserDTO(userRow));
+    const dto = toUserDTO(userRow);
+    // 本地免验证开关关闭时对外统一视为已验证（兼容旧版本/缓存的 PWA 前端；真实 DB 状态不变）
+    if (!getEmailVerificationRequired(deps)) dto.emailVerified = true;
+    c.set('user', dto);
     c.set('sessionTokenHash', session.token_hash);
     await next();
   });

@@ -5,17 +5,6 @@ import { api } from '../lib/api';
 import { useAppConfig } from '../hooks/useConfig';
 import { useAuth } from '../hooks/useAuth';
 
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 /** 账号面板：用户信息 / 备份我的数据（本地 ZIP）/ 修改密码 / 退出登录 */
 export default function AccountModal({
   onClose,
@@ -30,7 +19,6 @@ export default function AccountModal({
   const qc = useQueryClient();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [backingUp, setBackingUp] = useState(false);
   const [importing, setImporting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -42,20 +30,18 @@ export default function AccountModal({
   const [emailPassword, setEmailPassword] = useState('');
   const [changingEmail, setChangingEmail] = useState(false);
 
-  const backup = async () => {
-    if (backingUp) return;
+  const backup = () => {
     setMessage(null);
     setError(null);
-    setBackingUp(true);
-    try {
-      const { blob, filename } = await api.downloadMyBackup();
-      triggerDownload(blob, filename);
-      setMessage(`已下载备份：${filename}（${(blob.size / 1024 / 1024).toFixed(1)} MB）`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '备份下载失败');
-    } finally {
-      setBackingUp(false);
-    }
+    // 走浏览器原生下载：服务端流式输出 ZIP，不在 JS 内存里攒整包，下载栏可看进度；
+    // 大备份（含原图）在带宽较慢时可能要数分钟，交给浏览器下载管理器处理更稳
+    const a = document.createElement('a');
+    a.href = '/api/me/export';
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setMessage('已开始下载备份 ZIP（含原图的大备份可能耗时较长，请在浏览器下载栏查看进度）。');
   };
 
   const importBackup = async (file: File) => {
@@ -155,14 +141,10 @@ export default function AccountModal({
         <div className="flex flex-col gap-2">
           <button
             type="button"
-            onClick={() => void backup()}
-            disabled={backingUp}
-            className="flex w-full items-center justify-center gap-2 rounded-md bg-gold px-4 py-2.5 text-sm font-medium text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
+            onClick={() => backup()}
+            className="flex w-full items-center justify-center gap-2 rounded-md bg-gold px-4 py-2.5 text-sm font-medium text-ink transition-opacity hover:opacity-90"
           >
-            {backingUp && (
-              <span className="h-3.5 w-3.5 animate-spin rounded-full border border-ink/30 border-t-ink" />
-            )}
-            {backingUp ? '正在打包…' : '备份我的数据（下载到本地）'}
+            备份我的数据（下载到本地）
           </button>
           <p className="text-[11px] leading-5 text-fog">
             备份 ZIP 包含你的机位元数据（含坐标）与图片：原图按上传原样打包，不二次压缩、不移除 EXIF/GPS；服务器不保存备份文件。
@@ -175,7 +157,7 @@ export default function AccountModal({
             {importing && (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border border-current border-t-transparent" />
             )}
-            {importing ? '正在导入…' : '导入备份（选择 ZIP）'}
+            {importing ? '正在上传并导入（大备份较慢）…' : '导入备份（选择 ZIP）'}
             <input
               type="file"
               accept=".zip,application/zip"
@@ -189,7 +171,7 @@ export default function AccountModal({
             />
           </label>
           <p className="text-[11px] leading-5 text-fog">
-            导入会恢复为当前账号下的新机位/照片（不覆盖已有数据；不包含回收站与组分享）。
+            导入会恢复为当前账号下的新机位/照片（不覆盖已有数据；不包含回收站与组分享）。大备份包含原图，上传与重新生成缩略图可能需要数分钟，请保持页面打开。
           </p>
         </div>
 
