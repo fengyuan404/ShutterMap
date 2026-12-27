@@ -9,6 +9,8 @@ import { photoRoutes } from './routes/photos';
 import { mediaRoutes } from './routes/media';
 import { meRoutes } from './routes/me';
 import { exportRoutes } from './routes/export';
+import { groupRoutes } from './routes/groups';
+import { shareRoutes } from './routes/shares';
 import { authMiddleware } from './services/auth';
 import type { ApiEnv } from './services/auth';
 import { originCheck, securityHeaders } from './services/security';
@@ -38,6 +40,8 @@ export function createApiApp(deps: AppDeps): Hono<ApiEnv> {
   app.route('/api', mediaRoutes(deps));
   app.route('/api', meRoutes(deps));
   app.route('/api', exportRoutes(deps));
+  app.route('/api', groupRoutes(deps));
+  app.route('/api', shareRoutes(deps));
 
   // 未匹配的 /api/* 统一返回 JSON 404（契约 §6.3）
   app.all('/api/*', (c) => c.json({ error: '接口不存在' }, 404));

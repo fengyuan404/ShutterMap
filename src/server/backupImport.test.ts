@@ -59,9 +59,11 @@ async function exportBackup(client: TestClient): Promise<Buffer> {
 }
 
 async function importBackup(client: TestClient, zipBuf: Buffer): Promise<Response> {
-  const form = new FormData();
-  form.append('file', new File([asBlobPart(zipBuf)], 'backup.zip', { type: 'application/zip' }));
-  return client.request('/api/me/import', { method: 'POST', body: form });
+  return client.request('/api/me/import', {
+    method: 'POST',
+    body: new Uint8Array(zipBuf),
+    headers: { 'content-type': 'application/zip' },
+  });
 }
 
 beforeAll(async () => {
@@ -176,14 +178,12 @@ describe('POST /api/me/import（Phase 2 备份导入恢复）', () => {
     expect(new Set(bSpots2.map((s) => s.id)).size).toBe(2);
   });
 
-  it('反例：未登录 401、缺少文件 400、非 zip 400', async () => {
+  it('反例：未登录 401、空请求体 400、非 zip 400', async () => {
     const unauth = await app.request('/api/me/import', { method: 'POST' });
     expect(unauth.status).toBe(401);
 
-    const noFileForm = new FormData();
-    noFileForm.append('other', 'x');
-    const noFile = await bob.request('/api/me/import', { method: 'POST', body: noFileForm });
-    expect(noFile.status).toBe(400);
+    const empty = await bob.request('/api/me/import', { method: 'POST' });
+    expect(empty.status).toBe(400);
 
     const notZip = await importBackup(bob, Buffer.from('not a zip'));
     expect(notZip.status).toBe(400);

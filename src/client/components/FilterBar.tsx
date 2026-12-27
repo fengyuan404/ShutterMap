@@ -31,6 +31,14 @@ const BANDS: Array<{ value: NonNullable<FilterQuery['focalBand']>; label: string
   { value: 'supertele', label: '超长焦 ≥200' },
 ];
 
+export type SourceScope = 'all' | 'mine' | 'shared';
+
+const SOURCE_SCOPE_ZH: Record<SourceScope, string> = {
+  all: '全部',
+  mine: '我的',
+  shared: '共享',
+};
+
 interface FilterBarProps {
   value: FilterQuery;
   allTags: string[];
@@ -41,6 +49,10 @@ interface FilterBarProps {
   /** 拍摄状态计数（队列③拍板：统计行只在筛选模式下显示——随本面板呈现；App 侧已按类型筛选联动） */
   visitCounts: Record<VisitStatus, number>;
   onChange: (next: FilterQuery) => void;
+  /** 来源筛选（Phase 2）：全部 / 我的 / 共享；回收站模式不传（不显示该行） */
+  sourceScope?: SourceScope;
+  onSourceScopeChange?: (scope: SourceScope) => void;
+  sourceCounts?: Record<SourceScope, number>;
 }
 
 const chip = (active: boolean) =>
@@ -51,7 +63,17 @@ const chip = (active: boolean) =>
   }`;
 
 /** 检索筛选面板（§2.1）：标记类型 + 拍摄状态统计/多选（队列③）+ 朝向扇区 / 焦段容差 / 快捷档 / 标签 / 关键词，条件间 AND */
-export default function FilterBar({ value, allTags, kindCounts, exploreCount, visitCounts, onChange }: FilterBarProps) {
+export default function FilterBar({
+  value,
+  allTags,
+  kindCounts,
+  exploreCount,
+  visitCounts,
+  onChange,
+  sourceScope,
+  onSourceScopeChange,
+  sourceCounts,
+}: FilterBarProps) {
   /** 定焦模式（2026-11-08 用户澄清）：勾选后目标焦段收为**单值**（focalMin=focalMax），
    * 不是筛掉变焦机位——机位匹配仍是区间交集，只是查询区间从「范围」变成「单点 + 最长端容差」。
    * 初始值由已有筛选推导：两端相等即视为定焦模式。 */
@@ -105,6 +127,36 @@ export default function FilterBar({ value, allTags, kindCounts, exploreCount, vi
   return (
     <div className="viewfinder rounded-lg border border-line bg-panel/90 p-3 shadow-lg shadow-black/30 backdrop-blur">
       <span className="vf-b" />
+
+      {sourceScope && onSourceScopeChange && (
+        <div className="mb-3">
+          <span className="mb-1 block text-[11px] text-fog">来源</span>
+          <div className="flex flex-wrap gap-1.5">
+            {(['all', 'mine', 'shared'] as SourceScope[]).map((scope) => {
+              const active = sourceScope === scope;
+              return (
+                <button
+                  key={scope}
+                  type="button"
+                  onClick={() => onSourceScopeChange(scope)}
+                  aria-pressed={active}
+                  title={
+                    scope === 'mine'
+                      ? '只看自己发布的机位'
+                      : scope === 'shared'
+                        ? '只看组内共享给自己的机位'
+                        : '自己的机位 + 共享给自己的机位'
+                  }
+                  className={chip(active)}
+                >
+                  {SOURCE_SCOPE_ZH[scope]}
+                  {sourceCounts ? ` · ${sourceCounts[scope]}` : ''}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div>
         <span className="mb-1 block text-[11px] text-fog">类型</span>

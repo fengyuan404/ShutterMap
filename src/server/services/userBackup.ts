@@ -40,7 +40,12 @@ export function buildUserBackup(
        ORDER BY s.created_at DESC`,
     )
     .all(userId) as SpotListRow[];
-  const spots = spotRows.map(toSpotDTO);
+  const owner = db.prepare('SELECT username FROM users WHERE id = ?').get(userId) as
+    | { username: string }
+    | undefined;
+  const spots = spotRows.map((r) =>
+    toSpotDTO(r, { ownerUsername: owner?.username ?? '', access: 'owner' }),
+  );
 
   const photoRows = db
     .prepare(

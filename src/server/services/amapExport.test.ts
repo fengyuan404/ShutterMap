@@ -16,6 +16,10 @@ const TEMPLATE_PATH = fileURLToPath(new URL('../assets/amap-template.xlsx', impo
 
 const spot = (over: Partial<SpotDTO>): SpotDTO => ({
   id: 'test0001',
+  ownerId: 'owner0001',
+  ownerUsername: 'owner',
+  access: 'owner',
+  sharedGroups: [],
   name: '测试机位',
   lat: 34.812638,
   lng: 113.677519,

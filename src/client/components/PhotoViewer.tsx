@@ -19,10 +19,12 @@ interface PhotoViewerProps {
   onClose: () => void;
   onUpdate: (patch: PhotoUpdateInput) => void;
   onDelete: () => void;
+  /** 共享机位只读：只看大图与 EXIF，不显示编辑/封面/删除 */
+  readOnly?: boolean;
 }
 
 /** 样张大图浮层：说明编辑 / 设为封面 / 删除 + EXIF 数据窗 */
-export default function PhotoViewer({ photo, onClose, onUpdate, onDelete }: PhotoViewerProps) {
+export default function PhotoViewer({ photo, onClose, onUpdate, onDelete, readOnly = false }: PhotoViewerProps) {
   const [caption, setCaption] = useState(photo.caption);
   const [confirming, setConfirming] = useState(false);
 
@@ -53,24 +55,30 @@ export default function PhotoViewer({ photo, onClose, onUpdate, onDelete }: Phot
         </div>
 
         <div className="flex flex-col gap-3 p-4">
-          <div className="flex items-center justify-between gap-3">
-            <input
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              maxLength={300}
-              placeholder="补充说明（快门时机、构图思路…）"
-              className="min-w-0 flex-1 rounded-md border border-line bg-white/[0.04] px-3 py-1.5 text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none"
-            />
-            {caption !== photo.caption && (
-              <button
-                type="button"
-                onClick={() => onUpdate({ caption })}
-                className="shrink-0 rounded-md bg-gold px-3 py-1.5 text-xs font-medium text-ink"
-              >
-                保存说明
-              </button>
-            )}
-          </div>
+          {readOnly ? (
+            photo.caption ? (
+              <p className="text-sm text-chalk">{photo.caption}</p>
+            ) : null
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <input
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                maxLength={300}
+                placeholder="补充说明（快门时机、构图思路…）"
+                className="min-w-0 flex-1 rounded-md border border-line bg-white/[0.04] px-3 py-1.5 text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none"
+              />
+              {caption !== photo.caption && (
+                <button
+                  type="button"
+                  onClick={() => onUpdate({ caption })}
+                  className="shrink-0 rounded-md bg-gold px-3 py-1.5 text-xs font-medium text-ink"
+                >
+                  保存说明
+                </button>
+              )}
+            </div>
+          )}
 
           <p className="font-mono text-[11px] leading-5 text-fog">
             {photo.takenAt && `${new Date(photo.takenAt).toLocaleString()} · `}
@@ -79,7 +87,7 @@ export default function PhotoViewer({ photo, onClose, onUpdate, onDelete }: Phot
           </p>
 
           <div className="flex items-center gap-2">
-            {!photo.isCover && (
+            {!readOnly && !photo.isCover && (
               <button
                 type="button"
                 onClick={() => onUpdate({ isCover: true })}
@@ -94,32 +102,33 @@ export default function PhotoViewer({ photo, onClose, onUpdate, onDelete }: Phot
               </span>
             )}
             <div className="flex-1" />
-            {confirming ? (
-              <>
+            {!readOnly &&
+              (confirming ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={onDelete}
+                    className="rounded-md bg-gold px-3 py-1.5 text-xs font-medium text-ink"
+                  >
+                    确认删除
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirming(false)}
+                    className="rounded-md px-3 py-1.5 text-xs text-fog hover:text-chalk"
+                  >
+                    取消
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={onDelete}
-                  className="rounded-md bg-gold px-3 py-1.5 text-xs font-medium text-ink"
+                  onClick={() => setConfirming(true)}
+                  className="rounded-md px-3 py-1.5 text-xs text-fog transition-colors hover:text-gold"
                 >
-                  确认删除
+                  删除
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirming(false)}
-                  className="rounded-md px-3 py-1.5 text-xs text-fog hover:text-chalk"
-                >
-                  取消
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirming(true)}
-                className="rounded-md px-3 py-1.5 text-xs text-fog transition-colors hover:text-gold"
-              >
-                删除
-              </button>
-            )}
+              ))}
             <button
               type="button"
               onClick={onClose}

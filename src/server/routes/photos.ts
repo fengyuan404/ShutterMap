@@ -6,6 +6,7 @@ import type { AppDeps, PhotoRow } from '../mappers';
 import { toPhotoDTO } from '../mappers';
 import { parseExif } from '../services/exif';
 import type { ApiEnv } from '../services/auth';
+import { findPhotoAccess, findSpotAccess, findVisibleSpot } from '../services/access';
 import { removePhotoFiles } from '../services/spotCleanup';
 import {
   MAX_FILE_BYTES,
@@ -18,46 +19,31 @@ export function photoRoutes(deps: AppDeps) {
   const { db } = deps;
   const app = new Hono<ApiEnv>();
 
-  interface OwnedSpot {
-    id: string;
-    cover_photo_id: string | null;
-  }
-
-  const findOwnedSpot = (spotId: string, ownerId: string, activeOnly = false): OwnedSpot | undefined =>
-    db
-      .prepare(
-        `SELECT id, cover_photo_id FROM spots
-         WHERE id = ? AND owner_id = ?${activeOnly ? ' AND deleted_at IS NULL' : ''}`,
-      )
-      .get(spotId, ownerId) as OwnedSpot | undefined;
-
-  const findOwnedPhoto = (photoId: string, ownerId: string): PhotoRow | undefined =>
-    db
-      .prepare(
-        `SELECT p.* FROM photos p
-         JOIN spots s ON s.id = p.spot_id
-         WHERE p.id = ? AND s.owner_id = ?`,
-      )
-      .get(photoId, ownerId) as PhotoRow | undefined;
-
-  // GET /api/spots/:id/photos —— 仅机位所有者可查看
+  // GET /api/spots/:id/photos —— 所有者（含回收站）与共享成员（仅未删除机位）均可查看
   app.get('/spots/:id/photos', (c) => {
     const user = c.get('user');
     const spotId = c.req.param('id');
-    const spot = findOwnedSpot(spotId, user.id);
-    if (!spot) return c.json({ error: '机位不存在' }, 404);
+    const visible = findVisibleSpot(db, user.id, spotId);
+    if (!visible) return c.json({ error: '机位不存在' }, 404);
     const rows = db
       .prepare('SELECT * FROM photos WHERE spot_id = ? ORDER BY created_at DESC, id DESC')
       .all(spotId) as PhotoRow[];
-    return c.json(rows.map((r) => toPhotoDTO(r, spot.cover_photo_id)));
+    return c.json(rows.map((r) => toPhotoDTO(r, visible.row.cover_photo_id)));
   });
 
-  // POST /api/spots/:id/photos —— multipart files[]；回收站中的机位不可上传
+  // POST /api/spots/:id/photos —— 仅所有者可上传（共享成员 403）；回收站中的机位不可上传
   app.post('/spots/:id/photos', async (c) => {
     const user = c.get('user');
     const spotId = c.req.param('id');
-    const spot = findOwnedSpot(spotId, user.id, true);
-    if (!spot) return c.json({ error: '机位不存在' }, 404);
+    const access = findSpotAccess(db, user.id, spotId);
+    if (!access) return c.json({ error: '机位不存在' }, 404);
+    if (access.access !== 'owner') {
+      return c.json({ error: '只有发布者可以上传样张' }, 403);
+    }
+    if (access.deletedAt != null) return c.json({ error: '机位不存在' }, 404);
+    const spot = db
+      .prepare('SELECT id, cover_photo_id FROM spots WHERE id = ? AND owner_id = ?')
+      .get(spotId, user.id) as { id: string; cover_photo_id: string | null };
 
     const body = await c.req.parseBody({ all: true }).catch(() => null);
     if (!body) return c.json({ error: '请求体不是合法的 multipart 表单' }, 400);
@@ -132,12 +118,14 @@ export function photoRoutes(deps: AppDeps) {
     return c.json(created, 201);
   });
 
-  // PATCH /api/photos/:id —— caption / isCover（仅照片所属机位所有者）
+  // PATCH /api/photos/:id —— caption / isCover（仅照片所属机位所有者；共享成员 403）
   app.patch('/photos/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    const row = findOwnedPhoto(id, user.id);
-    if (!row) return c.json({ error: '样张不存在' }, 404);
+    const found = findPhotoAccess(db, user.id, id);
+    if (!found) return c.json({ error: '样张不存在' }, 404);
+    if (found.access !== 'owner') return c.json({ error: '只有发布者可以修改样张' }, 403);
+    const row = found.photo;
 
     const body = await c.req.json().catch(() => null);
     const parsed = PhotoUpdateInput.safeParse(body);
@@ -166,12 +154,14 @@ export function photoRoutes(deps: AppDeps) {
     return c.json(toPhotoDTO(updated, spot.cover_photo_id));
   });
 
-  // DELETE /api/photos/:id —— 删记录 + 三档文件；若是封面则清空机位封面（仅所有者）
+  // DELETE /api/photos/:id —— 删记录 + 三档文件；仅所有者
   app.delete('/photos/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    const row = findOwnedPhoto(id, user.id);
-    if (!row) return c.json({ error: '样张不存在' }, 404);
+    const found = findPhotoAccess(db, user.id, id);
+    if (!found) return c.json({ error: '样张不存在' }, 404);
+    if (found.access !== 'owner') return c.json({ error: '只有发布者可以删除样张' }, 403);
+    const row = found.photo;
     await removePhotoFiles(deps.mediaDir, [row]); // 等待清理完成，避免半删状态
     db.prepare('DELETE FROM photos WHERE id = ?').run(id);
     db.prepare('UPDATE spots SET cover_photo_id = NULL WHERE cover_photo_id = ?').run(id);

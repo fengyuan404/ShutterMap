@@ -4,10 +4,12 @@ import PlaceSearch from './components/PlaceSearch';
 import SpotForm, { type SpotFormDraft } from './components/SpotForm';
 import SpotDetail from './components/SpotDetail';
 import PhotoViewer from './components/PhotoViewer';
-import FilterBar from './components/FilterBar';
+import FilterBar, { type SourceScope } from './components/FilterBar';
 import SpotCard from './components/SpotCard';
 import ExportPanel from './components/ExportPanel';
 import AccountModal from './components/AccountModal';
+import GroupPanel from './components/GroupPanel';
+import ShareSpotModal from './components/ShareSpotModal';
 import UpdatePrompt from './components/UpdatePrompt';
 import SvgFilters from './components/SvgFilters';
 import { useAuth } from './hooks/useAuth';
@@ -44,7 +46,7 @@ interface MovingState {
 export default function App() {
   const { user } = useAuth();
   const spotsQuery = useSpots();
-  const { create, update, remove, restore, purge } = useSpotMutations();
+  const { create, update, remove, restore, purge, setStatus } = useSpotMutations();
 
   /** 底图选择：null = 尚未手动选择（按配置派生默认；2026-12-02 起默认天地图，无 Key 回落标准） */
   const [layer, setLayer] = useState<BaseLayer | null>(null);
@@ -59,10 +61,14 @@ export default function App() {
   const [viewingPhotoId, setViewingPhotoId] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterQuery>({});
+  /** 来源筛选（Phase 2）：全部 / 我的 / 共享（本地过滤，不改服务端契约） */
+  const [sourceScope, setSourceScope] = useState<SourceScope>('all');
   const [filterOpen, setFilterOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [shareSpotId, setShareSpotId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [trashMode, setTrashMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -115,11 +121,22 @@ export default function App() {
   const trashSpots = useMemo(() => trashQuery.data ?? [], [trashQuery.data]);
   /** 列表/操作条数据源：回收站模式的列表只操作回收站条目 */
   const spots = trashMode ? trashSpots : activeSpots;
-  const allTags = useMemo(
-    () => [...new Set(activeSpots.flatMap((s) => s.tags))].sort(),
-    [activeSpots],
+  /** 来源筛选（Phase 2）：回收站模式强制全部（回收站只含自己的已删除条目） */
+  const activeSourceScope: SourceScope = trashMode ? 'all' : sourceScope;
+  const scopedSpots = useMemo(
+    () =>
+      activeSourceScope === 'all'
+        ? spots
+        : spots.filter((s) =>
+            activeSourceScope === 'mine' ? s.access === 'owner' : s.access === 'shared',
+          ),
+    [spots, activeSourceScope],
   );
-  const hasFilter =
+  const allTags = useMemo(
+    () => [...new Set(scopedSpots.flatMap((s) => s.tags))].sort(),
+    [scopedSpots],
+  );
+  const hasConditionFilter =
     !!filter.q ||
     !!filter.kinds?.length ||
     !!filter.directionSectors?.length ||
@@ -128,6 +145,7 @@ export default function App() {
     !!filter.visitStatuses?.length ||
     !!filter.explore ||
     !!filter.tags?.length;
+  const hasFilter = hasConditionFilter || activeSourceScope !== 'all';
   const filterCount =
     (filter.q ? 1 : 0) +
     (filter.kinds?.length ? 1 : 0) +
@@ -136,57 +154,106 @@ export default function App() {
     (filter.focalBand ? 1 : 0) +
     (filter.visitStatuses?.length ? 1 : 0) +
     (filter.explore ? 1 : 0) +
-    (filter.tags?.length ? 1 : 0);
-  // §2.1：筛选在前端执行（个人量级），shared/filter 两端复用
+    (filter.tags?.length ? 1 : 0) +
+    (activeSourceScope !== 'all' ? 1 : 0);
+  // §2.1：筛选在前端执行（个人量级），shared/filter 两端复用；来源筛选先作用于当前列表/地图
   const filtered = useMemo(
-    () => (hasFilter ? spots.filter((s) => spotMatchesQuery(s, filter)) : spots),
-    [spots, filter, hasFilter],
+    () =>
+      hasConditionFilter
+        ? scopedSpots.filter((s) => spotMatchesQuery(s, filter))
+        : scopedSpots,
+    [scopedSpots, filter, hasConditionFilter],
   );
   /** 地图数据源：回收站模式默认双显（金色=在库，红色=已删除），可切"仅显示已删除" */
   const mapSpots = useMemo(
     () => (trashMode && !trashOnly ? [...activeSpots, ...trashSpots] : spots),
     [trashMode, trashOnly, activeSpots, trashSpots, spots],
   );
-  const filteredMap = useMemo(
-    () => (hasFilter ? mapSpots.filter((s) => spotMatchesQuery(s, filter)) : mapSpots),
-    [mapSpots, filter, hasFilter],
+  const mapScopedSpots = useMemo(
+    () =>
+      activeSourceScope === 'all'
+        ? mapSpots
+        : mapSpots.filter((s) =>
+            activeSourceScope === 'mine' ? s.access === 'owner' : s.access === 'shared',
+          ),
+    [mapSpots, activeSourceScope],
   );
-  /** 导出候选（§7.14）：始终基于未删除机位（回收站条目不参与导出），随当前筛选联动 */
+  const filteredMap = useMemo(
+    () =>
+      hasConditionFilter
+        ? mapScopedSpots.filter((s) => spotMatchesQuery(s, filter))
+        : mapScopedSpots,
+    [mapScopedSpots, filter, hasConditionFilter],
+  );
+  /** 自己的未删除机位（Phase 2：导出仅限自己的机位，不含共享给自己的） */
+  const ownActiveSpots = useMemo(
+    () => activeSpots.filter((s) => s.access === 'owner'),
+    [activeSpots],
+  );
+  /** 导出候选（§7.14）：始终基于自己的未删除机位（回收站条目不参与导出），随当前筛选联动 */
   const exportableIds = useMemo(
     () =>
-      (hasFilter ? activeSpots.filter((s) => spotMatchesQuery(s, filter)) : activeSpots).map((s) => s.id),
-    [activeSpots, filter, hasFilter],
+      (hasConditionFilter
+        ? ownActiveSpots.filter((s) => spotMatchesQuery(s, filter))
+        : ownActiveSpots
+      ).map((s) => s.id),
+    [ownActiveSpots, filter, hasConditionFilter],
   );
   const selected = filteredMap.find((s) => s.id === selectedId) ?? null;
+  const shareSpot = useMemo(
+    () => (shareSpotId ? activeSpots.find((s) => s.id === shareSpotId && s.access === 'owner') ?? null : null),
+    [shareSpotId, activeSpots],
+  );
 
-  /** 标记类型计数（§7.16/§7.17）：类型 chips 上的「机位 N / 区域 M」，探索单独计数不重叠 */
+  /** 来源筛选 chip 计数（Phase 2） */
+  const sourceCounts = useMemo(() => {
+    let mine = 0;
+    let shared = 0;
+    for (const s of activeSpots) {
+      if (s.access === 'owner') mine += 1;
+      else shared += 1;
+    }
+    return { all: activeSpots.length, mine, shared };
+  }, [activeSpots]);
+
+  /** 标记类型计数（§7.16/§7.17）：类型 chips 上的「机位 N / 区域 M」，探索单独计数不重叠；随来源筛选联动 */
   const kindCounts = useMemo(() => {
     const counts = { spot: 0, area: 0 };
-    for (const s of spots) {
+    for (const s of scopedSpots) {
       if (s.kind === 'spot' && s.isExplore) continue;
       counts[s.kind] += 1;
     }
     return counts;
-  }, [spots]);
+  }, [scopedSpots]);
 
-  /** 探索机位计数（§7.17）：FilterBar 布尔筛选 chip 上的「探索 N」 */
-  const exploreCount = useMemo(() => spots.filter((s) => s.isExplore).length, [spots]);
+  /** 探索机位计数（§7.17）：FilterBar 布尔筛选 chip 上的「探索 N」；随来源筛选联动 */
+  const exploreCount = useMemo(
+    () => scopedSpots.filter((s) => s.isExplore).length,
+    [scopedSpots],
+  );
 
   /**
    * 拍摄状态统计（队列③，拍板：只在筛选模式下显示——随 FilterBar 呈现）：
    * 按当前列表数据源统计，且**跟随类型筛选联动**（§7.16/§7.17——类型选择含探索时，
    * 统计的就是所选类型（机位/探索/区域，OR）的口径，避免"筛了类型但计数含其他类型"的心智错位；
-   * 其余条件不联动，与既有行为一致）
+   * 其余条件不联动，与既有行为一致）；Phase 2 起也随来源筛选联动。
    */
   const visitCounts = useMemo(() => {
     const categoryActive = !!filter.kinds?.length || !!filter.explore;
     const scoped = categoryActive
-      ? spots.filter((s) => spotMatchesQuery(s, { kinds: filter.kinds, explore: filter.explore }))
-      : spots;
+      ? scopedSpots.filter((s) =>
+          spotMatchesQuery(s, { kinds: filter.kinds, explore: filter.explore }),
+        )
+      : scopedSpots;
     const counts = { unvisited: 0, visited: 0, shot: 0 };
     for (const s of scoped) counts[s.visitStatus] += 1;
     return counts;
-  }, [spots, filter.kinds, filter.explore]);
+  }, [scopedSpots, filter.kinds, filter.explore]);
+
+  const clearAllFilters = () => {
+    setFilter({});
+    setSourceScope('all');
+  };
 
   const sunDate = useMemo(() => fromDateKey(sunDateKey), [sunDateKey]);
   /** 最佳光线（太阳方位对齐机位朝向的时刻）：排序开启时对当前列表逐机位计算 */
@@ -237,10 +304,10 @@ export default function App() {
     update.mutate({ id: selected.id, patch: { fovLengthM: m } }, { onError: flashError });
   };
 
-  /** 拍摄状态（队列③）：详情一键切换，即时 PATCH（手动标记，绝不从样张推导） */
+  /** 拍摄状态（队列③ + Phase 2）：详情一键切换；共享成员只更新自己的状态 */
   const setVisitStatus = (status: VisitStatus) => {
     if (!selected) return;
-    update.mutate({ id: selected.id, patch: { visitStatus: status } }, { onError: flashError });
+    setStatus.mutate({ id: selected.id, visitStatus: status }, { onError: flashError });
   };
 
   /** 区域↔机位互转（§7.16）：即时 PATCH kind，转换后打开编辑表单（转机位时可补朝向/焦段） */
@@ -600,6 +667,9 @@ export default function App() {
           exploreCount={exploreCount}
           visitCounts={visitCounts}
           onChange={setFilter}
+          sourceScope={trashMode ? undefined : sourceScope}
+          onSourceScopeChange={trashMode ? undefined : setSourceScope}
+          sourceCounts={trashMode ? undefined : sourceCounts}
         />
       )}
       {(alwaysList || filterOpen || trashMode) && (
@@ -613,7 +683,7 @@ export default function App() {
             {hasFilter && (
               <button
                 type="button"
-                onClick={() => setFilter({})}
+                onClick={clearAllFilters}
                 className="ml-2 text-gold hover:underline"
               >
                 清除筛选
@@ -721,7 +791,15 @@ export default function App() {
           </ul>
           {filtered.length === 0 && (
             <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-xs text-fog">
-              {trashMode ? '回收站是空的' : '没有命中条件'}
+              {trashMode
+                ? '回收站是空的'
+                : hasConditionFilter
+                  ? '没有命中条件'
+                  : activeSourceScope === 'shared'
+                    ? '还没有共享给你的机位'
+                    : activeSourceScope === 'mine'
+                      ? '你还没有机位'
+                      : '没有机位'}
             </p>
           )}
         </div>
@@ -1000,6 +1078,11 @@ export default function App() {
               setFormTarget({ lat: selected.lat, lng: selected.lng, spot: selected });
             }}
             onDelete={() => deleteSpot(selected.id)}
+            onShare={
+              selected.access === 'owner' && selected.deletedAt == null
+                ? () => setShareSpotId(selected.id)
+                : undefined
+            }
             onRestore={() => void restoreSpots([selected.id])}
             onPurge={() => void purgeSpots([selected.id])}
             onUpload={(files) => photoMuts.upload.mutate(files, { onError: flashError })}
@@ -1012,6 +1095,7 @@ export default function App() {
       {selected && viewingPhoto && (
         <PhotoViewer
           photo={viewingPhoto}
+          readOnly={selected.access !== 'owner'}
           onClose={() => setViewingPhotoId(null)}
           onUpdate={(patch) =>
             photoMuts.update.mutate(
@@ -1155,15 +1239,26 @@ export default function App() {
         />
       )}
 
-      {/* 账号（Phase 1）：用户信息 / 备份我的数据（本地 ZIP）/ 修改密码 / 退出登录 */}
-      {accountOpen && <AccountModal onClose={() => setAccountOpen(false)} />}
+      {/* 账号（Phase 1/2）：用户信息 / 备份导出与导入 / 我的组 / 修改密码 / 退出登录 */}
+      {accountOpen && (
+        <AccountModal
+          onClose={() => setAccountOpen(false)}
+          onOpenGroups={() => setGroupsOpen(true)}
+        />
+      )}
 
-      {/* 导出机位（§7.14）：回收站模式下「当前筛选命中」无意义，强制「全部未删除」 */}
+      {/* 我的组（Phase 2） */}
+      {groupsOpen && <GroupPanel onClose={() => setGroupsOpen(false)} />}
+
+      {/* 分享机位到组（Phase 2，仅所有者） */}
+      {shareSpot && <ShareSpotModal spot={shareSpot} onClose={() => setShareSpotId(null)} />}
+
+      {/* 导出机位（§7.14）：仅自己的未删除机位；回收站模式下强制全部 */}
       {exportOpen && (
         <ExportPanel
           onClose={() => setExportOpen(false)}
           filteredIds={exportableIds}
-          totalCount={activeSpots.length}
+          totalCount={ownActiveSpots.length}
           hasFilter={hasFilter && !trashMode}
         />
       )}

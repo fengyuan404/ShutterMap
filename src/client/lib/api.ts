@@ -8,8 +8,16 @@ import type {
   AppConfigDTO,
   ExportParams,
   GeocodeResult,
+  GroupCreateInput,
+  GroupDetailDTO,
+  GroupDTO,
+  GroupInviteDTO,
+  GroupMemberDTO,
+  GroupMemberRoleInput,
+  GroupUpdateInput,
   HealthResponse,
   ImportBackupResult,
+  InviteCreateInput,
   LoginInput,
   PasswordChangeInput,
   PhotoDTO,
@@ -19,9 +27,11 @@ import type {
   SpotCreateInput,
   SpotDTO,
   SpotListParams,
+  SpotShareDTO,
   SpotUpdateInput,
   UserDTO,
 } from '../../shared/api';
+import type { VisitStatus } from '../../shared/types';
 
 export class ApiRequestError extends Error {
   constructor(
@@ -115,12 +125,13 @@ export const api = {
     request<void>('/api/auth/password', { ...jsonBody(body), method: 'PATCH' }),
   /** 本地备份下载：ZIP（原图原样 + 元数据，服务端不保存） */
   downloadMyBackup: () => downloadZip('/api/me/export', 'shuttermap-backup.zip'),
-  /** 本地备份导入：上传 Phase 1 导出的 ZIP，恢复为当前用户的新机位/照片 */
-  importMyBackup: (file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    return request<ImportBackupResult>('/api/me/import', { method: 'POST', body: form });
-  },
+  /** 本地备份导入：直接以 ZIP 二进制流上传（不设整个 ZIP 大小上限），恢复为当前用户的新机位/照片 */
+  importMyBackup: (file: File) =>
+    request<ImportBackupResult>('/api/me/import', {
+      method: 'POST',
+      body: file,
+      headers: { 'content-type': 'application/zip' },
+    }),
 
   listSpots: (params?: SpotListParams) => {
     const qs = params ? spotsQueryToString(params) : '';
@@ -132,6 +143,37 @@ export const api = {
   deleteSpot: (id: string) => request<void>(`/api/spots/${id}`, { method: 'DELETE' }),
   restoreSpot: (id: string) => request<SpotDTO>(`/api/spots/${id}/restore`, { method: 'POST' }),
   purgeSpot: (id: string) => request<void>(`/api/spots/${id}/purge`, { method: 'POST' }),
+  /** 修改当前用户视角的拍摄状态（共享成员只影响自己的状态） */
+  setSpotStatus: (id: string, visitStatus: VisitStatus) =>
+    request<SpotDTO>(`/api/spots/${id}/status`, {
+      ...jsonBody({ visitStatus }),
+      method: 'PATCH',
+    }),
+
+  // —— 组与共享（Phase 2）——
+  listGroups: () => request<GroupDTO[]>('/api/groups'),
+  createGroup: (body: GroupCreateInput) => request<GroupDTO>('/api/groups', jsonBody(body)),
+  getGroup: (id: string) => request<GroupDetailDTO>(`/api/groups/${id}`),
+  updateGroup: (id: string, body: GroupUpdateInput) =>
+    request<GroupDTO>(`/api/groups/${id}`, { ...jsonBody(body), method: 'PATCH' }),
+  deleteGroup: (id: string) => request<void>(`/api/groups/${id}`, { method: 'DELETE' }),
+  removeGroupMember: (groupId: string, userId: string) =>
+    request<void>(`/api/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
+  setGroupMemberRole: (groupId: string, userId: string, body: GroupMemberRoleInput) =>
+    request<GroupMemberDTO>(`/api/groups/${groupId}/members/${userId}`, {
+      ...jsonBody(body),
+      method: 'PATCH',
+    }),
+  leaveGroup: (id: string) => request<void>(`/api/groups/${id}/leave`, { method: 'POST' }),
+  createGroupInvite: (id: string, body: InviteCreateInput = {}) =>
+    request<GroupInviteDTO>(`/api/groups/${id}/invites`, jsonBody(body)),
+  redeemInvite: (code: string) =>
+    request<GroupDTO>('/api/invites/redeem', jsonBody({ code })),
+  listSpotShares: (spotId: string) => request<SpotShareDTO[]>(`/api/spots/${spotId}/shares`),
+  shareSpot: (spotId: string, groupId: string) =>
+    request<SpotShareDTO>(`/api/spots/${spotId}/shares`, jsonBody({ groupId })),
+  unshareSpot: (spotId: string, groupId: string) =>
+    request<void>(`/api/spots/${spotId}/shares/${groupId}`, { method: 'DELETE' }),
 
   /** 上传样张（multipart，服务端完成 EXIF 解析与三档压缩） */
   uploadPhotos: (spotId: string, files: File[]) => {

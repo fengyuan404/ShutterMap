@@ -84,7 +84,20 @@ export default function SpotCard({ spot, selected, onClick, checkable, checked, 
                 区域
               </span>
             )}
+            {spot.access === 'shared' && (
+              <span
+                className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] text-gold"
+                title={`共享机位，来自 ${spot.ownerUsername}；仅可修改自己的拍摄状态`}
+              >
+                共享
+              </span>
+            )}
           </span>
+          {spot.access === 'shared' && (
+            <span className="mt-0.5 block truncate text-[10px] text-fog">
+              来自 {spot.ownerUsername || '其他用户'}
+            </span>
+          )}
           {/* 朝向/焦段为机位语义：区域不渲染该行（减噪） */}
           {!isArea && (
             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-fog">

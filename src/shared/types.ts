@@ -14,6 +14,14 @@ export type VisitStatus = (typeof VISIT_STATUSES)[number];
 export const SPOT_KINDS = ['spot', 'area'] as const;
 export type SpotKind = (typeof SPOT_KINDS)[number];
 
+/** 组内角色（Phase 2）：owner=建组者 / admin=管理成员与邀请 / member=普通成员 */
+export const GROUP_ROLES = ['owner', 'admin', 'member'] as const;
+export type GroupRole = (typeof GROUP_ROLES)[number];
+
+/** 当前用户对某机位的访问身份（Phase 2）：owner=自己的机位 / shared=通过组共享可见 */
+export const SPOT_ACCESS_LEVELS = ['owner', 'shared'] as const;
+export type SpotAccess = (typeof SPOT_ACCESS_LEVELS)[number];
+
 /**
  * 探索转正时自动补的标签（§7.17）：服务端 PATCH 在 isExplore 1→0 时合并，
  * 单一来源（服务端写库与测试断言共用）；普通标签，可删可筛可导出。

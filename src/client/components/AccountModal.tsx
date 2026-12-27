@@ -16,7 +16,13 @@ function triggerDownload(blob: Blob, filename: string): void {
 }
 
 /** 账号面板：用户信息 / 备份我的数据（本地 ZIP）/ 修改密码 / 退出登录 */
-export default function AccountModal({ onClose }: { onClose: () => void }) {
+export default function AccountModal({
+  onClose,
+  onOpenGroups,
+}: {
+  onClose: () => void;
+  onOpenGroups: () => void;
+}) {
   const { user, logout, changePassword } = useAuth();
   const qc = useQueryClient();
   const [message, setMessage] = useState<string | null>(null);
@@ -138,6 +144,17 @@ export default function AccountModal({ onClose }: { onClose: () => void }) {
             导入会恢复为当前账号下的新机位/照片（不覆盖已有数据；不包含回收站与组分享）。
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenGroups();
+          }}
+          className="w-full rounded-md border border-line px-4 py-2 text-xs text-chalk transition-colors hover:border-gold/50 hover:text-gold"
+        >
+          我的组（创建 / 邀请成员 / 分享管理）
+        </button>
 
         <div className="border-t border-line pt-3">
           <button
