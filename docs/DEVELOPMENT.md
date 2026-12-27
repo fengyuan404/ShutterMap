@@ -3,7 +3,7 @@
 > 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
 
 - 仓库/包名：`shutter-map`（版本随 package.json；版本只在发布节点升级，见 §11.10 / ADR 0003）
-- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已上线（v0.2.0）；Phase 2 ✅ 已上线（v0.3.0：组/共享/每人独立状态/备份导入/来源筛选）；Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认）✅ 已上线（v0.4.0 → v0.4.1：本地邮箱免验证开关 + 生产隐藏「标准」底图，Resend SMTP，测试 249/249）**，当前线上版本 `v0.4.1`，详见 §11、§11.14、§11.15 与 ADR 0005/0006。
+- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已上线（v0.2.0）；Phase 2 ✅ 已上线（v0.3.0：组/共享/每人独立状态/备份导入/来源筛选）；Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认）✅ 已上线（v0.4.0 → v0.4.1：本地邮箱免验证开关 + 生产隐藏「标准」底图，Resend SMTP，测试 249/249）**，当前线上版本 `v0.4.2`，详见 §11、§11.14、§11.15 与 ADR 0005/0006。
 - 文档状态：设计定稿并随代码同步维护；多用户改造以 §11 与 `docs/adr/0001–0006` 为准，旧单用户/演示描述保留作历史背景并已标注替代关系。
 
 ---
@@ -14,7 +14,7 @@
 
 一个以地图为核心的摄影机位管理系统：管理和检索机位库（城市风光 + 户外风光），支持录入样张、朝向、焦段、标签与备注，桌面与手机浏览器均可访问。
 
-> **2026-12-27 方向调整**：项目已从「单人自部署工具」转为「公开注册的多用户 Web 工具」；Phase 1（账号/隔离/本地备份，`v0.2.0`）、Phase 2（组/共享/备份导入，`v0.3.0`）与 Phase 3B（邮箱验证/找回密码/修改邮箱，`v0.4.0`/`v0.4.1`）均已上线，当前线上为 `v0.4.1`。目标架构与阶段计划见 §11。
+> **2026-12-27 方向调整**：项目已从「单人自部署工具」转为「公开注册的多用户 Web 工具」；Phase 1（账号/隔离/本地备份，`v0.2.0`）、Phase 2（组/共享/备份导入，`v0.3.0`）与 Phase 3B（邮箱验证/找回密码/修改邮箱，`v0.4.0`/`v0.4.1`）均已上线，当前线上为 `v0.4.2`。目标架构与阶段计划见 §11。
 
 ### 1.2 目标用户与使用场景
 
@@ -949,3 +949,5 @@ shutter-map/
 - **验证**：`pnpm typecheck && pnpm test && pnpm build` 全绿，测试 **242/242**（新增 `emailAuth.test.ts` 15 条、`services/mailer.test.ts` 6 条；`testHelpers.registerUser` 改为创建已验证用户 + 登录，11 个测试文件调用跟随）；隔离走查（临时数据目录 + PORT 3125 + console 邮件通道）：注册待验证 → 未验证登录 403 提示 + 重发 → 旧验证链接 400 页面 → 新链接验证成功 → 登录 → 账号面板邮箱已验证 → 修改邮箱 + 确认链接 → 新邮箱登录 → 忘记密码 → 重置密码 → 旧密码 401 / 新密码登录成功；指标 verify=2 / change_email=1 / reset=1；`schema_migrations` `[1,2,3,4]`；`user:verify-email` CLI 实测。
 - **上线（2026-12-27 已完成）**：合并 `feat/phase3b-email` → `main`（`5e78eb9`），发布提交 `ddc1e51`（`package.json` `0.4.0` + `CHANGELOG.md` + README/README_EN 在线版本说明），annotated tag `v0.4.0` 已推送 GitHub；服务器备份 `pre-phase3b-src/data/env` 与旧镜像 `shuttermap-shuttermap:pre-phase3b`；上传 `git archive v0.4.0`（sha256 `045fa8cc...` 两端一致，保留 `.env` 与 `data/`）重建应用；启动日志 `邮件通道：SMTP（smtp.resend.com:465）`，`/api/health` 返回 `{ok:true,version:"0.4.0"}`，`schema_migrations` `[1,2,3,4]`，Prometheus 三个 target `up`；真实发信验收：对现有未验证账号调用 `verify-email/resend` → 204，指标 `shuttermap_mail_sent_total{type="verify",result="sent"} 1`，`email_tokens` 新增 1 条验证令牌，容器日志无 `[mail]` 报错。存量 1 个未验证账号需重新完成邮箱验证（重发入口或 `pnpm user:verify-email <email>`）。详见 DEPLOYMENT.md §8.7。
 - **v0.4.1 上线（2026-12-28）**：追加两个本地/生产开关（`SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED`、`SHUTTERMAP_STANDARD_BASEMAP_ENABLED`），发布提交 `3449dc8`、annotated tag `v0.4.1` 并部署；线上 `/api/config` → `emailVerificationRequired:true`、`standardBasemapEnabled:false`，启动日志 `邮箱验证：开启（强制验证）`、`标准底图：隐藏（仅天地图/卫星）`，`/api/health` 返回 `0.4.1`，`schema_migrations` `[1,2,3,4]`，Prometheus 三目标 `up`，用户 1（已验证）/机位 72 原样保留；本地生产模式浏览器复核底图切换器仅「天地图」「卫星」。详见 DEPLOYMENT.md §8.8。
+
+- **v0.4.2 上线（2026-12-28）**：本地免验证关闭时 login/me 对外返回 `emailVerified:true`（兼容旧缓存前端，DB 不变）；备份下载改浏览器原生直链（不整包进 JS 内存、下载栏可看进度），导入文案补充大备份耗时提示；发布 `5a69a7f`/tag `v0.4.2` 并部署，`/api/health` 0.4.2，线上配置仍强制验证 + 隐藏标准底图；性能诊断确认服务端导出/导入快（214MB 导出 3-5s、上传 1.5s），慢在用户本地到 HK 的下载链路（实测约 92KB/s）；恢复导入导致数据翻倍（72→144 机位，data 213MB→425MB）需用户确认清理重复。详见 DEPLOYMENT.md §8.9。
