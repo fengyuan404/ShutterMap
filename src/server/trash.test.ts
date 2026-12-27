@@ -29,7 +29,7 @@ beforeAll(async () => {
     tiandituKey: null,
     trashKeepPerUser: 20,
   });
-  client = await registerUser(app);
+  client = await registerUser(app, db);
 });
 
 afterAll(() => {
@@ -70,13 +70,13 @@ describe('回收站保留上限（Phase 1，ADR 0002）', () => {
     expect(existsSync(path.join(mediaDir, rel))).toBe(false);
 
     // 其他用户不受影响
-    const other = await registerUser(app);
+    const other = await registerUser(app, db);
     const otherTrash = (await (await other.request('/api/spots?deleted=1')).json()) as SpotDTO[];
     expect(otherTrash).toHaveLength(0);
   });
 
   it('同一毫秒连续删除时，仍按实际删除顺序清理最旧条目', async () => {
-    const user = await registerUser(app);
+    const user = await registerUser(app, db);
     vi.useFakeTimers({ now: new Date() });
     try {
       const created: SpotDTO[] = [];
@@ -122,7 +122,7 @@ describe('用户服务与 CLI 辅助（Phase 1）', () => {
   });
 
   it('resetUserPassword：重置密码并吊销全部会话；新密码可登录', async () => {
-    const target = await registerUser(app, { email: 'reset@example.com', username: 'resetuser' });
+    const target = await registerUser(app, db, { email: 'reset@example.com', username: 'resetuser' });
     expect(findUserByEmail(db, 'reset@example.com')).toBeTruthy();
 
     expect(await resetUserPassword(db, 'reset@example.com', 'brandnewpass1')).toBe(true);

@@ -48,7 +48,7 @@ async function authedGet(geocoder: Geocoder, url: string): Promise<Response> {
 beforeAll(async () => {
   dataDir = mkdtempSync(path.join(tmpdir(), 'shuttermap-geocode-'));
   db = openDatabase(dataDir);
-  const client = await registerUser(buildApp(fakeGeocoder()), {
+  const client = await registerUser(buildApp(fakeGeocoder()), db, {
     email: 'geo@example.com',
     username: 'geouser',
   });

@@ -28,8 +28,8 @@ beforeAll(async () => {
     }),
     tiandituKey: null,
   });
-  client = await registerUser(app);
-  other = await registerUser(app);
+  client = await registerUser(app, db);
+  other = await registerUser(app, db);
 });
 
 afterAll(() => {

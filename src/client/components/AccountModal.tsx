@@ -34,6 +34,10 @@ export default function AccountModal({
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changing, setChanging] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [changingEmail, setChangingEmail] = useState(false);
 
   const backup = async () => {
     if (backingUp) return;
@@ -93,6 +97,36 @@ export default function AccountModal({
     }
   };
 
+  const submitEmailChange = async (e: FormEvent) => {
+    e.preventDefault();
+    if (changingEmail) return;
+    setMessage(null);
+    setError(null);
+    const target = newEmail.trim();
+    if (!target) {
+      setError('请输入新邮箱');
+      return;
+    }
+    if (target.toLowerCase() === user.email.toLowerCase()) {
+      setError('新邮箱与当前邮箱相同');
+      return;
+    }
+    setChangingEmail(true);
+    try {
+      await api.requestEmailChange({ newEmail: target, currentPassword: emailPassword });
+      setMessage(
+        `确认邮件已发送至 ${target}，请在 24 小时内点击链接确认；确认后需用新邮箱重新登录。`,
+      );
+      setNewEmail('');
+      setEmailPassword('');
+      setShowEmail(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '修改邮箱失败');
+    } finally {
+      setChangingEmail(false);
+    }
+  };
+
   const inputClass =
     'w-full rounded-md border border-line bg-white/[0.04] px-3 py-2 text-sm text-chalk placeholder:text-fog/50 focus:border-gold/60 focus:outline-none';
 
@@ -100,7 +134,16 @@ export default function AccountModal({
     <Modal title="账号" eyebrow="ACCOUNT" onClose={onClose}>
       <div className="flex flex-col gap-4">
         <div className="rounded-lg border border-line bg-white/[0.02] px-3 py-2.5">
-          <p className="text-sm text-chalk">{user.username}</p>
+          <div className="flex items-center gap-2">
+            <p className="text-sm text-chalk">{user.username}</p>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] ${
+                user.emailVerified ? 'bg-gold/15 text-gold' : 'bg-red-400/15 text-red-300'
+              }`}
+            >
+              {user.emailVerified ? '邮箱已验证' : '邮箱未验证'}
+            </span>
+          </div>
           <p className="mt-0.5 font-mono text-[11px] text-fog">{user.email}</p>
         </div>
 
@@ -213,6 +256,61 @@ export default function AccountModal({
                 className="rounded-md border border-gold/50 px-3 py-2 text-xs text-gold transition-colors hover:bg-gold/10 disabled:opacity-50"
               >
                 {changing ? '修改中…' : '确认修改密码（所有设备将重新登录）'}
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className="border-t border-line pt-3">
+          <button
+            type="button"
+            onClick={() => setShowEmail((v) => !v)}
+            aria-expanded={showEmail}
+            className="flex items-center gap-1 text-xs text-fog transition-colors hover:text-chalk"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={`h-3 w-3 transition-transform ${showEmail ? 'rotate-90' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+            修改邮箱
+          </button>
+          {showEmail && (
+            <form onSubmit={(e) => void submitEmailChange(e)} className="mt-3 flex flex-col gap-2.5">
+              <input
+                type="email"
+                required
+                maxLength={254}
+                autoComplete="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="新邮箱"
+                className={inputClass}
+              />
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={emailPassword}
+                onChange={(e) => setEmailPassword(e.target.value)}
+                placeholder="当前密码（确认身份）"
+                className={inputClass}
+              />
+              <p className="text-[11px] leading-5 text-fog">
+                点击提交后会向新邮箱发送确认链接（24 小时内有效）；确认后邮箱才生效，并需使用新邮箱重新登录。
+              </p>
+              <button
+                type="submit"
+                disabled={changingEmail}
+                className="rounded-md border border-gold/50 px-3 py-2 text-xs text-gold transition-colors hover:bg-gold/10 disabled:opacity-50"
+              >
+                {changingEmail ? '发送中…' : '发送确认邮件到新邮箱'}
               </button>
             </form>
           )}

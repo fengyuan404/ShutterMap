@@ -7,7 +7,7 @@ English | [简体中文](README.md)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 221 passing](https://img.shields.io/badge/tests-221%20passing-2E7D32?style=flat-square)
+![Tests 242 passing](https://img.shields.io/badge/tests-242%20passing-2E7D32?style=flat-square)
 ![Multi-user](https://img.shields.io/badge/multi--user-account%20isolation-0C0A09?style=flat-square)
 
 > Every camera spot you've scouted, pinned on a map: location, facing, focal length, sample shots and notes — searchable anytime by facing / focal length / tags / keywords.
@@ -27,9 +27,10 @@ Once you've accumulated a large number of photography spots — or you're scouti
 **Accounts & data isolation**
 
 - Open registration with email + password + username (password hashed with `scrypt`, `HttpOnly` session cookie, Origin checks and rate limits); every user's spots / photos / exports are isolated
+- **Email verification & self-service account (Phase 3B)**: generic SMTP via nodemailer; clicking the emailed link is required before the first login (verification is mandatory); self-service password reset and signed-in email change via a confirmation link to the new address; mail links open SPA deep links, tokens are stored only as SHA-256 and are single-use; admin CLIs `pnpm user:reset-password <email>` / `pnpm user:verify-email <email>` remain as fallbacks
 - Protected media: images are served through an ownership-checked `/api/media/*` endpoint; the public `/media/*` path is no longer exposed
 - **Groups & sharing (v0.3.0)**: three roles (owner / admin / member), invite-code joining; **every group member can share their own spots to the group**; spots always stay owned and editable by their publisher, while members see a read-only view (compressed web/thumb only, no originals) and keep **independent per-user shooting status**; the filter panel includes a source filter (All / Mine / Shared)
-- Admin CLIs: `pnpm legacy:claim <email>` assigns unclaimed legacy spots to an account; `pnpm user:reset-password <email>` resets a password and revokes all sessions
+- Admin CLI: `pnpm legacy:claim <email>` assigns unclaimed legacy spots to an account
 
 **Map & basemaps**
 
@@ -73,8 +74,8 @@ Once you've accumulated a large number of photography spots — or you're scouti
 | Layer | Choices |
 | --- | --- |
 | Frontend | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
-| Backend | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| Quality | TypeScript strict mode · Vitest (221 tests: pure-logic unit tests + API contract smoke tests + auth/cross-user/group-sharing/migration/backup-import tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
+| Backend | Node.js · Hono · better-sqlite3 · sharp · exifr · nodemailer (SMTP) |
+| Quality | TypeScript strict mode · Vitest (242 tests: pure-logic unit tests + API contract smoke tests + auth/email-verification & password-reset/cross-user/group-sharing/migration/backup-import tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
 | Delivery | PWA (Workbox) · Docker multi-stage build (incl. ARM compilation) · Windows Task Scheduler / nssm |
 
 ## Engineering design
@@ -82,7 +83,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 - **Contract first**: zod schemas and types for every API live in `src/shared/api.ts`, the single dependency source for both server and client — any change one side doesn't follow fails compilation on the spot
 - **Coordinate system**: WGS-84 across the entire storage pipeline; Amap export applies the GCJ-02 offset conversion only at the output boundary, so the storage iron rule is never broken
 - **Restrained dependencies**: grid clustering, zip reading/writing (Node's built-in zlib + CRC32) and Amap xlsx template filling are all self-built — the project adds zero heavyweight dependencies
-- **Security & isolation**: `scrypt` password hashing (random salt + timing-safe compare), opaque session tokens stored only as SHA-256, `sm_session` cookie (HttpOnly / SameSite=Lax / Secure on HTTPS), Origin/Sec-Fetch-Site validation, login/register rate limits; every spot/photo/export query is scoped by `owner_id` with uniform 404s; protected media uses `Cache-Control: private, no-store`
+- **Security & isolation**: `scrypt` password hashing (random salt + timing-safe compare), opaque session tokens stored only as SHA-256, `sm_session` cookie (HttpOnly / SameSite=Lax / Secure on HTTPS), Origin/Sec-Fetch-Site validation, login/register/mail rate limits; mandatory email verification (unverified accounts cannot sign in), email tokens stored only as SHA-256, single-use with expiry, uniform responses for forgot-password/resend to prevent account enumeration; every spot/photo/export query is scoped by `owner_id` with uniform 404s; protected media uses `Cache-Control: private, no-store`
 - **Caching policy**: the multi-user release does not cache `/api/*` or protected media (avoiding cross-account offline leaks) — only the app shell and public map tiles are cached; the earlier StaleWhileRevalidate lesson remains a project iron rule
 - **Key boundary**: the Tianditu key is stored only in a server-side environment variable; tile / search URL templates are delivered at runtime via `GET /api/config`, never baked into the frontend build
 - **Data ownership**: a single SQLite file + `data/` media directory; users can export a ZIP backup to their own device at any time, and the server keeps no backup archives; all server tests run against isolated temp directories
@@ -95,10 +96,11 @@ pnpm dev                     # Dev: API :3001 + frontend :5173
 pnpm build && pnpm start     # Production single process: http://localhost:3001
 pnpm typecheck && pnpm test  # Commit gates
 pnpm user:reset-password <email>  # Admin: reset password and revoke all sessions
+pnpm user:verify-email <email>    # Admin: mark an email verified and clear pending verification tokens
 pnpm legacy:claim <email>         # Admin: assign unclaimed legacy spots to an account
 ```
 
-Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `SHUTTERMAP_SESSION_DAYS` (session lifetime in days, default 30), `SHUTTERMAP_TRASH_KEEP_PER_USER` (recycle-bin retention per user, default 20), `SHUTTERMAP_COOKIE_SECURE` (default true in production HTTPS; set false for local HTTP debugging)
+Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `SHUTTERMAP_SESSION_DAYS` (session lifetime in days, default 30), `SHUTTERMAP_TRASH_KEEP_PER_USER` (recycle-bin retention per user, default 20), `SHUTTERMAP_COOKIE_SECURE` (default true in production HTTPS; set false for local HTTP debugging); **mail (Phase 3B)**: `SHUTTERMAP_PUBLIC_URL` (site root used in email links), `SHUTTERMAP_SMTP_HOST` / `SHUTTERMAP_SMTP_PORT` / `SHUTTERMAP_SMTP_SECURE` / `SHUTTERMAP_SMTP_USER` / `SHUTTERMAP_SMTP_PASS` / `SHUTTERMAP_MAIL_FROM` (generic SMTP; for local development set `SHUTTERMAP_MAIL_TRANSPORT=console` to print mails to the server log).
 
 ## Docs & deployment
 

@@ -1,12 +1,13 @@
 /**
- * 认证中间件与安全设置读取（Phase 1，ADR 0001/0004）。
- * 公开端点仅 config / health / register / login；其余 /api/* 必须携带有效会话 cookie。
+ * 认证中间件与安全设置读取（Phase 1，ADR 0001/0004；Phase 3B 增邮箱验证门禁）。
+ * 公开端点仅 config / health / 认证公开接口（注册/登录/登出/邮箱验证与重发/找回密码/改邮箱确认）；
+ * 其余 /api/* 必须携带有效会话 cookie。未验证邮箱的存量会话仅可访问 me/登出，其余返回 403。
  */
 import { createMiddleware } from 'hono/factory';
 import type { MiddlewareHandler } from 'hono';
 import type { Context } from 'hono';
 import { getCookie } from 'hono/cookie';
-import type { UserDTO } from '../../shared/api';
+import { EMAIL_NOT_VERIFIED_CODE, type UserDTO } from '../../shared/api';
 import type { AppDeps } from '../mappers';
 import { getSession, SESSION_COOKIE, touchSession, DEFAULT_SESSION_DAYS, DEFAULT_TRASH_KEEP_PER_USER } from './session';
 import { findUserById, toUserDTO } from './users';
@@ -27,7 +28,16 @@ export const PUBLIC_ROUTES = new Set([
   'GET /api/health',
   'POST /api/auth/register',
   'POST /api/auth/login',
+  'POST /api/auth/logout',
+  'POST /api/auth/verify-email',
+  'POST /api/auth/verify-email/resend',
+  'POST /api/auth/forgot-password',
+  'POST /api/auth/reset-password',
+  'POST /api/auth/email-change/confirm',
 ]);
+
+/** 未验证邮箱的存量会话仍可访问的路由（查看自身状态 / 退出登录） */
+export const UNVERIFIED_ALLOWED_ROUTES = new Set(['GET /api/auth/me', 'POST /api/auth/logout']);
 
 export function getSessionDays(deps: AppDeps): number {
   const v = deps.sessionDays ?? DEFAULT_SESSION_DAYS;
@@ -58,6 +68,12 @@ export function authMiddleware(deps: AppDeps): MiddlewareHandler<ApiEnv> {
     if (!userRow) return c.json({ error: '登录已失效，请重新登录' }, 401);
 
     touchSession(deps.db, session.token_hash, getSessionDays(deps));
+
+    // Phase 3B：强制邮箱验证——存量未验证账号的会话仅放行 me/登出，其余接口 403
+    if (userRow.email_verified_at === null && !UNVERIFIED_ALLOWED_ROUTES.has(publicKey)) {
+      return c.json({ error: '请先完成邮箱验证', code: EMAIL_NOT_VERIFIED_CODE }, 403);
+    }
+
     c.set('user', toUserDTO(userRow));
     c.set('sessionTokenHash', session.token_hash);
     await next();

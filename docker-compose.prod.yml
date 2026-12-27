@@ -21,6 +21,16 @@ services:
       SHUTTERMAP_COOKIE_SECURE: ${SHUTTERMAP_COOKIE_SECURE:-true}
       # 容器内监听所有网卡，同网络的 Prometheus 容器才连得上（裸机默认只监听 127.0.0.1）
       SHUTTERMAP_METRICS_HOST: 0.0.0.0
+      # 邮件（Phase 3B）：强制邮箱验证 / 自助找回密码 / 修改邮箱确认 —— 公网部署必须配齐
+      # SHUTTERMAP_PUBLIC_URL（如 https://shuttermap.yourdomain.com）与 SMTP 参数
+      SHUTTERMAP_PUBLIC_URL: ${SHUTTERMAP_PUBLIC_URL:-}
+      SHUTTERMAP_SMTP_HOST: ${SHUTTERMAP_SMTP_HOST:-}
+      SHUTTERMAP_SMTP_PORT: ${SHUTTERMAP_SMTP_PORT:-587}
+      SHUTTERMAP_SMTP_SECURE: ${SHUTTERMAP_SMTP_SECURE:-false}
+      SHUTTERMAP_SMTP_USER: ${SHUTTERMAP_SMTP_USER:-}
+      SHUTTERMAP_SMTP_PASS: ${SHUTTERMAP_SMTP_PASS:-}
+      SHUTTERMAP_MAIL_FROM: ${SHUTTERMAP_MAIL_FROM:-}
+      SHUTTERMAP_MAIL_TRANSPORT: ${SHUTTERMAP_MAIL_TRANSPORT:-}
     healthcheck:
       # node:22-bookworm-slim 镜像没有 curl/wget，健康检查必须用 node 自带 fetch
       test:

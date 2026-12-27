@@ -40,7 +40,7 @@ beforeAll(async () => {
     }),
     tiandituKey: null,
   });
-  client = await registerUser(app);
+  client = await registerUser(app, db);
   const res = await client.json('/api/spots', { name: '样张测试机位', lat: 30, lng: 110 });
   expect(res.status).toBe(201);
   spot = (await res.json()) as SpotDTO;

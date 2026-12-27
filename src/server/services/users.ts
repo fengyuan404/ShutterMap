@@ -27,9 +27,22 @@ export function toUserDTO(row: UserRow): UserDTO {
     id: row.id,
     email: row.email,
     username: row.username,
+    emailVerified: row.email_verified_at !== null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** 标记邮箱已验证（首次验证时间保留，不覆盖已有值）；调用方负责提交事务 */
+export function markEmailVerified(
+  db: Database,
+  userId: string,
+  now: Date = new Date(),
+): void {
+  const ts = now.toISOString();
+  db.prepare(
+    'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?',
+  ).run(ts, ts, userId);
 }
 
 export function findUserByEmail(db: Database, email: string): UserRow | undefined {

@@ -108,7 +108,7 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
 
   it('请求后计数：请求数 counter 与耗时 histogram 各记账一次', async () => {
     const { api, deps } = build();
-    const client = await registerUser(api);
+    const client = await registerUser(api, db);
     await createSpot(client);
     await createSpot(client, { kind: 'area', name: '测试区域' });
     await api.request('/api/health');
@@ -126,7 +126,7 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
 
   it('route 标签是路由模板而非真实 URL（防标签基数爆炸）', async () => {
     const { api, deps } = build();
-    const client = await registerUser(api);
+    const client = await registerUser(api, db);
     const spot = await createSpot(client);
     // 本项目没有 GET /api/spots/:id（详情取自列表数据），带 :id 的读改接口是 PATCH
     const res = await client.json(`/api/spots/${spot.id}`, { name: '改名' }, 'PATCH');
@@ -140,7 +140,7 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
 
   it('未匹配的 /api 路径落到 JSON 404 兜底，记为 route=/api/* status=404', async () => {
     const { api, deps } = build();
-    const client = await registerUser(api);
+    const client = await registerUser(api, db);
     expect((await client.request('/api/nope')).status).toBe(404);
     const samples = await scrape(deps);
     expect(pick(samples, 'http_requests_total', { method: 'GET', route: '/api/*', status: '404' })).toBe('1');
@@ -148,7 +148,7 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
 
   it('业务 gauge 跟随数据：回收站条目不计、回收站机位的照片与文件仍计入、磁盘字节准确', async () => {
     const { api, deps } = build();
-    const client = await registerUser(api);
+    const client = await registerUser(api, db);
     const spot = await createSpot(client);
     db.prepare(
       `INSERT INTO photos (id, spot_id, caption, file_original, file_web, file_thumb, width, height, taken_at, exif, created_at)

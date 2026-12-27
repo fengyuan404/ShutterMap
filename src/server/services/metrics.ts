@@ -26,6 +26,9 @@ import { normalizeSpotKind } from '../mappers';
  * 客户端库只负责「记账 + 输出文本」，不负责对外提供 HTTP 端点——端点在 routes/metrics.ts，
  * 由 index.ts 挂在独立端口上。
  */
+export type MailMetricType = 'verify' | 'reset' | 'change_email';
+export type MailMetricResult = 'sent' | 'failed' | 'not_configured';
+
 export interface Metrics {
   /** Hono 中间件：给 /api/* 请求计时打点（须注册在业务路由之前） */
   instrument: MiddlewareHandler;
@@ -33,6 +36,8 @@ export interface Metrics {
   render: () => Promise<{ body: string; contentType: string }>;
   /** 刷新业务 gauge：抓取前查库计数、扫样张目录 */
   collectBusiness: (db: Database, mediaDir: string) => Promise<void>;
+  /** 事务性邮件发送结果打点（Phase 3B）；可选——测试/脚本的 fake 可不实现 */
+  recordMail?: (type: MailMetricType, result: MailMetricResult) => void;
 }
 
 export interface MetricsOptions {
@@ -80,6 +85,12 @@ export function createMetrics(opts: MetricsOptions = {}): Metrics {
     help: '样张三档图片占用的磁盘字节数',
     registers: [registry],
   });
+  const mailSentTotal = new Counter({
+    name: 'shuttermap_mail_sent_total',
+    help: '事务性邮件发送结果（type：verify=邮箱验证 / reset=重置密码 / change_email=修改邮箱确认）',
+    labelNames: ['type', 'result'] as const,
+    registers: [registry],
+  });
 
   const observeRequest = (c: Context, status: number, start: bigint): void => {
     // route 取「路由模板」（如 /api/spots/:id）而不是真实 URL：真实 URL 里的机位 id 每个都是新值，
@@ -120,6 +131,7 @@ export function createMetrics(opts: MetricsOptions = {}): Metrics {
     instrument,
     render: async () => ({ body: await registry.metrics(), contentType: registry.contentType }),
     collectBusiness,
+    recordMail: (type, result) => mailSentTotal.inc({ type, result }),
   };
 }
 

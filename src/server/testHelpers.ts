@@ -3,8 +3,10 @@
  * 不参与 Vitest 收集（文件名非 *.test.ts）。
  */
 import type { Hono } from 'hono';
+import type { Database } from 'better-sqlite3';
 import type { UserDTO } from '../shared/api';
 import type { ApiEnv } from './services/auth';
+import { createUser, markEmailVerified } from './services/users';
 
 export type ApiApp = Hono<ApiEnv>;
 
@@ -53,21 +55,23 @@ export function clientFor(app: ApiApp, user: UserDTO, cookie: string): TestClien
   return { user, cookie, request, json };
 }
 
+/**
+ * 测试辅助：直接创建「已验证邮箱」用户并走登录接口拿会话 cookie。
+ * Phase 3B 起注册不再直接登录且强制邮箱验证；除邮箱流程专项测试外，
+ * 其他测试都需要一个已验证并可登录的用户，这里绕过发信直接标记 verified。
+ */
 export async function registerUser(
   app: ApiApp,
+  db: Database,
   over: Partial<{ email: string; username: string; password: string }> = {},
 ): Promise<TestClient> {
   const id = Math.random().toString(36).slice(2, 8);
   const email = over.email ?? `u${id}@example.com`;
   const username = over.username ?? `user${id}`;
   const password = over.password ?? 'password123';
-  const res = await app.request('/api/auth/register', jsonInit({ email, username, password }));
-  if (res.status !== 201) {
-    throw new Error(`注册测试用户失败：${res.status} ${await res.text()}`);
-  }
-  const user = (await res.json()) as UserDTO;
-  const cookie = extractSessionCookie(res);
-  return clientFor(app, user, cookie);
+  const row = await createUser(db, { email, username, password });
+  markEmailVerified(db, row.id);
+  return loginClient(app, email, password);
 }
 
 export async function loginClient(

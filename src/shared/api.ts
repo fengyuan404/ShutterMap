@@ -19,16 +19,18 @@ import type {
 // 账号与认证（Phase 1，ADR 0001/0004）
 // ---------------------------------------------------------------------------
 
-/** 注册：邮箱 + 密码 + 用户名；开放注册（Phase 1 不做邮箱验证） */
+const EmailField = z.string().trim().email('邮箱格式不正确').max(254);
+
+/** 注册：邮箱 + 密码 + 用户名；开放注册（Phase 3B 起强制邮箱验证，注册不再直接登录） */
 export const RegisterInput = z.object({
-  email: z.string().trim().email('邮箱格式不正确').max(254),
+  email: EmailField,
   password: z.string().min(8, '密码至少 8 位').max(200),
   username: z.string().trim().min(2, '用户名至少 2 个字符').max(30),
 });
 export type RegisterInput = z.infer<typeof RegisterInput>;
 
 export const LoginInput = z.object({
-  email: z.string().trim().email('邮箱格式不正确').max(254),
+  email: EmailField,
   password: z.string().min(1).max(200),
 });
 export type LoginInput = z.infer<typeof LoginInput>;
@@ -39,11 +41,42 @@ export const PasswordChangeInput = z.object({
 });
 export type PasswordChangeInput = z.infer<typeof PasswordChangeInput>;
 
+/** 仅邮箱输入：重新发送验证邮件 / 忘记密码共用（服务端统一 204，防账号枚举） */
+export const EmailOnlyInput = z.object({
+  email: EmailField,
+});
+export type EmailOnlyInput = z.infer<typeof EmailOnlyInput>;
+
+/** 邮箱验证 / 修改邮箱确认共用的一次性 token 输入 */
+export const EmailTokenInput = z.object({
+  token: z.string().trim().min(1, '链接无效').max(200),
+});
+export type EmailTokenInput = z.infer<typeof EmailTokenInput>;
+
+/** 自助重置密码：token + 新密码 */
+export const ResetPasswordInput = z.object({
+  token: z.string().trim().min(1, '链接无效').max(200),
+  newPassword: z.string().min(8, '新密码至少 8 位').max(200),
+});
+export type ResetPasswordInput = z.infer<typeof ResetPasswordInput>;
+
+/** 登录后修改邮箱：新邮箱 + 当前密码（向新邮箱发送确认链接后才生效） */
+export const EmailChangeInput = z.object({
+  newEmail: EmailField,
+  currentPassword: z.string().min(1).max(200),
+});
+export type EmailChangeInput = z.infer<typeof EmailChangeInput>;
+
+/** 未验证账号登录 / 未验证会话访问受保护接口时的错误码（response body `code`） */
+export const EMAIL_NOT_VERIFIED_CODE = 'EMAIL_NOT_VERIFIED' as const;
+
 /** 用户公开信息（绝不包含 password_hash；email 仅本人可见） */
 export interface UserDTO {
   id: string;
   email: string;
   username: string;
+  /** 邮箱是否已验证（Phase 3B：未验证不能登录） */
+  emailVerified: boolean;
   createdAt: string;
   updatedAt: string;
 }

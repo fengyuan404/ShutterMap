@@ -3,8 +3,8 @@
 > 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
 
 - 仓库/包名：`shutter-map`（版本随 package.json；版本只在发布节点升级，见 §11.10 / ADR 0003）
-- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已上线（v0.2.0）；Phase 2 ✅ 已上线（v0.3.0，220/220：组/共享/每人独立状态/备份导入/来源筛选）**，当前线上版本 `v0.3.0`，详见 §11、§11.14 与 ADR 0005。
-- 文档状态：设计定稿并随代码同步维护；多用户改造以 §11 与 `docs/adr/0001–0005` 为准，旧单用户/演示描述保留作历史背景并已标注替代关系。
+- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已上线（v0.2.0）；Phase 2 ✅ 已上线（v0.3.0：组/共享/每人独立状态/备份导入/来源筛选）；Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认）✅ 已实现于功能分支 `feat/phase3b-email`（测试 242/242，待审核发布上线）**，当前线上版本 `v0.3.0`，详见 §11、§11.14、§11.15 与 ADR 0005/0006。
+- 文档状态：设计定稿并随代码同步维护；多用户改造以 §11 与 `docs/adr/0001–0006` 为准，旧单用户/演示描述保留作历史背景并已标注替代关系。
 
 ---
 
@@ -116,6 +116,7 @@
 | EXIF 解析 | exifr | 仅读取拍摄参数（焦段/镜头/光圈快门 ISO/拍摄时间），不做 GPS 导入 |
 | 太阳计算 | suncalc v2 | 罗盘制方位角与朝向存储同制零换算、自带 TS 类型（§7.10） |
 | 参数校验 | zod | **接口契约的一部分**（见 §6.2），与 TS 类型联动 |
+| 邮件发送 | nodemailer（Phase 3B） | 通用 SMTP 发信（验证邮箱 / 找回密码 / 修改邮箱确认），连接参数全走 `.env`；未配置时生产安全降级，开发可用 console 通道（§11.15 / ADR 0006） |
 | 地名搜索 | 天地图（浏览器直连，主）+ Photon / Nominatim（后端代理，备） | 中文 POI 覆盖远好于 OSM 系；代理层保留统一 UA/限速/缓存/可替换（见 §7.8） |
 | 指标 | @prometheus-io/client | Prometheus 官方 Node 客户端（原 `prom-client`，2026-08 随仓库转入 Prometheus 官方组织而改名，旧包已标记弃用）；独立注册表 + 进程默认指标，**只在服务端引用**、不进前端产物（见 §7.20） |
 | 测试 | Vitest | 重点覆盖筛选匹配逻辑与**接口契约冒烟测试**（见 §6.4） |
@@ -165,7 +166,7 @@
 
 ## 5. 数据模型
 
-> **Phase 1 已实施（2026-12-27，见 §11 / ADR 0004）**：迁移 version 2 已新增 `users` / `sessions` 表，`spots` 增加 `owner_id TEXT REFERENCES users(id)` 与 `(owner_id, deleted_at)` 索引；版本记录在 `schema_migrations`。以下 SQL 为多用户改造前的基线 schema（单人形态），实际库在启动时自动迁移到 version 2。
+> **多用户迁移（见 §11 / ADR 0004/0005/0006）**：version 2 新增 `users` / `sessions` 与 `spots.owner_id`；version 3 新增组/共享/每人独立状态表；**version 4 `email_tokens`**（Phase 3B：邮箱验证/重置密码/改邮箱确认一次性令牌，只存 SHA-256）：`token_hash PK, user_id -> users ON DELETE CASCADE, purpose ('verify_email'|'reset_password'|'change_email'), payload（仅 change_email 存新邮箱）, expires_at, used_at, created_at` + 索引 `(user_id, purpose)` / `(expires_at)`。以下 SQL 为多用户改造前的基线 schema（单人形态），实际库在启动时自动迁移到 version 4。
 
 ```sql
 -- 机位
@@ -244,6 +245,8 @@ interface FilterQuery {
 ### 6.1 端点总览
 
 > **Phase 1 已实施（2026-12-27，见 §11 / ADR 0004）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需要登录并限定当前用户；已新增 `/api/auth/register|login|logout|me|password`、`GET /api/me/export`、受保护媒体 `GET /api/media/:photoId/:variant`；已移除 `GET/POST /api/backups`；`AppConfigDTO` 移除 `demoMode`；`HealthResponse` 移除全局 `spotCount`（仅 `{ ok, version }`）。下表为多用户改造前基线端点，最新实现以 §11.9 与代码为准。
+>
+> **Phase 3B 已实施（2026-12-27，见 §11.15 / ADR 0006）**：认证公开端点新增 `POST /api/auth/verify-email`、`POST /api/auth/verify-email/resend`、`POST /api/auth/forgot-password`、`POST /api/auth/reset-password`、`POST /api/auth/email-change/confirm`，`POST /api/auth/logout` 改为公开；需登录新增 `POST /api/auth/email-change`；`POST /api/auth/register` 改为不建会话（强制邮箱验证）；`POST /api/auth/login` 未验证返回 403 `code: EMAIL_NOT_VERIFIED`；`UserDTO` 增加 `emailVerified`。
 
 | Method | Path | 请求 | 响应 |
 | --- | --- | --- | --- |
@@ -325,6 +328,18 @@ export interface SpotDTO extends Omit<SpotCreateInput, never> {
 
 export interface GeocodeResult { name: string; lat: number; lng: number; region?: string; }
 
+// —— 账号认证（Phase 3B 更新；完整定义见 src/shared/api.ts / ADR 0006）——
+export interface UserDTO {
+  id: string; email: string; username: string;
+  emailVerified: boolean;   // 由 users.email_verified_at 派生；未验证不能登录
+  createdAt: string; updatedAt: string;
+}
+export const EmailOnlyInput = z.object({ email: z.string().trim().email().max(254) });
+export const EmailTokenInput = z.object({ token: z.string().trim().min(1).max(200) });
+export const ResetPasswordInput = z.object({ token: z.string(), newPassword: z.string().min(8).max(200) });
+export const EmailChangeInput = z.object({ newEmail: z.string().email(), currentPassword: z.string() });
+export const EMAIL_NOT_VERIFIED_CODE = 'EMAIL_NOT_VERIFIED' as const; // 错误响应可选 code
+
 // 运行时配置（§6.1 GET /api/config）：天地图 Key 只存服务端，模板/搜索 base URL 已拼好 tk 下发
 export interface AppConfigDTO {
   tiandituVecUrl: string | null;    // 矢量底图瓦片模板（T=vec_w）
@@ -372,7 +387,7 @@ export function exportQueryToString(p): string;             // 客户端拼下�
 ### 6.3 通用约定
 
 - 成功响应直接返回数据本体（个人项目，不做 envelope 包装）；HTTP 状态码即结果：200/201/204。
-- 错误响应统一格式：非 2xx 返回 `{ "error": string }`；400 入参校验失败（附 zod 首条错误信息）、404 资源不存在、413 文件过大、429 触发限流、500 服务端异常。
+- 错误响应统一格式：非 2xx 返回 `{ "error": string }`（Phase 3B 起未验证邮箱场景附带可选 `code: "EMAIL_NOT_VERIFIED"`）；400 入参校验失败（附 zod 首条错误信息）、404 资源不存在、413 文件过大、429 触发限流、500 服务端异常。
 - 所有坐标均为 WGS-84；所有时间为 ISO 8601 UTC 字符串，前端本地化展示。
 - 图片字段返回**完整相对 URL**（如 `/media/thumbs/202609/abc.webp`），前端不自行拼路径。
 
@@ -458,6 +473,7 @@ const inSector = (dir: number, center: number) => angleDiff(dir, center) <= 22.5
 
 - 服务默认监听 `0.0.0.0`；历史个人实例通过 Tailscale 访问，当前公网实例走 Docker Compose + Caddy HTTPS（§7.19）；Phase 1 起以账号认证 + 授权为第一道边界，Tailscale 不再是安全前提。
 - 上传校验：类型白名单（jpg/jpeg/png/webp/heic/heif）、单文件 ≤ 50MB、总量不设限但提供统计（Phase 1 起媒体受保护读取，不再公开静态托管）。
+- **Phase 3B 邮箱认证安全**：邮箱验证强制且不可关闭；邮件令牌 32 字节随机数仅存 SHA-256、一次性、带过期（验证/改邮箱 24h、重置 30min）；验证/重置链接走 SPA 深链，服务端 GET 不消费令牌；忘记密码/重发验证统一 204 防账号枚举；登录未验证仅在密码正确后 403 并带 `EMAIL_NOT_VERIFIED`；新增加密发信限流（IP + 邮箱 + 60s 冷却）与 `shuttermap_mail_sent_total` 指标；生产未配置 SMTP 时相关接口 503；控制台邮件通道仅限开发/走查。详见 §11.15 / ADR 0006。
 
 ### 7.8 地点搜索（两级 provider）
 
@@ -687,27 +703,31 @@ shutter-map/
 ├─ docs/
 │  ├─ DEVELOPMENT.md          # 本文档（设计唯一依据）
 │  ├─ DEPLOYMENT.md           # 部署与运维指南
-│  └─ adr/                    # 架构决策记录（0001–0004：多用户改造决策/契约/流程）
+│  └─ adr/                    # 架构决策记录（0001–0006：多用户/契约/流程/组共享/邮箱认证）
 ├─ CHANGELOG.md               # 发布记录与版本号说明（版本只在发布节点升级）
 ├─ src/
 │  ├─ client/                 # React SPA
 │  │  ├─ App.tsx              # 应用外壳：布局/筛选状态/地图-列表联动编排
 │  │  ├─ components/          # MapView（marker/聚合/太阳线/FOV 渲染均内联为其子层）/ SpotForm / SpotDetail /
 │  │  │                       #   SpotCard / FilterBar / PlaceSearch / CompassControl / PhotoViewer /
-│  │  │                       #   BackupManager / ExportPanel（§7.14）/ SatSourcePicker（§7.15）/ DemoBanner（§7.18）/ Modal / SvgFilters / UpdatePrompt
+│  │  │                       #   AuthGate / AuthScreen / EmailActionScreens（Phase 3B 邮件深链）/ AccountModal /
+│  │  │                       #   GroupPanel / ShareSpotModal / ExportPanel（§7.14）/ SatSourcePicker（§7.15）/ Modal / SvgFilters / UpdatePrompt
 │  │  ├─ hooks/               # useSpots / usePhotos / useConfig
 │  │  ├─ lib/api.ts           # api.get/post/... 泛型封装，绑定 shared/api.ts 契约
 │  │  ├─ lib/search.ts        # 搜索编排：天地图视野内搜索（直连）→ 服务端代理回退（§7.8）
 │  │  └─ main.tsx
 │  ├─ server/
 │  │  ├─ index.ts             # Hono 入口：/api + 静态 dist + /media
-│  │  ├─ routes/              # spots.ts / photos.ts / geocode.ts / backup.ts / config.ts / health.ts / export.ts（§7.14）/
-│  │  │                       #   metrics.ts（Prometheus 抓取端点 GET /metrics，§7.20）
-│  │  ├─ services/            # images.ts / exif.ts / geocoder.ts（视野偏置代理，§7.8 回退源）/ backup.ts（在线备份）/
-│  │  │                       #   zip.ts（自研 zip 读写，Node 内置 zlib）/ amapExport.ts（高德模板填数导出，§7.14）/
-│  │  │                       #   metrics.ts（Prometheus 指标：注册表 + 请求计时中间件 + 业务 gauge，§7.20）
+│  │  ├─ routes/              # auth.ts / spots.ts / photos.ts / media.ts / me.ts / groups.ts / shares.ts / geocode.ts /
+│  │  │                       #   config.ts / health.ts / export.ts（§7.14）/ metrics.ts（GET /metrics，§7.20）
+│  │  ├─ services/            # auth.ts / session.ts / users.ts / password.ts / rateLimit.ts / security.ts /
+│  │  │                       #   emailTokens.ts / emailAuth.ts / mailer.ts / emailMessages.ts（Phase 3B，ADR 0006）/
+│  │  │                       #   access.ts / groups.ts / userBackup.ts / userImport.ts / spotCleanup.ts /
+│  │  │                       #   images.ts / exif.ts / geocoder.ts / zip.ts / zipFile.ts / zipStream.ts /
+│  │  │                       #   amapExport.ts（§7.14）/ metrics.ts（§7.20）
 │  │  ├─ assets/              # amap-template.xlsx：高德「地图标记」批量导入官方模板原件（§7.14，改版时重下替换）
-│  │  └─ db.ts                # better-sqlite3 初始化 + 版本化迁移（schema_migrations；测试见 db.test.ts）
+│  │  └─ db.ts                # better-sqlite3 初始化 + 版本化迁移（schema_migrations，当前 version 4；测试见 db.test.ts）
+│  ├─ scripts/                # CLI：reset-password / verify-email（Phase 3B）/ claim-legacy / gen-icons
 │  ├─ shared/
 │  │  ├─ api.ts               # ★ 接口契约：zod schema + 请求/响应类型（两端唯一依赖）
 │  │  ├─ types.ts             # Spot / Photo / FilterQuery 领域类型
@@ -781,21 +801,22 @@ shutter-map/
 - **Phase 1 ✅ 已实现并上线（v0.2.0，2026-12-27）**：邮箱+密码+用户名开放注册、会话与安全基线、所有用户数据与媒体按账号隔离、本地备份导出（原图原样、不二次压缩、保留 EXIF/GPS）、回收站保留最近 20 条、移除服务端备份与演示模式。已合入 `main` 并打 tag `v0.2.0`、推送 GitHub；香港 VPS 已替换为多用户版（旧演示 cron 停用、旧演示数据清空、监控保留、验收通过，记录见 DEPLOYMENT.md §8.4）；README/README_EN 已在上线后更新。
 - **Phase 1 完成前不部署、不替换线上演示站**；完成后经用户确认再按 §11.8 切换上线（服务器暂不更换）。
 - **Phase 2 ✅ 已实现并上线（v0.3.0，2026-12-27）**：本地备份导入恢复（`POST /api/me/import`，Phase 1 ZIP round-trip，不设整体 ZIP 上限）；组与共享（三级角色 owner/admin/member、随机邀请码、每个组成员可分享自己的机位到所在组）；共享机位只读（`access='shared'`、`ownerUsername`、`sharedGroups`），原图仅所有者（共享成员 original 403），web/thumb 保留 EXIF/GPS；每人独立拍摄状态（`spot_user_status`，`PATCH /api/spots/:id/status`）；前端 GroupPanel / ShareSpotModal / 共享只读详情与个人状态 / 账号导入备份 / 来源筛选；DB 迁移 version 3；测试 220/220。已合入 `main`、打 tag `v0.3.0` 并推送 GitHub；香港 VPS 已部署切换（保留 `.env`/`data`、启动自动迁移 version 3、监控栈保持、验收通过，执行记录见 DEPLOYMENT.md §8.5）；README/README_EN 已更新。详见 ADR 0005 与 §11.14。
-- **Phase 3（暂缓，方向性规划，开工前再细化拍板）**：账号与安全运营完善——邮箱 SMTP/验证/自助找回、会话管理与账号注销、可选 2FA、admin 与审计、防滥用/注册开关、安全加固、按用户隔离离线缓存（可选）、共享反馈迭代。
+- **Phase 3B ✅ 已实现（2026-12-27，分支 `feat/phase3b-email`，测试 242/242，待审核发布上线）**：SMTP 邮箱验证（强制且不可关闭）、自助找回密码、修改邮箱确认链接、邮件发送限流/失败处理/指标、新增管理员 CLI `pnpm user:verify-email <email>`；DB 迁移 version 4 `email_tokens`。详见 ADR 0006 与 §11.15。
+- **Phase 3A（暂缓，方向性规划，开工前再细化拍板）**：账号与安全运营完善其余项——会话管理与登出其他设备、账号注销、可选 2FA、admin 与审计、防滥用/注册开关、安全加固（CSP 等）、按用户隔离离线缓存（可选）、Phase 2 共享反馈迭代。
 - **Phase 4（暂缓，方向性规划，开工前再细化拍板）**：公开上线与规模化准备——服务器替换/迁移、存储配额/对象存储/自动压缩策略、性能与容量、CI/CD 与发布自动化、监控告警、公测/隐私条款/文档与发布演练。
 - **Phase 1 明确不做**：组/共享、邮箱验证与邮件发送/邮箱自助找回（管理员 CLI 重置）、本地备份导入（Phase 2 前补）、每用户配额、服务器升级/迁移、README 更新（Phase 1 上线后再更新）、演示站保留。
 
 ### 11.2 注册与账号（ADR 0001）
 
 - 注册必填：**邮箱 + 密码 + 用户名**；登录标识为邮箱；用户名用于展示及后续组内识别。
-- **开放注册**（谁都可以注册）；**邮箱验证保留但 Phase 1 不做**（`users.email_verified_at` 预留恒 NULL）；不接 SMTP；忘记密码由**管理员 CLI 重置**。
+- **开放注册**（谁都可以注册）；~~邮箱验证保留但 Phase 1 不做（`users.email_verified_at` 预留恒 NULL）；不接 SMTP；忘记密码由管理员 CLI 重置~~ → **Phase 3B 起已被替代**：接入通用 SMTP，邮箱验证**强制且不可关闭**（注册不建会话、未验证不能登录、存量未验证账号需重新验证或管理员 CLI 标记），支持自助找回密码与修改邮箱确认；管理员 CLI `user:reset-password` / `user:verify-email` 保留兜底（见 §11.15 / ADR 0006）。
 - 密码用 Node 内置 `crypto.scrypt` 异步哈希 + 随机盐 + `timingSafeEqual`（不新增依赖）；密码 8–200；用户名 2–30（唯一、大小写不敏感）；邮箱小写归一唯一。
 
 ### 11.3 会话与认证安全
 
 - 登录生成 256-bit 随机 token → cookie `sm_session`（`HttpOnly`、`SameSite=Lax`、`Path=/`，HTTPS 生产加 `Secure`）；数据库只存 SHA-256；默认 30 天过期、活跃滚动续期、登出删除、改密码吊销全部会话。
 - 非 GET 请求校验 `Origin`/`Sec-Fetch-Site`；登录/注册基础限流与失败退避；登录失败统一文案；不使用 localStorage 存 JWT。
-- 仅 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login`、静态资源公开；其余 `/api/*` 全部需登录。
+- 仅 `GET /api/config`、`GET /api/health`、公开认证端点（Phase 1：`POST /api/auth/register|login`；Phase 3B 起新增 logout / verify-email / verify-email/resend / forgot-password / reset-password / email-change/confirm）、静态资源公开；其余 `/api/*` 全部需登录。Phase 3B 起未验证邮箱的存量会话只放行 `GET /api/auth/me` 与 `POST /api/auth/logout`，其余 403 `EMAIL_NOT_VERIFIED`。
 
 ### 11.4 数据隔离、媒体与旧数据
 
@@ -877,6 +898,8 @@ shutter-map/
 
 #### Phase 3：账号与安全运营完善（朋友小范围使用 → 公开前）
 
+> **2026-12-27 用户拍板先做 Phase 3B（邮箱能力），已完成实现（见 §11.15 / ADR 0006）；其余项（3A）暂缓。** 下方为原始方向性列表。
+
 - **邮箱能力**：接入 SMTP/邮件服务；启用 `email_verified_at` 与邮箱验证流程；自助找回密码、修改邮箱验证；注册是否强制邮箱验证可配置（Phase 1 的管理员 CLI 重置保留作兜底）；邮件发送限流与失败处理。
 - **账号与隐私**：修改用户名/邮箱；登录会话列表与登出其他设备；账号注销（确认、提醒先导出备份、清理个人媒体/分享/回收站）；可选 2FA（TOTP/恢复码）；登录失败/敏感操作审计与告警。
 - **管理与防滥用**：`admin` 角色最小化管理能力（用户列表、禁用/启用、重置密码、存储用量；默认不展示用户机位内容）、操作日志；可配置注册开关/邀请码/人机验证与更细限流；依赖审计与安全扫描。
@@ -907,3 +930,20 @@ shutter-map/
 - **前端**：账号面板「我的组」→ `GroupPanel`（建组/邀请码加入/邀请码生成复制/成员角色与移除/退组/删组）；机位详情「分享」→ `ShareSpotModal`（只对所有者未删除机位显示，勾选/取消组分享）；共享卡片「共享」徽标 + 来自 XXX，详情只读（`access='shared'` 隐藏编辑/移动/删除/上传/改封面/互转/分享，保留状态三键与本地 FOV 焦段勾选、隐藏锥长编辑）；`PhotoViewer` 只读模式；导出仅自己的机位；**筛选面板新增「来源」筛选（全部 / 我的 / 共享 + 计数）**：纯前端过滤（按 `access`），联动列表/地图与类型/状态/标签选项计数（回收站模式不显示来源行），清除筛选同时重置来源。
 - **明确未做（用户拍板）**：组成员补备注、成员上传图片（均留待后续阶段）。
 - **验证**：全量 **220/220** 测试通过、typecheck/build 通过；隔离服务 API 走查（两账号、组、邀请码、分享、独立状态、共享图 EXIF、原图 403）与 IAB 浏览器走查（GroupPanel、共享卡片、只读详情、来源组、个人状态）；随后按用户授权发布 `v0.3.0` 并上线（见 DEPLOYMENT.md §8.5）。
+
+### 11.15 Phase 3B：SMTP 邮箱验证、自助找回密码与修改邮箱（2026-12-27 已实现，待发布上线）
+
+> 详细决策、契约、安全与验收见 `docs/adr/0006-email-verification-and-password-reset.md`。实现位于分支 `feat/phase3b-email`；`main` / 线上 `v0.3.0` 尚未合并部署；发布节点建议 `0.4.0`（待用户确认）。
+
+- **用户拍板**：通用 SMTP（nodemailer）；邮箱验证**强制且不可关闭**；修改邮箱采用新邮箱确认链接；`docs/ShutterMap-作品展示.docx` 取消暂存本地保留。
+- **DB 迁移 version 4 `email_tokens`**：`token_hash PK`（SHA-256）、`user_id`（FK ON DELETE CASCADE）、`purpose`（verify_email/reset_password/change_email）、`payload`（仅 change_email 存新邮箱）、`expires_at`、`used_at`、`created_at` + 索引；TTL 验证 24h / 重置 30min / 改邮箱 24h；一次性、同用途签发作废旧令牌、过期/已用令牌签发与启动时清理。
+- **契约**：`UserDTO.emailVerified`；`EmailOnlyInput` / `EmailTokenInput` / `ResetPasswordInput` / `EmailChangeInput` / `EMAIL_NOT_VERIFIED_CODE`；错误响应可选 `code`。
+- **接口**：注册 201 但**不建会话**并同步发验证邮件（发信失败回滚用户 + 503）；登录未验证 403 `EMAIL_NOT_VERIFIED`；`POST /api/auth/verify-email`（204/400）、`POST /api/auth/verify-email/resend`（始终 204 防枚举）、`POST /api/auth/forgot-password`（始终 204）、`POST /api/auth/reset-password`（改密 + 若未验证则同时验证 + 清令牌 + 吊销全部会话）、`POST /api/auth/email-change`（需登录 + 当前密码；同邮箱 400 / 占用 409 / 发信失败撤销令牌 + 503）、`POST /api/auth/email-change/confirm`（确认后更新邮箱 + 已验证 + 吊销全部会话）、`POST /api/auth/logout` 改为公开。
+- **认证中间件**：`UNVERIFIED_ALLOWED_ROUTES = GET /api/auth/me + POST /api/auth/logout`，其余受保护接口对未验证存量会话返回 403 `EMAIL_NOT_VERIFIED`。
+- **邮件基础设施**：`services/mailer.ts`（SMTP / console / disabled 三通道 + 启动日志）、`services/emailMessages.ts`（三类中文纯文本 + HTML 模板、HTML 转义、`SHUTTERMAP_PUBLIC_URL` 深链）、`services/emailTokens.ts`、`services/emailAuth.ts`；新增 `nodemailer` 依赖；指标 `shuttermap_mail_sent_total{type,result}`（sent/failed/not_configured）。
+- **限流**：忘记密码 5/15min/IP + 3/15min/邮箱；重发验证 5/15min/IP + 3/15min/邮箱 + 60s 冷却；验证 20/15min/IP；重置密码 10/15min/IP；修改邮箱 5/h/用户（含当前密码校验）；改邮箱确认 20/15min/IP；注册/登录沿用既有规则。
+- **环境变量**：`SHUTTERMAP_PUBLIC_URL`、`SHUTTERMAP_SMTP_HOST`、`SHUTTERMAP_SMTP_PORT`（默认 587）、`SHUTTERMAP_SMTP_SECURE`、`SHUTTERMAP_SMTP_USER`、`SHUTTERMAP_SMTP_PASS`、`SHUTTERMAP_MAIL_FROM`、`SHUTTERMAP_MAIL_TRANSPORT`（`console` 仅开发/走查）；`.env.example` 与两份 compose 已透传。生产未配置 SMTP + PUBLIC_URL 时邮件相关接口 503（既有已验证用户仍可登录使用）。
+- **前端**：`EmailActionScreens.tsx`（`/verify-email`、`/reset-password`、`/confirm-email` 深链页面；成功/失败/重发/重试；`history.replaceState` 清除 URL token；StrictMode ref 防重复消费）、`AuthGate` 深链优先 + 未验证存量会话待验证页、`AuthScreen` 注册待验证提示/未验证登录重发入口/忘记密码模式、`AccountModal` 邮箱已验证徽标 + 修改邮箱折叠区、`lib/api.ts` 错误 `code` 与新方法 + `AUTH_EXEMPT_PATHS`。
+- **CLI**：新增 `pnpm user:verify-email <email>`（标记已验证 + 清理验证令牌）；既有 `user:reset-password` 保留。
+- **验证**：`pnpm typecheck && pnpm test && pnpm build` 全绿，测试 **242/242**（新增 `emailAuth.test.ts` 15 条、`services/mailer.test.ts` 6 条；`testHelpers.registerUser` 改为创建已验证用户 + 登录，11 个测试文件调用跟随）；隔离走查（临时数据目录 + PORT 3125 + console 邮件通道）：注册待验证 → 未验证登录 403 提示 + 重发 → 旧验证链接 400 页面 → 新链接验证成功 → 登录 → 账号面板邮箱已验证 → 修改邮箱 + 确认链接 → 新邮箱登录 → 忘记密码 → 重置密码 → 旧密码 401 / 新密码登录成功；指标 verify=2 / change_email=1 / reset=1；`schema_migrations` `[1,2,3,4]`；`user:verify-email` CLI 实测。
+- **待办（上线前）**：配置真实 SMTP 凭据与 `SHUTTERMAP_PUBLIC_URL` 做一次真实收信验证；按发布流程决定版本号（建议 `0.4.0`）、更新 `CHANGELOG.md` 与 README、合并 `main`、部署香港 VPS（注意部署前备份与存量未验证账号处理）。
