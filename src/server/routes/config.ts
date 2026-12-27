@@ -5,7 +5,7 @@ import type { AppDeps } from '../mappers';
 /**
  * GET /api/config：下发前端运行时配置（§7.1 约定：天地图 Key 只放服务端，
  * 瓦片 URL 模板由此下发）。未配置 Key 时返回 null 字段，前端隐藏天地图入口
- * （矢量底图档与卫星档影像源内的天地图影像项，§7.15）。
+ * （矢量底图档与卫星档影像源内的天地图影像项，§7.15）。Phase 1 起移除演示模式字段。
  */
 export function configRoutes(deps: AppDeps) {
   const app = new Hono();
@@ -20,7 +20,6 @@ export function configRoutes(deps: AppDeps) {
             tiandituImgUrl: null,
             tiandituCiaUrl: null,
             tiandituSearchUrl: null,
-            demoMode: deps.demoMode,
           }
         : {
             // _w = 球面墨卡托切片（EPSG:3857），与 Leaflet 默认 CRS 及 OSM/Esri 一致；{s} 走 t0–t7 子域
@@ -31,7 +30,6 @@ export function configRoutes(deps: AppDeps) {
             tiandituCiaUrl: `https://t{s}.tianditu.gov.cn/DataServer?T=cia_w&x={x}&y={y}&l={z}&tk=${encodeURIComponent(key)}`,
             // 搜索接口强制浏览器端访问（服务端调用 403），故下发 base URL 由浏览器直连
             tiandituSearchUrl: `https://api.tianditu.gov.cn/v2/search?type=query&tk=${encodeURIComponent(key)}`,
-            demoMode: deps.demoMode,
           };
     return c.json(body);
   });

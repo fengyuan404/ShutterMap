@@ -1,19 +1,22 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Hono } from 'hono';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openDatabase } from './db';
 import { createApiApp } from './app';
+import type { ApiApp, TestClient } from './testHelpers';
+import { registerUser } from './testHelpers';
 import { createGeocoder } from './services/geocoder';
 import { readZip } from './services/zip';
 import type { SpotDTO } from '../shared/api';
 
 let dataDir: string;
-let app: Hono;
+let app: ApiApp;
 let db: ReturnType<typeof openDatabase>;
+let client: TestClient;
+let other: TestClient;
 
-beforeAll(() => {
+beforeAll(async () => {
   dataDir = mkdtempSync(path.join(tmpdir(), 'shuttermap-export-test-'));
   db = openDatabase(dataDir);
   app = createApiApp({
@@ -24,8 +27,9 @@ beforeAll(() => {
       throw new Error('测试中不应发起真实地名请求');
     }),
     tiandituKey: null,
-    demoMode: false,
   });
+  client = await registerUser(app);
+  other = await registerUser(app);
 });
 
 afterAll(() => {
@@ -33,21 +37,18 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-const json = (body: unknown): RequestInit => ({
-  method: 'POST',
-  body: JSON.stringify(body),
-  headers: { 'content-type': 'application/json' },
-});
-
-async function createSpot(over: Record<string, unknown> = {}): Promise<SpotDTO> {
+async function createSpot(over: Record<string, unknown> = {}, as: TestClient = client): Promise<SpotDTO> {
   const body = { name: '导出机位', lat: 34.81, lng: 113.68, ...over };
-  const res = await app.request('/api/spots', json(body));
+  const res = await as.json('/api/spots', body);
   expect(res.status).toBe(201);
   return (await res.json()) as SpotDTO;
 }
 
-async function exportSheet(path: string): Promise<{ res: Response; sheet1: string; buf: Buffer }> {
-  const res = await app.request(path);
+async function exportSheet(
+  path: string,
+  as: TestClient = client,
+): Promise<{ res: Response; sheet1: string; buf: Buffer }> {
+  const res = await as.request(path);
   const buf = Buffer.from(await res.arrayBuffer());
   const sheet1 = readZip(buf)
     .find((e) => e.name === 'xl/worksheets/sheet1.xml')!
@@ -55,7 +56,12 @@ async function exportSheet(path: string): Promise<{ res: Response; sheet1: strin
   return { res, sheet1, buf };
 }
 
-describe('GET /api/export（契约 §6.1 / §7.14）', () => {
+describe('GET /api/export（契约 §6.1 / §7.14；Phase 1 仅导出本人机位）', () => {
+  it('未登录 → 401', async () => {
+    const res = await app.request('/api/export?format=amap');
+    expect(res.status).toBe(401);
+  });
+
   it('format=amap：200 + xlsx 类型 + attachment 文件名 + zip 魔数 + 内容含机位与 GCJ-02 坐标', async () => {
     await createSpot({
       name: '导出甲',
@@ -101,23 +107,40 @@ describe('GET /api/export（契约 §6.1 / §7.14）', () => {
 
   it('软删除机位不出现在导出', async () => {
     const dead = await createSpot({ name: '回收站不导出' });
-    const del = await app.request(`/api/spots/${dead.id}`, { method: 'DELETE' });
+    const del = await client.request(`/api/spots/${dead.id}`, { method: 'DELETE' });
     expect(del.status).toBe(204);
     const { sheet1 } = await exportSheet('/api/export?format=amap');
     expect(sheet1).not.toContain('回收站不导出');
   });
 
+  it('隔离：导出只包含自己的机位，别人的 ids 也导不到', async () => {
+    const mine = await createSpot({ name: '我的导出' });
+    const theirs = await createSpot({ name: '他人机位' }, other);
+
+    const { sheet1 } = await exportSheet('/api/export?format=amap');
+    expect(sheet1).toContain('我的导出');
+    expect(sheet1).not.toContain('他人机位');
+
+    // 他人导出不含我的机位；用自己的话只能导出自己的（ids 指向他人机位 → 400 无可导出）
+    const { sheet1: otherSheet } = await exportSheet('/api/export?format=amap', other);
+    expect(otherSheet).not.toContain('我的导出');
+    expect(otherSheet).toContain('他人机位');
+    const res = await other.request(`/api/export?format=amap&ids=${mine.id}`);
+    expect(res.status).toBe(400);
+    expect(theirs.id).toBeTruthy();
+  });
+
   it('反例：format 缺失/非法 → 400 { error }', async () => {
-    const missing = await app.request('/api/export');
+    const missing = await client.request('/api/export');
     expect(missing.status).toBe(400);
-    const bad = await app.request('/api/export?format=geojson');
+    const bad = await client.request('/api/export?format=geojson');
     expect(bad.status).toBe(400);
     const body = (await bad.json()) as { error: string };
     expect(typeof body.error).toBe('string');
   });
 
   it('反例：ids 全部不存在 → 400 没有可导出的机位', async () => {
-    const res = await app.request('/api/export?format=amap&ids=nonexist1');
+    const res = await client.request('/api/export?format=amap&ids=nonexist1');
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };
     expect(body.error).toContain('没有可导出的机位');

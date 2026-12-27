@@ -1,29 +1,22 @@
 import { Hono } from 'hono';
-import type { Context } from 'hono';
-import type { ZodError } from 'zod';
 import { nanoid } from 'nanoid';
-import path from 'node:path';
-import { unlink } from 'node:fs/promises';
 import { SpotCreateInput, SpotUpdateInput, parseSpotsQuery } from '../../shared/api';
 import { normalizeDirectionsDeg } from '../../shared/compass';
 import { EXPLORE_TAG } from '../../shared/types';
 import type { AppDeps, SpotListRow, SpotRow } from '../mappers';
 import { normalizeSpotKind, normalizeVisitStatus, toSpotDTO } from '../mappers';
 import { inBbox, spotMatchesQuery } from '../../shared/filter';
+import { badRequest } from '../http';
+import type { ApiEnv } from '../services/auth';
+import { getTrashKeepPerUser } from '../services/auth';
+import { enforceTrashLimit, purgeSpotById } from '../services/spotCleanup';
 
 /** 标签上限（与契约 tags max(20) 一致）：转正自动标签满额时跳过，不挤掉用户标签 */
 const MAX_TAGS = 20;
 
-/** zod 校验失败 → 400 { error: 首条错误信息 }（§6.3） */
-export function badRequest(c: Context, error: ZodError): Response {
-  const first = error.issues[0];
-  const where = first?.path?.length ? `${first.path.join('.')}: ` : '';
-  return c.json({ error: `入参校验失败——${where}${first?.message ?? '未知错误'}` }, 400);
-}
-
 export function spotRoutes(deps: AppDeps) {
   const { db } = deps;
-  const app = new Hono();
+  const app = new Hono<ApiEnv>();
 
   const activeListStmt = db.prepare(`
     SELECT s.*,
@@ -31,7 +24,7 @@ export function spotRoutes(deps: AppDeps) {
            cp.file_thumb AS cover_thumb
     FROM spots s
     LEFT JOIN photos cp ON cp.id = s.cover_photo_id
-    WHERE s.deleted_at IS NULL
+    WHERE s.owner_id = ? AND s.deleted_at IS NULL
     ORDER BY s.created_at DESC
   `);
   const deletedListStmt = db.prepare(`
@@ -40,7 +33,7 @@ export function spotRoutes(deps: AppDeps) {
            cp.file_thumb AS cover_thumb
     FROM spots s
     LEFT JOIN photos cp ON cp.id = s.cover_photo_id
-    WHERE s.deleted_at IS NOT NULL
+    WHERE s.owner_id = ? AND s.deleted_at IS NOT NULL
     ORDER BY s.deleted_at DESC
   `);
   const getStmt = db.prepare(`
@@ -49,21 +42,18 @@ export function spotRoutes(deps: AppDeps) {
            cp.file_thumb AS cover_thumb
     FROM spots s
     LEFT JOIN photos cp ON cp.id = s.cover_photo_id
-    WHERE s.id = ?
+    WHERE s.id = ? AND s.owner_id = ?
   `);
   const insertStmt = db.prepare(`
-    INSERT INTO spots (id, name, lat, lng, directions_deg, fov_length_m, visit_status, kind, is_explore, focal_min, focal_max, tags, notes, created_at, updated_at)
-    VALUES (@id, @name, @lat, @lng, @directionsDeg, @fovLengthM, @visitStatus, @kind, @isExplore, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
+    INSERT INTO spots (id, owner_id, name, lat, lng, directions_deg, fov_length_m, visit_status, kind, is_explore, focal_min, focal_max, tags, notes, created_at, updated_at)
+    VALUES (@id, @ownerId, @name, @lat, @lng, @directionsDeg, @fovLengthM, @visitStatus, @kind, @isExplore, @focalMin, @focalMax, @tags, @notes, @createdAt, @updatedAt)
   `);
-  const spotPhotosStmt = db.prepare(
-    'SELECT id, file_original, file_web, file_thumb FROM photos WHERE spot_id = ?',
-  );
 
-  // GET /api/spots —— 全量 + 服务端筛选（§4：个人量级内存过滤，为 V2 留后路）
-  // deleted=1 → 回收站集合（已软删除），默认只返回未删除
+  // GET /api/spots —— 当前用户数据 + 服务端筛选；deleted=1 返回本人回收站集合
   app.get('/spots', (c) => {
+    const user = c.get('user');
     const params = parseSpotsQuery(c.req.query());
-    let rows = (params.deleted ? deletedListStmt : activeListStmt).all() as SpotListRow[];
+    let rows = (params.deleted ? deletedListStmt : activeListStmt).all(user.id) as SpotListRow[];
     if (params.bbox) {
       const bbox = params.bbox;
       rows = rows.filter((r) => inBbox(r.lat, r.lng, bbox));
@@ -98,8 +88,9 @@ export function spotRoutes(deps: AppDeps) {
     return c.json(rows.map(toSpotDTO));
   });
 
-  // POST /api/spots
+  // POST /api/spots —— 新机位自动归属当前用户
   app.post('/spots', async (c) => {
+    const user = c.get('user');
     const body = await c.req.json().catch(() => null);
     const parsed = SpotCreateInput.safeParse(body);
     if (!parsed.success) return badRequest(c, parsed.error);
@@ -110,6 +101,7 @@ export function spotRoutes(deps: AppDeps) {
     const isExplore = kind === 'spot' && (s.isExplore ?? false);
     const spot: SpotRow = {
       id: nanoid(8),
+      owner_id: user.id,
       name: s.name,
       lat: s.lat,
       lng: s.lng,
@@ -131,6 +123,7 @@ export function spotRoutes(deps: AppDeps) {
     };
     insertStmt.run({
       id: spot.id,
+      ownerId: user.id,
       name: spot.name,
       lat: spot.lat,
       lng: spot.lng,
@@ -146,15 +139,16 @@ export function spotRoutes(deps: AppDeps) {
       createdAt: spot.created_at,
       updatedAt: spot.updated_at,
     });
-    return c.json(toSpotDTO(getStmt.get(spot.id) as SpotListRow), 201);
+    return c.json(toSpotDTO(getStmt.get(spot.id, user.id) as SpotListRow), 201);
   });
 
-  // PATCH /api/spots/:id（仅未删除机位可编辑）
+  // PATCH /api/spots/:id（仅本人的未删除机位可编辑）
   app.patch('/spots/:id', async (c) => {
+    const user = c.get('user');
     const id = c.req.param('id');
     const existing = db
-      .prepare('SELECT * FROM spots WHERE id = ? AND deleted_at IS NULL')
-      .get(id) as SpotRow | undefined;
+      .prepare('SELECT * FROM spots WHERE id = ? AND owner_id = ? AND deleted_at IS NULL')
+      .get(id, user.id) as SpotRow | undefined;
     if (!existing) return c.json({ error: '机位不存在' }, 404);
 
     const body = await c.req.json().catch(() => null);
@@ -173,7 +167,7 @@ export function spotRoutes(deps: AppDeps) {
     }
 
     const sets: string[] = [];
-    const args: Record<string, unknown> = { id, updatedAt: new Date().toISOString() };
+    const args: Record<string, unknown> = { id, ownerId: user.id, updatedAt: new Date().toISOString() };
 
     // 探索机位（§7.17）三条服务端约束（客户端只负责展示与确认，约束必须在这里兜底）：
     // ① 区域不支持探索（kind='area' 时强制清除）；② 探索态只能未去；
@@ -226,56 +220,51 @@ export function spotRoutes(deps: AppDeps) {
       }
     }
     if (sets.length > 0) {
-      db.prepare(`UPDATE spots SET ${sets.join(', ')}, updated_at = @updatedAt WHERE id = @id`).run(args);
+      db.prepare(
+        `UPDATE spots SET ${sets.join(', ')}, updated_at = @updatedAt WHERE id = @id AND owner_id = @ownerId`,
+      ).run(args);
     }
-    return c.json(toSpotDTO(getStmt.get(id) as SpotListRow));
+    return c.json(toSpotDTO(getStmt.get(id, user.id) as SpotListRow));
   });
 
-  // DELETE /api/spots/:id —— 软删除（回收站）；照片记录与文件原样保留，可恢复
-  app.delete('/spots/:id', (c) => {
+  // DELETE /api/spots/:id —— 软删除（回收站）；照片记录与文件原样保留，可恢复。
+  // 删除后按 TRASH_KEEP_PER_USER（默认 20）自动彻底删除最旧的超额条目。
+  app.delete('/spots/:id', async (c) => {
+    const user = c.get('user');
     const id = c.req.param('id');
+    const now = new Date().toISOString();
     const info = db
-      .prepare('UPDATE spots SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL')
-      .run(new Date().toISOString(), new Date().toISOString(), id);
+      .prepare(
+        'UPDATE spots SET deleted_at = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL',
+      )
+      .run(now, now, id, user.id);
     if (info.changes === 0) return c.json({ error: '机位不存在' }, 404);
+    await enforceTrashLimit(db, deps.mediaDir, user.id, getTrashKeepPerUser(deps));
     return c.body(null, 204);
   });
 
-  // POST /api/spots/:id/restore —— 从回收站恢复
+  // POST /api/spots/:id/restore —— 从回收站恢复（仅本人）
   app.post('/spots/:id/restore', (c) => {
+    const user = c.get('user');
     const id = c.req.param('id');
     const info = db
-      .prepare('UPDATE spots SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL')
-      .run(new Date().toISOString(), id);
+      .prepare(
+        'UPDATE spots SET deleted_at = NULL, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL',
+      )
+      .run(new Date().toISOString(), id, user.id);
     if (info.changes === 0) return c.json({ error: '机位不在回收站中' }, 404);
-    return c.json(toSpotDTO(getStmt.get(id) as SpotListRow));
+    return c.json(toSpotDTO(getStmt.get(id, user.id) as SpotListRow));
   });
 
-  // POST /api/spots/:id/purge —— 彻底删除：级联删照片记录 + 清三档文件，不可恢复
+  // POST /api/spots/:id/purge —— 彻底删除：级联删照片记录 + 清三档文件，不可恢复（仅本人）
   app.post('/spots/:id/purge', async (c) => {
+    const user = c.get('user');
     const id = c.req.param('id');
-    const existing = db.prepare('SELECT id FROM spots WHERE id = ?').get(id);
+    const existing = db
+      .prepare('SELECT id FROM spots WHERE id = ? AND owner_id = ?')
+      .get(id, user.id);
     if (!existing) return c.json({ error: '机位不存在' }, 404);
-
-    const photos = spotPhotosStmt.all(id) as Array<{
-      id: string;
-      file_original: string | null;
-      file_web: string;
-      file_thumb: string;
-    }>;
-    const removeFiles = (rel: string | null): Promise<void> => {
-      if (!rel) return Promise.resolve();
-      return unlink(path.join(deps.mediaDir, rel)).catch(() => {});
-    };
-    // 必须 await：否则 204 会在 unlink 完成前返回，调用方/测试可能看到残留文件
-    const removals: Promise<void>[] = [];
-    for (const p of photos) {
-      removals.push(removeFiles(p.file_original));
-      removals.push(removeFiles(`web/${p.file_web}`));
-      removals.push(removeFiles(`thumbs/${p.file_thumb}`));
-    }
-    db.prepare('DELETE FROM spots WHERE id = ?').run(id);
-    await Promise.all(removals);
+    await purgeSpotById(db, deps.mediaDir, id);
     return c.body(null, 204);
   });
 

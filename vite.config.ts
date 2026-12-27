@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// dev 代理：/api 与 /media 转发到 Hono（3001）。
+// dev 代理：/api（含受保护媒体 /api/media/*）转发到 Hono（3001）。
 // 注意用 127.0.0.1 而非 localhost，避免 Windows 下 Node 解析到 IPv6 导致代理 ECONNREFUSED。
 export default defineConfig({
   plugins: [
@@ -51,36 +51,9 @@ export default defineConfig({
               cacheableResponse: { statuses: [0, 200] },
             },
           },
-          {
-            // 样张图片：CacheFirst，LRU 300 条 / 30 天，超配额即清
-            urlPattern: /\/media\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'media',
-              expiration: {
-                maxEntries: 300,
-                maxAgeSeconds: 60 * 60 * 24 * 30,
-                purgeOnQuotaError: true,
-              },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            // 数据接口：NetworkFirst（网络优先）。
-            // 不能用 StaleWhileRevalidate——旧数据先返回会吞掉变更后的 refetch，
-            // 导致增删改之后页面必须手动刷新才能看到新数据（在线时永远直达服务器，
-            // 离线/超时才回退缓存，保住野外弱网可看）
-            // /api/export 刻意排除：导出是二进制下载（xlsx 可达数 MB），
-            // 进 50 条上限的 api 缓存会挤掉正常接口数据、离线时还会回放旧文件
-            urlPattern: /\/api\/(?!export).*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api',
-              networkTimeoutSeconds: 3,
-              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 },
-              cacheableResponse: { statuses: [200] },
-            },
-          },
+          // Phase 1（ADR 0001/0002）：/api/*（含认证数据与受保护媒体 /api/media/*）与旧 /media/*
+          // 刻意不配置运行时缓存——避免同一浏览器切换账号/退出后离线缓存泄漏；仅保留 app shell 与
+          // 公共地图瓦片缓存。AuthGate 会在启动/退出/401 时清理旧版本遗留的 api、media cache。
         ],
       },
     }),
@@ -88,7 +61,6 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://127.0.0.1:3001',
-      '/media': 'http://127.0.0.1:3001',
     },
   },
 });

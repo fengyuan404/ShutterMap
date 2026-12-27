@@ -14,10 +14,11 @@ services:
       - ./data:/app/data
     environment:
       SHUTTERMAP_TIANDITU_KEY: ${SHUTTERMAP_TIANDITU_KEY:-}
-      SHUTTERMAP_DEMO: ${SHUTTERMAP_DEMO:-}
       SHUTTERMAP_KEEP_ORIGINALS: ${SHUTTERMAP_KEEP_ORIGINALS:-true}
-      BACKUP_KEEP: ${BACKUP_KEEP:-20}
-      SHUTTERMAP_BACKUP_DIR: /app/data/backups
+      SHUTTERMAP_SESSION_DAYS: ${SHUTTERMAP_SESSION_DAYS:-30}
+      SHUTTERMAP_TRASH_KEEP_PER_USER: ${SHUTTERMAP_TRASH_KEEP_PER_USER:-20}
+      # 公网经 Caddy HTTPS 提供访问，默认开启 Secure cookie
+      SHUTTERMAP_COOKIE_SECURE: ${SHUTTERMAP_COOKIE_SECURE:-true}
       # 容器内监听所有网卡，同网络的 Prometheus 容器才连得上（裸机默认只监听 127.0.0.1）
       SHUTTERMAP_METRICS_HOST: 0.0.0.0
     healthcheck:

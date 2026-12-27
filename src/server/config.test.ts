@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Hono } from 'hono';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openDatabase } from './db';
 import { createApiApp } from './app';
+import type { ApiApp } from './testHelpers';
 import { createGeocoder } from './services/geocoder';
 import type { AppConfigDTO } from '../shared/api';
 
@@ -22,7 +22,7 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-const buildApp = (tiandituKey: string | null, demoMode = false): Hono =>
+const buildApp = (tiandituKey: string | null): ApiApp =>
   createApiApp({
     db,
     mediaDir: path.join(dataDir, 'media'),
@@ -31,22 +31,21 @@ const buildApp = (tiandituKey: string | null, demoMode = false): Hono =>
       throw new Error('测试中不应发起真实地名请求');
     }),
     tiandituKey,
-    demoMode,
   });
 
-describe('GET /api/config（契约：天地图瓦片/搜索模板下发）', () => {
-  it('未配置 Key → 全部字段 null', async () => {
+describe('GET /api/config（契约：天地图瓦片/搜索模板下发，公开端点）', () => {
+  it('未配置 Key → 全部字段 null，且无 demoMode 字段', async () => {
     const res = await buildApp(null).request('/api/config');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as AppConfigDTO;
+    const body = (await res.json()) as AppConfigDTO & { demoMode?: unknown };
     expect(body).toEqual({
       tiandituVecUrl: null,
       tiandituCvaUrl: null,
       tiandituImgUrl: null,
       tiandituCiaUrl: null,
       tiandituSearchUrl: null,
-      demoMode: false,
     });
+    expect(body.demoMode).toBeUndefined();
   });
 
   it('已配置 Key → 下发含 tk 的 vec_w/cva_w/img_w/cia_w 模板与搜索 base URL', async () => {
@@ -64,15 +63,12 @@ describe('GET /api/config（契约：天地图瓦片/搜索模板下发）', () 
     expect(body.tiandituCiaUrl).toContain('tk=abc123def456');
     expect(body.tiandituSearchUrl).toContain('https://api.tianditu.gov.cn/v2/search?type=query');
     expect(body.tiandituSearchUrl).toContain('tk=abc123def456');
-    expect(body.demoMode).toBe(false);
   });
 
-  it('演示实例 → demoMode=true（个人部署不设 SHUTTERMAP_DEMO，恒 false）', async () => {
-    const res = await buildApp(null, true).request('/api/config');
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as AppConfigDTO;
-    expect(body.demoMode).toBe(true);
-    // 与天地图 Key 相互独立：未配置 Key 的演示实例同样可用（仅少一个底图档）
-    expect(body.tiandituVecUrl).toBeNull();
+  it('安全响应头存在（X-Content-Type-Options / X-Frame-Options / Referrer-Policy）', async () => {
+    const res = await buildApp(null).request('/api/config');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+    expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
   });
 });

@@ -1,21 +1,23 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Hono } from 'hono';
 import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openDatabase } from './db';
 import { createApiApp } from './app';
+import type { ApiApp, TestClient } from './testHelpers';
+import { registerUser } from './testHelpers';
 import { createGeocoder } from './services/geocoder';
 import type { SpotDTO } from '../shared/api';
 import type { HealthResponse } from '../shared/api';
 import { EXPLORE_TAG } from '../shared/types';
 
 let dataDir: string;
-let app: Hono;
+let app: ApiApp;
+let client: TestClient;
 let db: ReturnType<typeof openDatabase>;
 
-beforeAll(() => {
+beforeAll(async () => {
   dataDir = mkdtempSync(path.join(tmpdir(), 'shuttermap-test-'));
   db = openDatabase(dataDir);
   app = createApiApp({
@@ -26,8 +28,8 @@ beforeAll(() => {
       throw new Error('测试中不应发起真实地名请求');
     }),
     tiandituKey: null,
-    demoMode: false,
   });
+  client = await registerUser(app);
 });
 
 afterAll(() => {
@@ -44,19 +46,26 @@ const json = (body: unknown): RequestInit => ({
 
 async function createSpot(over: Record<string, unknown> = {}): Promise<SpotDTO> {
   const body = { name: '测试机位', lat: 39.9, lng: 116.46, ...over };
-  const res = await app.request('/api/spots', json(body));
+  const res = await client.request('/api/spots', json(body));
   expect(res.status).toBe(201);
   return (await res.json()) as SpotDTO;
 }
 
 describe('GET /api/health（契约 §6.1）', () => {
-  it('返回 ok/version/spotCount', async () => {
+  it('返回 ok/version（公开，不再暴露全局 spotCount）', async () => {
     const res = await app.request('/api/health');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as HealthResponse;
+    const body = (await res.json()) as HealthResponse & { spotCount?: unknown };
     expect(body.ok).toBe(true);
     expect(body.version).toBe('test');
-    expect(typeof body.spotCount).toBe('number');
+    expect(body.spotCount).toBeUndefined();
+  });
+
+  it('未登录访问私有接口 → 401', async () => {
+    const res = await app.request('/api/spots');
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(typeof body.error).toBe('string');
   });
 });
 
@@ -102,9 +111,9 @@ describe('POST /api/spots', () => {
   });
 
   it('反例：fovLengthM 越界 → 400', async () => {
-    const small = await app.request('/api/spots', json({ lat: 1, lng: 1, fovLengthM: 5 }));
+    const small = await client.request('/api/spots', json({ lat: 1, lng: 1, fovLengthM: 5 }));
     expect(small.status).toBe(400);
-    const big = await app.request('/api/spots', json({ lat: 1, lng: 1, fovLengthM: 20_000 }));
+    const big = await client.request('/api/spots', json({ lat: 1, lng: 1, fovLengthM: 20_000 }));
     expect(big.status).toBe(400);
   });
 
@@ -113,7 +122,7 @@ describe('POST /api/spots', () => {
     expect(d.visitStatus).toBe('unvisited');
     const s = await createSpot({ name: 'shot spot', visitStatus: 'shot' });
     expect(s.visitStatus).toBe('shot');
-    const bad = await app.request('/api/spots', json({ lat: 1, lng: 1, visitStatus: 'gone' }));
+    const bad = await client.request('/api/spots', json({ lat: 1, lng: 1, visitStatus: 'gone' }));
     expect(bad.status).toBe(400);
   });
 
@@ -122,7 +131,7 @@ describe('POST /api/spots', () => {
     expect(d.kind).toBe('spot');
     const a = await createSpot({ name: '贡嘎山 · 西坡', kind: 'area' });
     expect(a.kind).toBe('area');
-    const bad = await app.request('/api/spots', json({ lat: 1, lng: 1, kind: 'park' }));
+    const bad = await client.request('/api/spots', json({ lat: 1, lng: 1, kind: 'park' }));
     expect(bad.status).toBe(400);
   });
 
@@ -150,16 +159,16 @@ describe('POST /api/spots', () => {
   });
 
   it('反例：纬度越界 → 400 { error }', async () => {
-    const res = await app.request('/api/spots', json({ lat: 123, lng: 116 }));
+    const res = await client.request('/api/spots', json({ lat: 123, lng: 116 }));
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };
     expect(typeof body.error).toBe('string');
   });
 
   it('反例：朝向数组越界值 / 超 8 个 → 400', async () => {
-    const over = await app.request('/api/spots', json({ lat: 1, lng: 1, directionsDeg: [360] }));
+    const over = await client.request('/api/spots', json({ lat: 1, lng: 1, directionsDeg: [360] }));
     expect(over.status).toBe(400);
-    const nine = await app.request(
+    const nine = await client.request(
       '/api/spots',
       json({ lat: 1, lng: 1, directionsDeg: [0, 45, 90, 135, 180, 225, 270, 315, 33] }),
     );
@@ -167,7 +176,7 @@ describe('POST /api/spots', () => {
   });
 
   it('反例：非 JSON body → 400', async () => {
-    const res = await app.request('/api/spots', {
+    const res = await client.request('/api/spots', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: 'not-json',
@@ -178,25 +187,25 @@ describe('POST /api/spots', () => {
 
 describe('GET /api/spots', () => {
   it('返回列表且筛选参数生效（dirSectors 环形 + 多方位任一命中）', async () => {
-    const before = (await (await app.request('/api/spots')).json()) as SpotDTO[];
+    const before = (await (await client.request('/api/spots')).json()) as SpotDTO[];
     const west = await createSpot({ name: '环形西侧', directionsDeg: [350] });
     await createSpot({ name: '环形东侧', directionsDeg: [90] });
     const dual = await createSpot({ name: '东西双向', directionsDeg: [90, 265] });
 
-    const all = (await (await app.request('/api/spots')).json()) as SpotDTO[];
+    const all = (await (await client.request('/api/spots')).json()) as SpotDTO[];
     expect(all.length).toBe(before.length + 3);
 
     // 350° 落在 N 扇区（337.5–22.5）
-    const north = (await (await app.request('/api/spots?dirSectors=N')).json()) as SpotDTO[];
+    const north = (await (await client.request('/api/spots?dirSectors=N')).json()) as SpotDTO[];
     expect(north.some((s) => s.id === west.id)).toBe(true);
     expect(north.some((s) => s.name === '环形东侧')).toBe(false);
 
     // 多方位：东西双向对 W 筛选任一方位命中
-    const westOnly = (await (await app.request('/api/spots?dirSectors=W')).json()) as SpotDTO[];
+    const westOnly = (await (await client.request('/api/spots?dirSectors=W')).json()) as SpotDTO[];
     expect(westOnly.some((s) => s.id === dual.id)).toBe(true);
     expect(westOnly.some((s) => s.name === '环形东侧')).toBe(false);
 
-    const filtered = (await (await app.request('/api/spots?q=环形东侧')).json()) as SpotDTO[];
+    const filtered = (await (await client.request('/api/spots?q=环形东侧')).json()) as SpotDTO[];
     expect(filtered).toHaveLength(1);
     expect(filtered[0].name).toBe('环形东侧');
   });
@@ -205,12 +214,12 @@ describe('GET /api/spots', () => {
     const area = await createSpot({ name: '亚丁 · 洛绒牛场', kind: 'area', lat: 29.1, lng: 100.3 });
     await createSpot({ name: '普通机位甲', lat: 29.2, lng: 100.4 });
 
-    const onlyArea = (await (await app.request('/api/spots?kinds=area')).json()) as SpotDTO[];
+    const onlyArea = (await (await client.request('/api/spots?kinds=area')).json()) as SpotDTO[];
     expect(onlyArea.some((s) => s.id === area.id)).toBe(true);
     expect(onlyArea.every((s) => s.kind === 'area')).toBe(true);
 
     // 双全选 = 不筛（列表至少含 area + spot 各一）
-    const both = (await (await app.request('/api/spots?kinds=spot,area')).json()) as SpotDTO[];
+    const both = (await (await client.request('/api/spots?kinds=spot,area')).json()) as SpotDTO[];
     expect(both.some((s) => s.kind === 'area')).toBe(true);
     expect(both.some((s) => s.kind === 'spot')).toBe(true);
 
@@ -222,7 +231,7 @@ describe('GET /api/spots', () => {
       lat: 29.3,
       lng: 100.5,
     })) as SpotDTO;
-    const combo = (await (await app.request('/api/spots?kinds=area&visitStatuses=shot')).json()) as SpotDTO[];
+    const combo = (await (await client.request('/api/spots?kinds=area&visitStatuses=shot')).json()) as SpotDTO[];
     expect(combo.some((s) => s.id === areaShot.id)).toBe(true);
     expect(combo.every((s) => s.kind === 'area' && s.visitStatus === 'shot')).toBe(true);
     // 普通已出片机位不因状态命中而进入区域筛选
@@ -237,7 +246,7 @@ describe('GET /api/spots', () => {
     const longer = await createSpot({ name: '焦段76-200', focalMin: 76, focalMax: 200, lat: 31.4, lng: 102.4 });
     const tooLong = await createSpot({ name: '焦段83-200', focalMin: 83, focalMax: 200, lat: 31.5, lng: 102.5 });
 
-    const base = (await (await app.request('/api/spots?focalMin=28&focalMax=75')).json()) as SpotDTO[];
+    const base = (await (await client.request('/api/spots?focalMin=28&focalMax=75')).json()) as SpotDTO[];
     const ids = new Set(base.map((s) => s.id));
     expect(ids.has(normal.id)).toBe(true);
     expect(ids.has(superzoom.id)).toBe(true);
@@ -247,7 +256,7 @@ describe('GET /api/spots', () => {
 
     // +10%：查询上限 82.5，76-200 进入命中；83-200 仍不命中（最广端 83 > 82.5）
     const tol = (await (
-      await app.request('/api/spots?focalMin=28&focalMax=75&focalMaxTolerance=0.1')
+      await client.request('/api/spots?focalMin=28&focalMax=75&focalMaxTolerance=0.1')
     ).json()) as SpotDTO[];
     const tolIds = new Set(tol.map((s) => s.id));
     expect(tolIds.has(normal.id)).toBe(true);
@@ -257,14 +266,14 @@ describe('GET /api/spots', () => {
 
     // 反向录入按同一范围处理
     const reversed = (await (
-      await app.request('/api/spots?focalMin=75&focalMax=28')
+      await client.request('/api/spots?focalMin=75&focalMax=28')
     ).json()) as SpotDTO[];
     expect(reversed.some((s) => s.id === normal.id)).toBe(true);
 
     // 定焦目标（focalMin=focalMax=50）：查询 [50,50]；变焦 24-70 能覆盖 50 也命中
     // （这是“目标为定焦”，不是“只筛定焦机位”）
     const primeTarget = (await (
-      await app.request('/api/spots?focalMin=50&focalMax=50')
+      await client.request('/api/spots?focalMin=50&focalMax=50')
     ).json()) as SpotDTO[];
     const primeIds = new Set(primeTarget.map((s) => s.id));
     expect(primeIds.has(normal.id)).toBe(true);
@@ -277,25 +286,25 @@ describe('GET /api/spots', () => {
     const explore = await createSpot({ name: '探索筛选目标', isExplore: true, lat: 30.1, lng: 101.1 });
     const normal = await createSpot({ name: '探索筛选对照', lat: 30.2, lng: 101.2 });
 
-    const onlyExplore = (await (await app.request('/api/spots?explore=1')).json()) as SpotDTO[];
+    const onlyExplore = (await (await client.request('/api/spots?explore=1')).json()) as SpotDTO[];
     expect(onlyExplore.every((s) => s.isExplore)).toBe(true);
     expect(onlyExplore.some((s) => s.id === explore.id)).toBe(true);
     expect(onlyExplore.some((s) => s.id === normal.id)).toBe(false);
 
     // 机位 = 正式机位：不含探索（用户反馈修正的关键语义）
-    const onlySpot = (await (await app.request('/api/spots?kinds=spot')).json()) as SpotDTO[];
+    const onlySpot = (await (await client.request('/api/spots?kinds=spot')).json()) as SpotDTO[];
     expect(onlySpot.some((s) => s.id === normal.id)).toBe(true);
     expect(onlySpot.some((s) => s.id === explore.id)).toBe(false);
 
     // 机位 + 探索 = 并集：两者都在，且加选探索不会减少正式机位
-    const union = (await (await app.request('/api/spots?kinds=spot&explore=1')).json()) as SpotDTO[];
+    const union = (await (await client.request('/api/spots?kinds=spot&explore=1')).json()) as SpotDTO[];
     expect(union.some((s) => s.id === normal.id)).toBe(true);
     expect(union.some((s) => s.id === explore.id)).toBe(true);
     expect(union.every((s) => s.kind === 'spot')).toBe(true);
 
     // 与其他条件 AND：探索 + 关键词命中
     const combo = (await (
-      await app.request('/api/spots?explore=1&q=' + encodeURIComponent('筛选目标'))
+      await client.request('/api/spots?explore=1&q=' + encodeURIComponent('筛选目标'))
     ).json()) as SpotDTO[];
     expect(combo.some((s) => s.id === explore.id)).toBe(true);
     expect(combo.every((s) => s.isExplore)).toBe(true);
@@ -305,7 +314,7 @@ describe('GET /api/spots', () => {
 describe('PATCH /api/spots/:id', () => {
   it('正例：部分字段更新（含多方位改写）', async () => {
     const spot = await createSpot();
-    const res = await app.request(`/api/spots/${spot.id}`, {
+    const res = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ directionsDeg: [10, 200], tags: ['日出'] }),
       headers: { 'content-type': 'application/json' },
@@ -316,7 +325,7 @@ describe('PATCH /api/spots/:id', () => {
     expect(updated.updatedAt >= spot.updatedAt).toBe(true);
 
     // 清空朝向 = 空数组
-    const clear = await app.request(`/api/spots/${spot.id}`, {
+    const clear = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ directionsDeg: [] }),
       headers: { 'content-type': 'application/json' },
@@ -327,13 +336,13 @@ describe('PATCH /api/spots/:id', () => {
 
   it('fovLengthM：改写与置 null（重置默认）', async () => {
     const spot = await createSpot({ name: '锥长Patch' });
-    const set = await app.request(`/api/spots/${spot.id}`, {
+    const set = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ fovLengthM: 1200 }),
       headers: { 'content-type': 'application/json' },
     });
     expect(((await set.json()) as SpotDTO).fovLengthM).toBe(1200);
-    const reset = await app.request(`/api/spots/${spot.id}`, {
+    const reset = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ fovLengthM: null }),
       headers: { 'content-type': 'application/json' },
@@ -343,7 +352,7 @@ describe('PATCH /api/spots/:id', () => {
 
   it('kind（区域标记 §7.16）：PATCH 区域↔机位互转（朝向等字段保留不丢）', async () => {
     const spot = await createSpot({ name: '互转测试', directionsDeg: [180], focalMin: 24, focalMax: 70 });
-    const toArea = await app.request(`/api/spots/${spot.id}`, {
+    const toArea = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ kind: 'area' }),
       headers: { 'content-type': 'application/json' },
@@ -355,14 +364,14 @@ describe('PATCH /api/spots/:id', () => {
     expect(asArea.directionsDeg).toEqual([180]);
     expect(asArea.focalMin).toBe(24);
 
-    const back = await app.request(`/api/spots/${spot.id}`, {
+    const back = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ kind: 'spot' }),
       headers: { 'content-type': 'application/json' },
     });
     expect(((await back.json()) as SpotDTO).kind).toBe('spot');
 
-    const bad = await app.request(`/api/spots/${spot.id}`, {
+    const bad = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ kind: 'zone' }),
       headers: { 'content-type': 'application/json' },
@@ -373,20 +382,20 @@ describe('PATCH /api/spots/:id', () => {
   it('visitStatus：改写 + ?visitStatuses= 服务端筛选（多选 OR）', async () => {
     const kept = await createSpot({ name: 'status shot', visitStatus: 'shot' });
     const spot = await createSpot({ name: 'status patch' });
-    const res = await app.request(`/api/spots/${spot.id}`, {
+    const res = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ visitStatus: 'visited' }),
       headers: { 'content-type': 'application/json' },
     });
     expect(((await res.json()) as SpotDTO).visitStatus).toBe('visited');
 
-    const shots = (await (await app.request('/api/spots?visitStatuses=shot')).json()) as SpotDTO[];
+    const shots = (await (await client.request('/api/spots?visitStatuses=shot')).json()) as SpotDTO[];
     expect(shots.every((s) => s.visitStatus === 'shot')).toBe(true);
     expect(shots.some((s) => s.id === kept.id)).toBe(true);
     expect(shots.some((s) => s.id === spot.id)).toBe(false);
 
     // 多选：visited,shot 两种状态都命中
-    const both = (await (await app.request('/api/spots?visitStatuses=visited,shot')).json()) as SpotDTO[];
+    const both = (await (await client.request('/api/spots?visitStatuses=visited,shot')).json()) as SpotDTO[];
     expect(both.some((s) => s.id === kept.id)).toBe(true);
     expect(both.some((s) => s.id === spot.id)).toBe(true);
     expect(both.every((s) => s.visitStatus === 'visited' || s.visitStatus === 'shot')).toBe(true);
@@ -395,7 +404,7 @@ describe('PATCH /api/spots/:id', () => {
   it('isExplore（探索机位 §7.17）：勾选强制未去；转正自动补「探索转入」且去重；满 20 标签跳过', async () => {
     const spot = await createSpot({ name: '探索流转', visitStatus: 'shot' });
     const patch = (body: unknown) =>
-      app.request(`/api/spots/${spot.id}`, {
+      client.request(`/api/spots/${spot.id}`, {
         method: 'PATCH',
         body: JSON.stringify(body),
         headers: { 'content-type': 'application/json' },
@@ -422,7 +431,7 @@ describe('PATCH /api/spots/:id', () => {
       tags: Array.from({ length: 20 }, (_, i) => `t${i}`),
     });
     const fullBack = (await (
-      await app.request(`/api/spots/${full.id}`, {
+      await client.request(`/api/spots/${full.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ isExplore: false }),
         headers: { 'content-type': 'application/json' },
@@ -434,7 +443,7 @@ describe('PATCH /api/spots/:id', () => {
 
   it('isExplore：探索点转区域自动清除探索标记（区域不支持探索，也不加转正标签）', async () => {
     const spot = await createSpot({ name: '探索转区域', isExplore: true });
-    const res = await app.request(`/api/spots/${spot.id}`, {
+    const res = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ kind: 'area' }),
       headers: { 'content-type': 'application/json' },
@@ -447,7 +456,7 @@ describe('PATCH /api/spots/:id', () => {
 
   it('反例：朝向越界 → 400', async () => {
     const spot = await createSpot();
-    const res = await app.request(`/api/spots/${spot.id}`, {
+    const res = await client.request(`/api/spots/${spot.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ directionsDeg: [360] }),
       headers: { 'content-type': 'application/json' },
@@ -456,7 +465,7 @@ describe('PATCH /api/spots/:id', () => {
   });
 
   it('反例：不存在 → 404', async () => {
-    const res = await app.request('/api/spots/nope0000', {
+    const res = await client.request('/api/spots/nope0000', {
       method: 'PATCH',
       body: JSON.stringify({ name: 'x' }),
       headers: { 'content-type': 'application/json' },
@@ -468,19 +477,19 @@ describe('PATCH /api/spots/:id', () => {
 describe('DELETE /api/spots/:id', () => {
   it('正例：204 后列表移除；再删 → 404', async () => {
     const spot = await createSpot();
-    const del = await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    const del = await client.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
     expect(del.status).toBe(204);
-    const all = (await (await app.request('/api/spots')).json()) as SpotDTO[];
+    const all = (await (await client.request('/api/spots')).json()) as SpotDTO[];
     expect(all.find((s) => s.id === spot.id)).toBeUndefined();
 
-    const again = await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    const again = await client.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
     expect(again.status).toBe(404);
   });
 });
 
 describe('未知接口', () => {
   it('/api/xxx → 404 { error }', async () => {
-    const res = await app.request('/api/xxx');
+    const res = await client.request('/api/xxx');
     expect(res.status).toBe(404);
     const body = (await res.json()) as { error: string };
     expect(typeof body.error).toBe('string');
@@ -490,28 +499,28 @@ describe('未知接口', () => {
 describe('回收站（软删除，契约 §6.1 V2-2）', () => {
   it('DELETE 后默认列表不可见、?deleted=1 可见（含 deletedAt）、restore 回归', async () => {
     const spot = await createSpot({ name: '回收站测试' });
-    const del = await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    const del = await client.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
     expect(del.status).toBe(204);
 
-    const active = (await (await app.request('/api/spots')).json()) as SpotDTO[];
+    const active = (await (await client.request('/api/spots')).json()) as SpotDTO[];
     expect(active.find((s) => s.id === spot.id)).toBeUndefined();
 
-    const trash = (await (await app.request('/api/spots?deleted=1')).json()) as SpotDTO[];
+    const trash = (await (await client.request('/api/spots?deleted=1')).json()) as SpotDTO[];
     const trashed = trash.find((s) => s.id === spot.id);
     expect(trashed).toBeDefined();
     expect(trashed!.deletedAt).toBeTruthy();
 
-    const res = await app.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
+    const res = await client.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
     expect(res.status).toBe(200);
     const restored = (await res.json()) as SpotDTO;
     expect(restored.deletedAt).toBeNull();
-    const active2 = (await (await app.request('/api/spots')).json()) as SpotDTO[];
+    const active2 = (await (await client.request('/api/spots')).json()) as SpotDTO[];
     expect(active2.find((s) => s.id === spot.id)).toBeDefined();
   });
 
   it('restore 反例：不在回收站 → 404', async () => {
     const spot = await createSpot({ name: '未删除机位' });
-    const res = await app.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
+    const res = await client.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
     expect(res.status).toBe(404);
   });
 
@@ -527,17 +536,17 @@ describe('回收站（软删除，契约 §6.1 V2-2）', () => {
        VALUES ('purgeph01', ?, 'test/purge-file.webp', 'test/purge-file.webp', '{}', ?)`,
     ).run(spot.id, new Date().toISOString());
 
-    await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
-    const res = await app.request(`/api/spots/${spot.id}/purge`, { method: 'POST' });
+    await client.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    const res = await client.request(`/api/spots/${spot.id}/purge`, { method: 'POST' });
     expect(res.status).toBe(204);
     expect(existsSync(path.join(mediaDir, rel))).toBe(false);
 
-    const trash = (await (await app.request('/api/spots?deleted=1')).json()) as SpotDTO[];
+    const trash = (await (await client.request('/api/spots?deleted=1')).json()) as SpotDTO[];
     expect(trash.find((s) => s.id === spot.id)).toBeUndefined();
 
-    const restoreAgain = await app.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
+    const restoreAgain = await client.request(`/api/spots/${spot.id}/restore`, { method: 'POST' });
     expect(restoreAgain.status).toBe(404);
-    const purgeAgain = await app.request(`/api/spots/${spot.id}/purge`, { method: 'POST' });
+    const purgeAgain = await client.request(`/api/spots/${spot.id}/purge`, { method: 'POST' });
     expect(purgeAgain.status).toBe(404);
   });
 
@@ -552,11 +561,11 @@ describe('回收站（软删除，契约 §6.1 V2-2）', () => {
        VALUES ('softdel01', ?, 'test/softdel-file.webp', 'test/softdel-file.webp', '{}', ?)`,
     ).run(spot.id, new Date().toISOString());
 
-    await app.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
-    const list = await app.request(`/api/spots/${spot.id}/photos`);
+    await client.request(`/api/spots/${spot.id}`, { method: 'DELETE' });
+    const list = await client.request(`/api/spots/${spot.id}/photos`);
     expect(list.status).toBe(200);
     // 上传接口只接受未删除机位：无文件字段也应在机位检查处先 404
-    const up = await app.request(`/api/spots/${spot.id}/photos`, {
+    const up = await client.request(`/api/spots/${spot.id}/photos`, {
       method: 'POST',
       body: new FormData(),
     });
