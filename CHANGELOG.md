@@ -4,9 +4,11 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Added
 
-- **Phase 3B：SMTP 邮箱验证与自助账号服务（2026-12-27，分支 `feat/phase3b-email`，尚未发布/部署）**：
+- **Phase 3B：SMTP 邮箱验证与自助账号服务（2026-12-27 发布 `v0.4.0`）**：
   - 通用 SMTP 发信（`nodemailer` 依赖 + `@types/nodemailer`）：`services/mailer.ts`（SMTP / console / disabled 三通道，未配置生产环境依赖邮件接口 503、非生产与显式 `SHUTTERMAP_MAIL_TRANSPORT=console` 打印邮件到日志）、`services/emailMessages.ts`（验证/重置密码/修改邮箱确认三类中文纯文本 + HTML 模板、HTML 转义、`SHUTTERMAP_PUBLIC_URL` 深链）、`services/emailTokens.ts`（32 字节随机令牌仅存 SHA-256、一次性、过期清理）、`services/emailAuth.ts`；新增指标 `shuttermap_mail_sent_total{type,result}`（sent/failed/not_configured）
   - 强制邮箱验证（不可关闭）：`POST /api/auth/register` 201 但不建立会话，签发 24h 验证令牌并同步发信（发信失败回滚刚创建用户并 503）；`POST /api/auth/login` 密码正确但未验证 → 403 `code: EMAIL_NOT_VERIFIED`；未验证存量会话仅可访问 `GET /api/auth/me` 与 `POST /api/auth/logout`
   - 自助找回密码：`POST /api/auth/forgot-password`（始终 204 防枚举，30min 一次性令牌）与 `POST /api/auth/reset-password`（改密、若未验证同时标记已验证、清空该用户全部邮件令牌、吊销全部会话）

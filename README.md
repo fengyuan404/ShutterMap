@@ -14,7 +14,7 @@
 
 **多用户摄影机位管理工作台**——全栈 TypeScript 单仓单进程（React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr），支持账号注册与数据隔离，桌面与手机浏览器（PWA）均可访问。
 
-> **在线站点**：[shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) —— 正式多用户版本（v0.3.0）：开放注册、每人机位数据独立隔离；支持建组、邀请码加入、把机位分享给组（组员只读 + 各自独立拍摄状态）；登录后可管理自己的机位库，并在「账号」面板下载/导入本地备份。
+> **在线站点**：[shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) —— 正式多用户版本（v0.4.0）：开放注册、每人机位数据独立隔离；支持强制邮箱验证、自助找回密码与修改邮箱；支持建组、邀请码加入、把机位分享给组（组员只读 + 各自独立拍摄状态）；登录后可管理自己的机位库，并在「账号」面板下载/导入本地备份。
 
 ![ShutterMap 总览：天地图底图上的机位聚合与区域标记](docs/images/overview.webp)
 
