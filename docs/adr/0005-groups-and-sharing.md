@@ -59,7 +59,7 @@ spot_user_status (spot_id -> spots, user_id -> users, visit_status, updated_at, 
 - 组：`GET/POST /api/groups`、`GET/PATCH/DELETE /api/groups/:id`、`DELETE/PATCH /api/groups/:id/members/:userId`、`POST /api/groups/:id/leave`、`POST /api/groups/:id/invites`、`POST /api/invites/redeem`。
 - 分享：`GET/POST /api/spots/:id/shares`、`DELETE /api/spots/:id/shares/:groupId`。
 - 状态：`PATCH /api/spots/:id/status`。
-- 备份导入：`POST /api/me/import`（multipart `file`，ZIP ≤200MB 默认；限制条目数/解压体积/路径穿越；创建新 ID，不覆盖已有，不导入回收站/组分享；原图原始字节落盘，web/thumb 重生成）。
+- 备份导入：`POST /api/me/import`（请求体直接为 ZIP 二进制流；服务端流式写入临时文件后用文件版 ZIP 读取器按需逐条读取，**不设整个 ZIP 大小上限**，也不整包进内存；仅保留格式安全限制：条目数 ≤20000、单条目解压 ≤100MB、拒绝路径穿越/重复条目/加密/非法 schema；临时文件导入结束后即删除；创建新 ID，不覆盖已有，不导入回收站/组分享；原图原始字节落盘，web/thumb 重生成）。
 - `GET /api/spots` active 模式返回「自己的 + 组共享给我的」并集（按 spot id 去重，附 `ownerUsername/access/sharedGroups`）；`?deleted=1` 只返回自己的回收站。
 - 媒体：共享成员请求 `original` 返回 403；所有者软删除后共享成员不可见/媒体 404。
 

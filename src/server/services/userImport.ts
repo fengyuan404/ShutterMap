@@ -1,6 +1,9 @@
 /**
  * 本地备份导入（Phase 2）：解析 Phase 1 `GET /api/me/export` 生成的 ZIP，恢复为当前用户的
  * 新机位/照片（不覆盖已有数据、不导入回收站/组分享）。原图原始字节原样落盘；web/thumb 重生成。
+ *
+ * 导入使用磁盘临时文件 + 按需逐个读取 ZIP 条目（zipFile.ts），不把整个备份读入内存；
+ * **不限制整个 ZIP 文件大小**，仅保留条目数/单条目大小等格式安全保护。
  */
 import { z } from 'zod';
 import path from 'node:path';
@@ -11,13 +14,12 @@ import { SPOT_KINDS, VISIT_STATUSES } from '../../shared/types';
 import { normalizeDirectionsDeg } from '../../shared/compass';
 import { MAX_FOV_LENGTH_M, MIN_FOV_LENGTH_M } from '../../shared/fov';
 import type { AppDeps } from '../mappers';
-import { readZip } from './zip';
+import { openZipFile, ZipFileError } from './zipFile';
 import { storeImportedPhoto, UnsupportedImageError } from './images';
 
-export const MAX_IMPORT_ZIP_BYTES = 200 * 1024 * 1024;
-const MAX_IMPORT_ENTRIES = 5000;
-const MAX_IMPORT_ENTRY_BYTES = 100 * 1024 * 1024;
-const MAX_IMPORT_TOTAL_UNCOMPRESSED_BYTES = 500 * 1024 * 1024;
+/** 格式安全保护（不是备份大小限制）：最多条目数 / 单个条目解压后最大字节（原图上传上限 50MB） */
+export const MAX_IMPORT_ENTRIES = 20000;
+export const MAX_IMPORT_ENTRY_BYTES = 100 * 1024 * 1024;
 
 export class BackupImportError extends Error {}
 
@@ -93,72 +95,64 @@ function isoOrFallback(value: string | undefined | null, fallback: string): stri
 export async function importUserBackup(
   deps: AppDeps,
   userId: string,
-  zipBuf: Buffer,
+  zipPath: string,
 ): Promise<ImportOutcome> {
-  if (zipBuf.length > MAX_IMPORT_ZIP_BYTES) {
-    throw new BackupImportError(`备份文件过大（上限 ${Math.round(MAX_IMPORT_ZIP_BYTES / 1024 / 1024)}MB）`);
-  }
-
-  let entries;
+  let reader;
   try {
-    entries = readZip(zipBuf, {
+    reader = await openZipFile(zipPath, {
       maxEntries: MAX_IMPORT_ENTRIES,
       maxEntryBytes: MAX_IMPORT_ENTRY_BYTES,
-      maxTotalUncompressedBytes: MAX_IMPORT_TOTAL_UNCOMPRESSED_BYTES,
     });
   } catch (err) {
     throw new BackupImportError(err instanceof Error ? err.message : '无法解析备份 ZIP');
   }
 
-  const entryMap = new Map<string, Buffer>();
-  for (const entry of entries) {
-    if (!isSafeZipPath(entry.name)) {
-      throw new BackupImportError(`备份包含非法路径：${entry.name}`);
-    }
-    if (entryMap.has(entry.name)) {
-      throw new BackupImportError(`备份包含重复条目：${entry.name}`);
-    }
-    entryMap.set(entry.name, entry.data);
-  }
-
-  const manifestBuf = entryMap.get('manifest.json');
-  if (!manifestBuf) throw new BackupImportError('备份缺少 manifest.json');
-  const manifestParsed = ManifestSchema.safeParse(parseJson(manifestBuf, 'manifest.json'));
-  if (!manifestParsed.success) {
-    throw new BackupImportError('不支持的备份格式或 schemaVersion（需要 shuttermap-backup v1）');
-  }
-  const manifest = manifestParsed.data;
-
-  const spotsBuf = entryMap.get('spots.json');
-  if (!spotsBuf) throw new BackupImportError('备份缺少 spots.json');
-  const spotsFile = SpotsFileSchema.safeParse(parseJson(spotsBuf, 'spots.json'));
-  if (!spotsFile.success) throw new BackupImportError('spots.json 格式不正确');
-
-  const parsedSpots = spotsFile.data.spots.map((raw, idx) => {
-    const parsed = SpotSchema.safeParse(raw);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0];
-      throw new BackupImportError(`spots.json 第 ${idx + 1} 条不合法：${first?.path?.join('.')} ${first?.message}`);
-    }
-    return parsed.data;
-  });
-  if (new Set(parsedSpots.map((s) => s.id)).size !== parsedSpots.length) {
-    throw new BackupImportError('spots.json 存在重复机位 id');
-  }
-
-  const parsedPhotos = manifest.photos.map((raw, idx) => {
-    const parsed = PhotoSchema.safeParse(raw);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0];
-      throw new BackupImportError(`manifest.json 照片第 ${idx + 1} 条不合法：${first?.path?.join('.')} ${first?.message}`);
-    }
-    return parsed.data;
-  });
-
-  const now = new Date().toISOString();
   const writtenFiles: string[] = [];
-
   try {
+    for (const name of reader.names()) {
+      if (!isSafeZipPath(name)) throw new BackupImportError(`备份包含非法路径：${name}`);
+    }
+
+    const manifestBuf = await reader.readEntry('manifest.json');
+    if (!manifestBuf) throw new BackupImportError('备份缺少 manifest.json');
+    const manifestParsed = ManifestSchema.safeParse(parseJson(manifestBuf, 'manifest.json'));
+    if (!manifestParsed.success) {
+      throw new BackupImportError('不支持的备份格式或 schemaVersion（需要 shuttermap-backup v1）');
+    }
+    const manifest = manifestParsed.data;
+
+    const spotsBuf = await reader.readEntry('spots.json');
+    if (!spotsBuf) throw new BackupImportError('备份缺少 spots.json');
+    const spotsFile = SpotsFileSchema.safeParse(parseJson(spotsBuf, 'spots.json'));
+    if (!spotsFile.success) throw new BackupImportError('spots.json 格式不正确');
+
+    const parsedSpots = spotsFile.data.spots.map((raw, idx) => {
+      const parsed = SpotSchema.safeParse(raw);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        throw new BackupImportError(
+          `spots.json 第 ${idx + 1} 条不合法：${first?.path?.join('.')} ${first?.message}`,
+        );
+      }
+      return parsed.data;
+    });
+    if (new Set(parsedSpots.map((s) => s.id)).size !== parsedSpots.length) {
+      throw new BackupImportError('spots.json 存在重复机位 id');
+    }
+
+    const parsedPhotos = manifest.photos.map((raw, idx) => {
+      const parsed = PhotoSchema.safeParse(raw);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        throw new BackupImportError(
+          `manifest.json 照片第 ${idx + 1} 条不合法：${first?.path?.join('.')} ${first?.message}`,
+        );
+      }
+      return parsed.data;
+    });
+
+    const now = new Date().toISOString();
+
     // 1) 生成新机位行（不覆盖现有数据）
     const oldToNewSpot = new Map<string, string>();
     const spotInserts: Array<Record<string, unknown>> = [];
@@ -191,7 +185,7 @@ export async function importUserBackup(
       });
     }
 
-    // 2) 处理照片文件（原图原样落盘 + 重新生成 web/thumb）
+    // 2) 处理照片文件（逐个读取 ZIP 条目：原图原样落盘 + 重新生成 web/thumb）
     const warnings: string[] = [];
     const oldToNewPhoto = new Map<string, { newId: string; newSpotId: string }>();
     const photoInserts: Array<Record<string, unknown>> = [];
@@ -201,8 +195,8 @@ export async function importUserBackup(
         warnings.push(`跳过照片 ${p.id}：找不到所属机位 ${p.spotId}`);
         continue;
       }
-      const originalBuf = p.originalZipPath ? entryMap.get(p.originalZipPath) : undefined;
-      const webBuf = entryMap.get(p.webZipPath);
+      const originalBuf = p.originalZipPath ? await reader.readEntry(p.originalZipPath) : null;
+      const webBuf = await reader.readEntry(p.webZipPath);
       if (p.originalZipPath && !originalBuf) {
         warnings.push(`照片 ${p.id} 缺少原图条目：${p.originalZipPath}`);
       }
@@ -218,7 +212,10 @@ export async function importUserBackup(
           deps.mediaDir,
           newPhotoId,
           originalBuf
-            ? { buf: originalBuf, ext: path.posix.extname(p.originalZipPath ?? '').toLowerCase() || '.jpg' }
+            ? {
+                buf: originalBuf,
+                ext: path.posix.extname(p.originalZipPath ?? '').toLowerCase() || '.jpg',
+              }
             : null,
           webBuf ?? null,
         );
@@ -289,6 +286,9 @@ export async function importUserBackup(
   } catch (err) {
     await Promise.all(writtenFiles.map((f) => unlink(f).catch(() => {})));
     if (err instanceof BackupImportError) throw err;
+    if (err instanceof ZipFileError) throw new BackupImportError(err.message);
     throw err;
+  } finally {
+    await reader.close().catch(() => {});
   }
 }

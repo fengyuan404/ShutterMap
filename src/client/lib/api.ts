@@ -125,12 +125,13 @@ export const api = {
     request<void>('/api/auth/password', { ...jsonBody(body), method: 'PATCH' }),
   /** 本地备份下载：ZIP（原图原样 + 元数据，服务端不保存） */
   downloadMyBackup: () => downloadZip('/api/me/export', 'shuttermap-backup.zip'),
-  /** 本地备份导入：上传 Phase 1 导出的 ZIP，恢复为当前用户的新机位/照片 */
-  importMyBackup: (file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    return request<ImportBackupResult>('/api/me/import', { method: 'POST', body: form });
-  },
+  /** 本地备份导入：直接以 ZIP 二进制流上传（不设整个 ZIP 大小上限），恢复为当前用户的新机位/照片 */
+  importMyBackup: (file: File) =>
+    request<ImportBackupResult>('/api/me/import', {
+      method: 'POST',
+      body: file,
+      headers: { 'content-type': 'application/zip' },
+    }),
 
   listSpots: (params?: SpotListParams) => {
     const qs = params ? spotsQueryToString(params) : '';
