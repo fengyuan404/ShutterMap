@@ -119,6 +119,42 @@ export const MIGRATIONS: readonly Migration[] = [
       ensureColumn(db, 'spots', 'is_explore', 'is_explore INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    version: 2,
+    name: 'multi_user_auth',
+    up(db) {
+      // Phase 1（ADR 0001/0004）：账号、会话与数据归属。
+      // spots.owner_id 允许 NULL 仅用于老库未认领数据（对普通用户不可见，由 CLI 认领）。
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS users (
+          id                TEXT PRIMARY KEY,
+          email             TEXT NOT NULL,
+          username          TEXT NOT NULL,
+          password_hash     TEXT NOT NULL,
+          email_verified_at TEXT,
+          role              TEXT NOT NULL DEFAULT 'user',
+          created_at        TEXT NOT NULL,
+          updated_at        TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email COLLATE NOCASE);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username COLLATE NOCASE);
+
+        CREATE TABLE IF NOT EXISTS sessions (
+          token_hash   TEXT PRIMARY KEY,
+          user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at   TEXT NOT NULL,
+          last_seen_at TEXT NOT NULL,
+          expires_at   TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+      `);
+      ensureColumn(db, 'spots', 'owner_id', 'owner_id TEXT REFERENCES users(id)');
+      db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_spots_owner_deleted ON spots(owner_id, deleted_at)',
+      );
+    },
+  },
 ];
 
 /** 当前程序支持的最新 schema 版本（= 最后一次迁移的 version） */

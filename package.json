@@ -9,8 +9,8 @@
     "dev:client": "vite",
     "build": "vite build",
     "start": "tsx src/server/index.ts",
-    "backup": "tsx src/server/services/backup.ts",
-    "push-demo": "node scripts/push-demo.mjs",
+    "user:reset-password": "node --import tsx scripts/reset-password.ts",
+    "legacy:claim": "node --import tsx scripts/claim-legacy.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

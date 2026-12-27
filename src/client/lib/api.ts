@@ -1,22 +1,25 @@
 /**
  * fetch 封装：泛型绑定 shared/api.ts 契约类型（§6.4）。
  * 错误统一抛 ApiRequestError（message 来自响应 { error }）。
+ * Phase 1：401 统一触发未认证回调（登录/注册/me/改密接口除外，由页面自行展示错误）。
  */
 import { exportQueryToString, geocodeQueryToString, spotsQueryToString } from '../../shared/api';
 import type {
   AppConfigDTO,
-  BackupInfo,
-  BackupResult,
   ExportParams,
   GeocodeResult,
   HealthResponse,
+  LoginInput,
+  PasswordChangeInput,
   PhotoDTO,
   PhotoUpdateInput,
+  RegisterInput,
   ReverseGeocodeResult,
   SpotCreateInput,
   SpotDTO,
   SpotListParams,
   SpotUpdateInput,
+  UserDTO,
 } from '../../shared/api';
 
 export class ApiRequestError extends Error {
@@ -29,16 +32,39 @@ export class ApiRequestError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** AuthGate 注册：其他接口 401 时清理登录态并回到登录页 */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+const AUTH_EXEMPT_PATHS = [
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/me',
+  '/api/auth/password',
+];
+
+function isAuthExempt(path: string): boolean {
+  return AUTH_EXEMPT_PATHS.some((p) => path === p || path.startsWith(`${p}?`));
+}
+
+function handleUnauthorized(path: string, status: number): void {
+  if (status === 401 && !isAuthExempt(path)) unauthorizedHandler?.();
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, init);
-  } catch (err) {
+  } catch {
     throw new ApiRequestError('网络请求失败，请检查服务是否启动', 0);
   }
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
+    handleUnauthorized(path, res.status);
     const message =
       data && typeof data === 'object' && 'error' in data
         ? String((data as { error: unknown }).error)
@@ -54,9 +80,40 @@ const jsonBody = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+async function downloadZip(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
+  let res: Response;
+  try {
+    res = await fetch(path);
+  } catch {
+    throw new ApiRequestError('网络请求失败，请检查服务是否启动', 0);
+  }
+  if (!res.ok) {
+    handleUnauthorized(path, res.status);
+    const data: unknown = await res.json().catch(() => null);
+    const message =
+      data && typeof data === 'object' && 'error' in data
+        ? String((data as { error: unknown }).error)
+        : `请求失败（HTTP ${res.status}）`;
+    throw new ApiRequestError(message, res.status);
+  }
+  const cd = res.headers.get('content-disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(cd);
+  return { blob: await res.blob(), filename: match?.[1] ?? fallbackName };
+}
+
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
   getAppConfig: () => request<AppConfigDTO>('/api/config'),
+
+  // —— 账号与认证 ——
+  register: (body: RegisterInput) => request<UserDTO>('/api/auth/register', jsonBody(body)),
+  login: (body: LoginInput) => request<UserDTO>('/api/auth/login', jsonBody(body)),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  me: () => request<UserDTO>('/api/auth/me'),
+  changePassword: (body: PasswordChangeInput) =>
+    request<void>('/api/auth/password', { ...jsonBody(body), method: 'PATCH' }),
+  /** 本地备份下载：ZIP（原图原样 + 元数据，服务端不保存） */
+  downloadMyBackup: () => downloadZip('/api/me/export', 'shuttermap-backup.zip'),
 
   listSpots: (params?: SpotListParams) => {
     const qs = params ? spotsQueryToString(params) : '';
@@ -82,29 +139,9 @@ export const api = {
   listSpotPhotos: (spotId: string) =>
     request<PhotoDTO[]>(`/api/spots/${spotId}/photos`),
 
-  listBackups: () => request<BackupInfo[]>('/api/backups'),
-  createBackup: () => request<BackupResult>('/api/backups', { method: 'POST' }),
-
   /** 导出机位（§7.14）：二进制下载不走 request<T>（非 JSON），单独处理错误与文件名 */
-  downloadExport: async (params: ExportParams): Promise<{ blob: Blob; filename: string }> => {
-    let res: Response;
-    try {
-      res = await fetch(`/api/export?${exportQueryToString(params)}`);
-    } catch {
-      throw new ApiRequestError('网络请求失败，请检查服务是否启动', 0);
-    }
-    if (!res.ok) {
-      const data: unknown = await res.json().catch(() => null);
-      const message =
-        data && typeof data === 'object' && 'error' in data
-          ? String((data as { error: unknown }).error)
-          : `请求失败（HTTP ${res.status}）`;
-      throw new ApiRequestError(message, res.status);
-    }
-    const cd = res.headers.get('content-disposition') ?? '';
-    const match = /filename="([^"]+)"/.exec(cd);
-    return { blob: await res.blob(), filename: match?.[1] ?? 'shuttermap-amap.xlsx' };
-  },
+  downloadExport: (params: ExportParams): Promise<{ blob: Blob; filename: string }> =>
+    downloadZip(`/api/export?${exportQueryToString(params)}`, 'shuttermap-amap.xlsx'),
 
   geocode: (q: string, opts?: { limit?: number; bbox?: [number, number, number, number] }) =>
     request<GeocodeResult[]>(`/api/geocode?${geocodeQueryToString({ q, ...opts })}`),

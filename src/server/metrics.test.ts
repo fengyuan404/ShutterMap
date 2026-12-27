@@ -7,6 +7,8 @@ import type { SpotDTO } from '../shared/api';
 import { createApiApp } from './app';
 import { openDatabase } from './db';
 import { metricsRoutes } from './routes/metrics';
+import type { TestClient } from './testHelpers';
+import { registerUser } from './testHelpers';
 import { createGeocoder } from './services/geocoder';
 import { createMetrics } from './services/metrics';
 
@@ -36,20 +38,13 @@ function build() {
       throw new Error('测试中不应发起真实地名请求');
     }),
     tiandituKey: null,
-    demoMode: false,
     metrics,
   };
   return { api: createApiApp(deps), deps };
 }
 
-const json = (body: unknown): RequestInit => ({
-  method: 'POST',
-  body: JSON.stringify(body),
-  headers: { 'content-type': 'application/json' },
-});
-
-async function createSpot(api: Hono, over: Record<string, unknown> = {}): Promise<SpotDTO> {
-  const res = await api.request('/api/spots', json({ name: '测试条目', lat: 39.9, lng: 116.46, ...over }));
+async function createSpot(client: TestClient, over: Record<string, unknown> = {}): Promise<SpotDTO> {
+  const res = await client.json('/api/spots', { name: '测试条目', lat: 39.9, lng: 116.46, ...over });
   expect(res.status).toBe(201);
   return (await res.json()) as SpotDTO;
 }
@@ -113,8 +108,9 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
 
   it('请求后计数：请求数 counter 与耗时 histogram 各记账一次', async () => {
     const { api, deps } = build();
-    await createSpot(api);
-    await createSpot(api, { kind: 'area', name: '测试区域' });
+    const client = await registerUser(api);
+    await createSpot(client);
+    await createSpot(client, { kind: 'area', name: '测试区域' });
     await api.request('/api/health');
     const samples = await scrape(deps);
     expect(pick(samples, 'http_requests_total', { method: 'POST', route: '/api/spots', status: '201' })).toBe('2');
@@ -130,9 +126,10 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
 
   it('route 标签是路由模板而非真实 URL（防标签基数爆炸）', async () => {
     const { api, deps } = build();
-    const spot = await createSpot(api);
+    const client = await registerUser(api);
+    const spot = await createSpot(client);
     // 本项目没有 GET /api/spots/:id（详情取自列表数据），带 :id 的读改接口是 PATCH
-    const res = await api.request(`/api/spots/${spot.id}`, { ...json({ name: '改名' }), method: 'PATCH' });
+    const res = await client.json(`/api/spots/${spot.id}`, { name: '改名' }, 'PATCH');
     expect(res.status).toBe(200);
     const samples = await scrape(deps);
     expect(
@@ -143,14 +140,16 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
 
   it('未匹配的 /api 路径落到 JSON 404 兜底，记为 route=/api/* status=404', async () => {
     const { api, deps } = build();
-    expect((await api.request('/api/nope')).status).toBe(404);
+    const client = await registerUser(api);
+    expect((await client.request('/api/nope')).status).toBe(404);
     const samples = await scrape(deps);
     expect(pick(samples, 'http_requests_total', { method: 'GET', route: '/api/*', status: '404' })).toBe('1');
   });
 
   it('业务 gauge 跟随数据：回收站条目不计、回收站机位的照片与文件仍计入、磁盘字节准确', async () => {
     const { api, deps } = build();
-    const spot = await createSpot(api);
+    const client = await registerUser(api);
+    const spot = await createSpot(client);
     db.prepare(
       `INSERT INTO photos (id, spot_id, caption, file_original, file_web, file_thumb, width, height, taken_at, exif, created_at)
        VALUES (?, ?, '', NULL, 'm1.webp', 'm1_thumb.webp', NULL, NULL, NULL, '{}', ?)`,
@@ -163,7 +162,7 @@ describe('GET /metrics（§7.20：Prometheus 抓取端点）', () => {
     expect(pick(samples, 'shuttermap_media_bytes', {})).toBe('1234');
 
     // 软删除进回收站（V2-2）：条目数减一，照片记录与文件保留，照片数与磁盘占用不变
-    expect((await api.request(`/api/spots/${spot.id}`, { method: 'DELETE' })).status).toBe(204);
+    expect((await client.request(`/api/spots/${spot.id}`, { method: 'DELETE' })).status).toBe(204);
     samples = await scrape(deps);
     expect(pick(samples, 'shuttermap_spots', { kind: 'spot' })).toBe('0');
     expect(pick(samples, 'shuttermap_photos', {})).toBe('1');

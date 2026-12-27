@@ -36,8 +36,11 @@ describe('数据库迁移框架（Phase 0）', () => {
           name: string;
         }>
       );
-      expect(versions).toEqual([{ version: 1, name: 'baseline' }]);
-      expect(CURRENT_SCHEMA_VERSION).toBe(1);
+      expect(versions).toEqual([
+        { version: 1, name: 'baseline' },
+        { version: 2, name: 'multi_user_auth' },
+      ]);
+      expect(CURRENT_SCHEMA_VERSION).toBe(2);
 
       const cols = (db.pragma('table_info(spots)') as Array<{ name: string }>).map((c) => c.name);
       for (const expected of [
@@ -47,6 +50,7 @@ describe('数据库迁移框架（Phase 0）', () => {
         'visit_status',
         'kind',
         'is_explore',
+        'owner_id',
       ]) {
         expect(cols).toContain(expected);
       }
@@ -55,7 +59,22 @@ describe('数据库迁移框架（Phase 0）', () => {
           name: string;
         }>
       ).map((r) => r.name);
-      expect(tables).toEqual(expect.arrayContaining(['spots', 'photos', 'schema_migrations']));
+      expect(tables).toEqual(
+        expect.arrayContaining(['spots', 'photos', 'users', 'sessions', 'schema_migrations']),
+      );
+      const indexes = (
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{
+          name: string;
+        }>
+      ).map((r) => r.name);
+      expect(indexes).toEqual(
+        expect.arrayContaining([
+          'idx_users_email',
+          'idx_users_username',
+          'idx_sessions_user',
+          'idx_spots_owner_deleted',
+        ]),
+      );
     } finally {
       db.close();
     }
@@ -103,7 +122,7 @@ describe('数据库迁移框架（Phase 0）', () => {
     try {
       const rows = db
         .prepare(
-          'SELECT id, directions_deg, visit_status, kind, is_explore, deleted_at FROM spots ORDER BY id',
+          'SELECT id, directions_deg, visit_status, kind, is_explore, deleted_at, owner_id FROM spots ORDER BY id',
         )
         .all() as Array<{
         id: string;
@@ -112,6 +131,7 @@ describe('数据库迁移框架（Phase 0）', () => {
         kind: string;
         is_explore: number;
         deleted_at: string | null;
+        owner_id: string | null;
       }>;
       expect(rows).toHaveLength(2);
       expect(JSON.parse(rows.find((r) => r.id === 'legacy01')!.directions_deg)).toEqual([258]);
@@ -120,22 +140,24 @@ describe('数据库迁移框架（Phase 0）', () => {
       expect(rows.every((r) => r.kind === 'spot')).toBe(true);
       expect(rows.every((r) => r.is_explore === 0)).toBe(true);
       expect(rows.every((r) => r.deleted_at === null)).toBe(true);
+      // Phase 1 迁移 v2：老数据未认领，owner_id 为 NULL（对普通用户不可见，由 CLI 认领）
+      expect(rows.every((r) => r.owner_id === null)).toBe(true);
 
       const migCount = (
         db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }
       ).n;
-      expect(migCount).toBe(1);
+      expect(migCount).toBe(2);
     } finally {
       db.close();
     }
 
-    // 再次打开不应重复执行基线迁移或报错
+    // 再次打开不应重复执行迁移或报错
     const reopened = openDatabase(dir);
     try {
       const migCount = (
         reopened.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }
       ).n;
-      expect(migCount).toBe(1);
+      expect(migCount).toBe(2);
     } finally {
       reopened.close();
     }

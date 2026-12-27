@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
-import path from 'node:path';
-import { unlink } from 'node:fs/promises';
 import { PhotoUpdateInput } from '../../shared/api';
 import type { PhotoDTO } from '../../shared/api';
 import type { AppDeps, PhotoRow } from '../mappers';
 import { toPhotoDTO } from '../mappers';
 import { parseExif } from '../services/exif';
+import type { ApiEnv } from '../services/auth';
+import { removePhotoFiles } from '../services/spotCleanup';
 import {
   MAX_FILE_BYTES,
   UnsupportedImageError,
@@ -16,27 +16,35 @@ import {
 
 export function photoRoutes(deps: AppDeps) {
   const { db } = deps;
-  const app = new Hono();
+  const app = new Hono<ApiEnv>();
 
-  const removeFiles = async (row: {
-    file_original: string | null;
-    file_web: string;
-    file_thumb: string;
-  }): Promise<void> => {
-    const tryUnlink = (rel: string) => unlink(path.join(deps.mediaDir, rel)).catch(() => {});
-    await Promise.all([
-      tryUnlink(path.join('web', row.file_web)),
-      tryUnlink(path.join('thumbs', row.file_thumb)),
-      ...(row.file_original ? [tryUnlink(path.join('originals', row.file_original))] : []),
-    ]);
-  };
+  interface OwnedSpot {
+    id: string;
+    cover_photo_id: string | null;
+  }
 
-  // GET /api/spots/:id/photos —— 契约补充端点（§6.1 仅列上传；无列表端点则刷新后无法展示）
+  const findOwnedSpot = (spotId: string, ownerId: string, activeOnly = false): OwnedSpot | undefined =>
+    db
+      .prepare(
+        `SELECT id, cover_photo_id FROM spots
+         WHERE id = ? AND owner_id = ?${activeOnly ? ' AND deleted_at IS NULL' : ''}`,
+      )
+      .get(spotId, ownerId) as OwnedSpot | undefined;
+
+  const findOwnedPhoto = (photoId: string, ownerId: string): PhotoRow | undefined =>
+    db
+      .prepare(
+        `SELECT p.* FROM photos p
+         JOIN spots s ON s.id = p.spot_id
+         WHERE p.id = ? AND s.owner_id = ?`,
+      )
+      .get(photoId, ownerId) as PhotoRow | undefined;
+
+  // GET /api/spots/:id/photos —— 仅机位所有者可查看
   app.get('/spots/:id/photos', (c) => {
+    const user = c.get('user');
     const spotId = c.req.param('id');
-    const spot = db.prepare('SELECT id, cover_photo_id FROM spots WHERE id = ?').get(spotId) as
-      | { id: string; cover_photo_id: string | null }
-      | undefined;
+    const spot = findOwnedSpot(spotId, user.id);
     if (!spot) return c.json({ error: '机位不存在' }, 404);
     const rows = db
       .prepare('SELECT * FROM photos WHERE spot_id = ? ORDER BY created_at DESC, id DESC')
@@ -44,15 +52,11 @@ export function photoRoutes(deps: AppDeps) {
     return c.json(rows.map((r) => toPhotoDTO(r, spot.cover_photo_id)));
   });
 
-  // POST /api/spots/:id/photos —— multipart files[]（+ 可选 captions[]，MVP 暂存说明为空）
-  // 回收站中的机位不可上传
+  // POST /api/spots/:id/photos —— multipart files[]；回收站中的机位不可上传
   app.post('/spots/:id/photos', async (c) => {
+    const user = c.get('user');
     const spotId = c.req.param('id');
-    const spot = db
-      .prepare('SELECT id, cover_photo_id FROM spots WHERE id = ? AND deleted_at IS NULL')
-      .get(spotId) as
-      | { id: string; cover_photo_id: string | null }
-      | undefined;
+    const spot = findOwnedSpot(spotId, user.id, true);
     if (!spot) return c.json({ error: '机位不存在' }, 404);
 
     const body = await c.req.parseBody({ all: true }).catch(() => null);
@@ -114,7 +118,7 @@ export function photoRoutes(deps: AppDeps) {
       for (const id of writtenIds) {
         const row = db.prepare('SELECT * FROM photos WHERE id = ?').get(id) as PhotoRow | undefined;
         if (row) {
-          await removeFiles(row);
+          await removePhotoFiles(deps.mediaDir, [row]);
           db.prepare('DELETE FROM photos WHERE id = ?').run(id);
         }
       }
@@ -128,10 +132,11 @@ export function photoRoutes(deps: AppDeps) {
     return c.json(created, 201);
   });
 
-  // PATCH /api/photos/:id —— caption / isCover
+  // PATCH /api/photos/:id —— caption / isCover（仅照片所属机位所有者）
   app.patch('/photos/:id', async (c) => {
+    const user = c.get('user');
     const id = c.req.param('id');
-    const row = db.prepare('SELECT * FROM photos WHERE id = ?').get(id) as PhotoRow | undefined;
+    const row = findOwnedPhoto(id, user.id);
     if (!row) return c.json({ error: '样张不存在' }, 404);
 
     const body = await c.req.json().catch(() => null);
@@ -143,24 +148,31 @@ export function photoRoutes(deps: AppDeps) {
       db.prepare('UPDATE photos SET caption = ? WHERE id = ?').run(caption, id);
     }
     if (isCover === true) {
-      db.prepare('UPDATE spots SET cover_photo_id = ? WHERE id = ?').run(id, row.spot_id);
+      db.prepare('UPDATE spots SET cover_photo_id = ? WHERE id = ? AND owner_id = ?').run(
+        id,
+        row.spot_id,
+        user.id,
+      );
     } else if (isCover === false) {
-      db.prepare('UPDATE spots SET cover_photo_id = NULL WHERE cover_photo_id = ?').run(id);
+      db.prepare(
+        'UPDATE spots SET cover_photo_id = NULL WHERE cover_photo_id = ? AND owner_id = ?',
+      ).run(id, user.id);
     }
 
     const spot = db
-      .prepare('SELECT cover_photo_id FROM spots WHERE id = ?')
-      .get(row.spot_id) as { cover_photo_id: string | null };
+      .prepare('SELECT cover_photo_id FROM spots WHERE id = ? AND owner_id = ?')
+      .get(row.spot_id, user.id) as { cover_photo_id: string | null };
     const updated = db.prepare('SELECT * FROM photos WHERE id = ?').get(id) as PhotoRow;
     return c.json(toPhotoDTO(updated, spot.cover_photo_id));
   });
 
-  // DELETE /api/photos/:id —— 删记录 + 三档文件；若是封面则清空机位封面
+  // DELETE /api/photos/:id —— 删记录 + 三档文件；若是封面则清空机位封面（仅所有者）
   app.delete('/photos/:id', async (c) => {
+    const user = c.get('user');
     const id = c.req.param('id');
-    const row = db.prepare('SELECT * FROM photos WHERE id = ?').get(id) as PhotoRow | undefined;
+    const row = findOwnedPhoto(id, user.id);
     if (!row) return c.json({ error: '样张不存在' }, 404);
-    await removeFiles(row); // 等待文件清理完成，避免测试/备份读到半删状态
+    await removePhotoFiles(deps.mediaDir, [row]); // 等待清理完成，避免半删状态
     db.prepare('DELETE FROM photos WHERE id = ?').run(id);
     db.prepare('UPDATE spots SET cover_photo_id = NULL WHERE cover_photo_id = ?').run(id);
     return c.body(null, 204);

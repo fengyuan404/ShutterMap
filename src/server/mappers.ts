@@ -1,9 +1,10 @@
 import type { Database } from 'better-sqlite3';
-import type { PhotoDTO, SpotDTO } from '../shared/api';
+import type { PhotoDTO, SpotDTO, UserDTO } from '../shared/api';
 import { SPOT_KINDS, VISIT_STATUSES } from '../shared/types';
 import type { PhotoExif, SpotKind, VisitStatus } from '../shared/types';
 import type { Geocoder } from './services/geocoder';
 import type { Metrics } from './services/metrics';
+import type { RateLimiter } from './services/rateLimit';
 
 export interface AppDeps {
   db: Database;
@@ -13,14 +14,24 @@ export interface AppDeps {
   geocoder: Geocoder;
   /** 天地图浏览器端 Key（SHUTTERMAP_TIANDITU_KEY）；null = 未配置，不下发天地图图层 */
   tiandituKey: string | null;
-  /** 演示实例（SHUTTERMAP_DEMO=1，§7.18）；true 时 /api/config 下发 demoMode，前端渲染演示横幅 */
-  demoMode: boolean;
   /** Prometheus 指标（§7.20）；可选——未注入时 API 请求不计指标（测试与独立脚本零负担） */
   metrics?: Metrics;
+  /** 会话有效期（天），缺省 30（Phase 1，ADR 0001） */
+  sessionDays?: number;
+  /** HTTPS 生产环境 cookie Secure；缺省 false（本地 http 调试可用，index.ts 按环境传入） */
+  cookieSecure?: boolean;
+  /** 每用户回收站保留上限，缺省 20（ADR 0002） */
+  trashKeepPerUser?: number;
+  /** 限流器（可注入固定时钟实现供测试）；缺省各路由自建内存实现 */
+  rateLimiter?: RateLimiter;
 }
+
+export type { UserDTO };
 
 export interface SpotRow {
   id: string;
+  /** 归属用户（ADR 0001）；NULL 仅表示老库未认领数据 */
+  owner_id: string | null;
   name: string;
   lat: number;
   lng: number;
@@ -99,7 +110,8 @@ export function toSpotDTO(row: SpotListRow): SpotDTO {
     tags: JSON.parse(row.tags) as string[],
     notes: row.notes,
     coverPhotoId: row.cover_photo_id,
-    coverThumbUrl: row.cover_thumb ? `/media/thumbs/${row.cover_thumb}` : null,
+    coverThumbUrl:
+      row.cover_thumb && row.cover_photo_id ? `/api/media/${row.cover_photo_id}/thumb` : null,
     photoCount: row.photo_count,
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
@@ -112,9 +124,9 @@ export function toPhotoDTO(row: PhotoRow, coverPhotoId: string | null): PhotoDTO
     id: row.id,
     spotId: row.spot_id,
     caption: row.caption,
-    fileWeb: `/media/web/${row.file_web}`,
-    fileThumb: `/media/thumbs/${row.file_thumb}`,
-    fileOriginal: row.file_original ? `/media/originals/${row.file_original}` : null,
+    fileWeb: `/api/media/${row.id}/web`,
+    fileThumb: `/api/media/${row.id}/thumb`,
+    fileOriginal: row.file_original ? `/api/media/${row.id}/original` : null,
     width: row.width,
     height: row.height,
     takenAt: row.taken_at,

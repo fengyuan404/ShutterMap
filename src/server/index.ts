@@ -10,6 +10,7 @@ import { openDatabase, resolvePaths } from './db';
 import { metricsRoutes } from './routes/metrics';
 import { createGeocoder } from './services/geocoder';
 import { createMetrics } from './services/metrics';
+import { DEFAULT_SESSION_DAYS, DEFAULT_TRASH_KEEP_PER_USER } from './services/session';
 
 const require = createRequire(import.meta.url);
 const { version } = require('../../package.json') as { version: string };
@@ -19,9 +20,23 @@ const db = openDatabase();
 
 // 天地图 Key 只存服务端（§7.1），瓦片模板经 GET /api/config 下发；空串视为未配置
 const tiandituKey = process.env.SHUTTERMAP_TIANDITU_KEY?.trim() || null;
-// 演示实例（§7.18）：SHUTTERMAP_DEMO=1/true 时下发 demoMode，前端渲染「数据每日重置」横幅；
-// 个人部署不设该变量 → false → 界面与本地完全一致
-const demoMode = ['1', 'true'].includes((process.env.SHUTTERMAP_DEMO ?? '').trim().toLowerCase());
+
+const parsePositiveInt = (raw: string | undefined, fallback: number, min = 1): number => {
+  if (!raw?.trim()) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback;
+};
+
+const sessionDays = parsePositiveInt(process.env.SHUTTERMAP_SESSION_DAYS, DEFAULT_SESSION_DAYS);
+const trashKeepPerUser = parsePositiveInt(
+  process.env.SHUTTERMAP_TRASH_KEEP_PER_USER,
+  DEFAULT_TRASH_KEEP_PER_USER,
+);
+const cookieSecureRaw = process.env.SHUTTERMAP_COOKIE_SECURE?.trim().toLowerCase();
+const cookieSecure =
+  cookieSecureRaw && cookieSecureRaw.length > 0
+    ? ['1', 'true', 'yes'].includes(cookieSecureRaw)
+    : process.env.NODE_ENV === 'production';
 
 const metrics = createMetrics();
 const deps: AppDeps = {
@@ -30,40 +45,18 @@ const deps: AppDeps = {
   version,
   geocoder: createGeocoder(),
   tiandituKey,
-  demoMode,
+  sessionDays,
+  cookieSecure,
+  trashKeepPerUser,
   metrics,
 };
 
 const app = new Hono();
 app.route('/', createApiApp(deps));
 
-// /media/{originals,web,thumbs}/... → data/media/...（§7.4）
-const MIME: Record<string, string> = {
-  '.webp': 'image/webp',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.heic': 'image/heic',
-  '.heif': 'image/heif',
-  '.svg': 'image/svg+xml',
-};
-app.get('/media/*', async (c) => {
-  const rel = c.req.path.replace(/^\/media\//, '');
-  const file = path.resolve(paths.mediaDir, rel);
-  if (!file.startsWith(paths.mediaDir + path.sep)) {
-    return c.json({ error: 'Not Found' }, 404);
-  }
-  try {
-    const buf = await fs.promises.readFile(file);
-    return c.body(new Uint8Array(buf), 200, {
-      'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-      // 文件名含 nanoid，内容不变，可长期缓存
-      'Cache-Control': 'public, max-age=31536000, immutable',
-    });
-  } catch {
-    return c.json({ error: 'Not Found' }, 404);
-  }
-});
+// 公开静态 /media/* 已移除（Phase 1）：媒体走受保护端点 /api/media/:photoId/:variant。
+// 显式返回 404，避免落入下方 SPA fallback 返回 index.html。
+app.all('/media/*', (c) => c.json({ error: '接口不存在' }, 404));
 
 // 静态托管 SPA 产物（生产模式；dev 由 Vite 5173 提供，此处 404 无碍）
 app.use('*', serveStatic({ root: './dist' }));
@@ -76,7 +69,7 @@ app.get('*', (c) => {
 const port = Number(process.env.PORT ?? 3001);
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`ShutterMap v${version} 已启动 → http://localhost:${info.port}`);
-  console.log(`数据目录：${paths.dataDir}（整目录拷贝即备份）`);
+  console.log(`数据目录：${paths.dataDir}`);
 });
 
 // 指标端点（§7.20）：独立端口 + 默认只监听本机回环。

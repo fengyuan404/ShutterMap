@@ -3,18 +3,34 @@ import type { Context } from 'hono';
 import { parseGeocodeQuery } from '../../shared/api';
 import type { AppDeps } from '../mappers';
 import type { Geocoder } from '../services/geocoder';
+import type { ApiEnv } from '../services/auth';
+import { createRateLimiter } from '../services/rateLimit';
 
 export type GeocodeDeps = AppDeps & { geocoder: Geocoder };
+
+const GEOCODE_RULE = { limit: 60, windowMs: 60 * 1000 };
 
 function badQuery(c: Context, message: string): Response {
   return c.json({ error: message }, 400);
 }
 
 export function geocodeRoutes(deps: GeocodeDeps) {
-  const app = new Hono();
+  const app = new Hono<ApiEnv>();
+  const limiter = deps.rateLimiter ?? createRateLimiter();
+
+  /** 登录后的用户按 id 限流；返回 429 响应或 null（继续处理） */
+  const checkLimit = (c: Context<ApiEnv>): Response | null => {
+    const user = c.get('user');
+    const rl = limiter.check(`geocode:${user.id}`, GEOCODE_RULE);
+    if (rl.allowed) return null;
+    c.header('Retry-After', String(rl.retryAfterSeconds));
+    return c.json({ error: '请求过于频繁，请稍后再试' }, 429);
+  };
 
   // GET /api/geocode?q=&limit=&bbox=minLng,minLat,maxLng,maxLat（bbox=视野软偏置，§7.8）
   app.get('/geocode', async (c) => {
+    const limited = checkLimit(c);
+    if (limited) return limited;
     const parsed = parseGeocodeQuery(c.req.query());
     if (!parsed) return badQuery(c, '缺少搜索关键词 q');
     try {
@@ -27,6 +43,8 @@ export function geocodeRoutes(deps: GeocodeDeps) {
 
   // GET /api/geocode/reverse?lat=&lng=
   app.get('/geocode/reverse', async (c) => {
+    const limited = checkLimit(c);
+    if (limited) return limited;
     const lat = Number(c.req.query('lat'));
     const lng = Number(c.req.query('lng'));
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {

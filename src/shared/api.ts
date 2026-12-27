@@ -8,6 +8,39 @@ import { DIRECTION_SECTORS, SPOT_KINDS, VISIT_STATUSES } from './types';
 import type { DirectionSector, FilterQuery, PhotoExif, SpotKind, VisitStatus } from './types';
 
 // ---------------------------------------------------------------------------
+// 账号与认证（Phase 1，ADR 0001/0004）
+// ---------------------------------------------------------------------------
+
+/** 注册：邮箱 + 密码 + 用户名；开放注册（Phase 1 不做邮箱验证） */
+export const RegisterInput = z.object({
+  email: z.string().trim().email('邮箱格式不正确').max(254),
+  password: z.string().min(8, '密码至少 8 位').max(200),
+  username: z.string().trim().min(2, '用户名至少 2 个字符').max(30),
+});
+export type RegisterInput = z.infer<typeof RegisterInput>;
+
+export const LoginInput = z.object({
+  email: z.string().trim().email('邮箱格式不正确').max(254),
+  password: z.string().min(1).max(200),
+});
+export type LoginInput = z.infer<typeof LoginInput>;
+
+export const PasswordChangeInput = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(8, '新密码至少 8 位').max(200),
+});
+export type PasswordChangeInput = z.infer<typeof PasswordChangeInput>;
+
+/** 用户公开信息（绝不包含 password_hash；email 仅本人可见） */
+export interface UserDTO {
+  id: string;
+  email: string;
+  username: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
 // 机位 Spot
 // ---------------------------------------------------------------------------
 
@@ -75,11 +108,15 @@ export interface SpotDTO {
 // 样张 Photo
 // ---------------------------------------------------------------------------
 
+/** 受保护媒体端点 `GET /api/media/:photoId/:variant` 的档位（ADR 0004） */
+export const MEDIA_VARIANTS = ['web', 'thumb', 'original'] as const;
+export type MediaVariant = (typeof MEDIA_VARIANTS)[number];
+
 export interface PhotoDTO {
   id: string;
   spotId: string;
   caption: string;
-  /** 完整 URL（§6.3：前端不自行拼路径） */
+  /** 完整 URL（§6.3：前端不自行拼路径）；Phase 1 起为受保护端点 `/api/media/:photoId/:variant` */
   fileWeb: string;
   fileThumb: string;
   fileOriginal: string | null;
@@ -154,7 +191,6 @@ export function geocodeQueryToString(p: GeocodeQuery): string {
 export interface HealthResponse {
   ok: true;
   version: string;
-  spotCount: number;
 }
 
 export interface ImportResult {
@@ -220,38 +256,6 @@ export interface AppConfigDTO {
    * 故由浏览器直连，服务端代理仅作 Photon/Nominatim 回退（§7.8）。
    */
   tiandituSearchUrl: string | null;
-  /**
-   * 演示实例（SHUTTERMAP_DEMO=1，§7.18）：前端据此渲染「演示环境 · 数据每日重置」横幅。
-   * 个人部署恒 false（环境变量未设），本地/个人站界面零差异。
-   */
-  demoMode: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// 备份（§6.1 补登记：GET/POST /api/backups）
-// 备份产物：<backupRoot>/shuttermap-YYYYMMDD-HHmmss/（SQLite 在线备份 + media 硬链接）
-// ---------------------------------------------------------------------------
-
-/** 一份备份的摘要信息 */
-export interface BackupInfo {
-  /** 目录名，如 shuttermap-20260905-153000 */
-  name: string;
-  /** 备份完成时间 ISO 8601 */
-  createdAt: string;
-  /** 备份目录内文件大小合计（逻辑大小；图片为硬链接，多份备份间共享磁盘块，实际增量占用很小） */
-  sizeBytes: number;
-  /** 备份时的机位数量 */
-  spotCount: number;
-}
-
-/** POST /api/backups 的结果 */
-export interface BackupResult {
-  /** false = 自上次备份以来数据无变化，未执行备份 */
-  changed: boolean;
-  name?: string;
-  createdAt?: string;
-  sizeBytes?: number;
-  spotCount?: number;
 }
 
 // ---------------------------------------------------------------------------

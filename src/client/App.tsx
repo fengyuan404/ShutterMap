@@ -6,11 +6,11 @@ import SpotDetail from './components/SpotDetail';
 import PhotoViewer from './components/PhotoViewer';
 import FilterBar from './components/FilterBar';
 import SpotCard from './components/SpotCard';
-import BackupManager from './components/BackupManager';
 import ExportPanel from './components/ExportPanel';
+import AccountModal from './components/AccountModal';
 import UpdatePrompt from './components/UpdatePrompt';
-import DemoBanner from './components/DemoBanner';
 import SvgFilters from './components/SvgFilters';
+import { useAuth } from './hooks/useAuth';
 import { spotMatchesQuery } from '../shared/filter';
 import { fovFocalOptions, resolveFovLengthM } from '../shared/fov';
 import { haversineDistanceM } from '../shared/geo';
@@ -42,6 +42,7 @@ interface MovingState {
 }
 
 export default function App() {
+  const { user } = useAuth();
   const spotsQuery = useSpots();
   const { create, update, remove, restore, purge } = useSpotMutations();
 
@@ -61,7 +62,7 @@ export default function App() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [locating, setLocating] = useState(false);
-  const [backupOpen, setBackupOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [trashMode, setTrashMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -787,10 +788,6 @@ export default function App() {
             getMapBounds={getMapBounds}
             tiandituSearchUrl={appConfig?.tiandituSearchUrl ?? null}
           />
-          {/* 演示实例横幅（§7.18）：仅 SHUTTERMAP_DEMO=1 的部署下发 demoMode=true；
-              个人部署不渲染；按用户要求置于搜索框下方 */}
-          {appConfig?.demoMode && <DemoBanner />}
-
           <div className="pointer-events-auto min-h-0 flex-1 overflow-y-auto pr-0.5 max-md:hidden">
             {filterAndList(false)}
           </div>
@@ -898,14 +895,14 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setBackupOpen(true)}
-            aria-label="备份管理"
-            title="备份管理"
+            onClick={() => setAccountOpen(true)}
+            aria-label="账号"
+            title={`账号：${user.username}`}
             className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-line bg-panel/85 text-fog backdrop-blur transition-colors hover:text-chalk"
           >
             <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M12 3v12m0 0l-4-4m4 4l4-4" />
-              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              <circle cx="12" cy="8" r="3.2" />
+              <path d="M5.5 19.5c.8-3 3.2-4.5 6.5-4.5s5.7 1.5 6.5 4.5" />
             </svg>
           </button>
           <button
@@ -1158,8 +1155,8 @@ export default function App() {
         />
       )}
 
-      {/* 备份管理 */}
-      {backupOpen && <BackupManager onClose={() => setBackupOpen(false)} />}
+      {/* 账号（Phase 1）：用户信息 / 备份我的数据（本地 ZIP）/ 修改密码 / 退出登录 */}
+      {accountOpen && <AccountModal onClose={() => setAccountOpen(false)} />}
 
       {/* 导出机位（§7.14）：回收站模式下「当前筛选命中」无意义，强制「全部未删除」 */}
       {exportOpen && (

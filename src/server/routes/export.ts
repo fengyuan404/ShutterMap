@@ -2,12 +2,13 @@ import { Hono } from 'hono';
 import { parseExportQuery } from '../../shared/api';
 import type { AppDeps, SpotListRow } from '../mappers';
 import { toSpotDTO } from '../mappers';
+import type { ApiEnv } from '../services/auth';
 import { AMAP_DEFAULT_FOLDER, buildAmapXlsx } from '../services/amapExport';
 
-/** GET /api/export —— 机位导出（§7.14）；下载类接口，SW 刻意不缓存（§7.5） */
+/** GET /api/export —— 机位导出（§7.14）；仅当前用户自己的未删除机位（ADR 0001） */
 export function exportRoutes(deps: AppDeps) {
   const { db } = deps;
-  const app = new Hono();
+  const app = new Hono<ApiEnv>();
 
   const activeListStmt = db.prepare(`
     SELECT s.*,
@@ -15,15 +16,16 @@ export function exportRoutes(deps: AppDeps) {
            cp.file_thumb AS cover_thumb
     FROM spots s
     LEFT JOIN photos cp ON cp.id = s.cover_photo_id
-    WHERE s.deleted_at IS NULL
+    WHERE s.owner_id = ? AND s.deleted_at IS NULL
     ORDER BY s.created_at DESC
   `);
 
   app.get('/export', (c) => {
+    const user = c.get('user');
     const params = parseExportQuery(c.req.query());
     if (!params) return c.json({ error: '不支持的导出格式' }, 400);
 
-    let rows = activeListStmt.all() as SpotListRow[];
+    let rows = activeListStmt.all(user.id) as SpotListRow[];
     if (params.ids?.length) {
       const want = new Set(params.ids);
       rows = rows.filter((r) => want.has(r.id));
