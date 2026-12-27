@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-27
+
 ### Added
 
 - **标准底图本地开关（2026-12-27）**：新增环境变量 `SHUTTERMAP_STANDARD_BASEMAP_ENABLED` —— 未设置时默认 = `NODE_ENV !== 'production'`（本地 `pnpm dev/start` 显示 OSM「标准」底图；生产默认隐藏，仅保留天地图/卫星），显式 `true/false` 覆盖；`docker-compose.yml` 默认 `true`、`docker-compose.prod.yml` 默认 `false`；`AppConfigDTO` 新增 `standardBasemapEnabled`，前端底图选项按开关过滤（桌面 segmented / 手机循环按钮同步，无 Key 回落顺序 天地图 → 标准（若开启）→ 卫星）；启动日志打印 `标准底图：显示/隐藏（仅天地图/卫星）`；测试 249/249
