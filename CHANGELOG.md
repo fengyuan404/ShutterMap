@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Phase 2：组、机位共享与每人独立拍摄状态**（待审核/上线，未发布版本 tag）：
+  - 数据库迁移 version 3 `groups_and_sharing`：`spot_groups` / `group_members` / `group_invites` / `spot_shares` / `spot_user_status` 表与索引
+  - 三级组角色 `owner` / `admin` / `member`；建组/改名/删组、成员加入/退出/移除/角色调整、随机邀请码（有效期/次数限制）与兑换加入
+  - 每个组成员都可以把自己名下的机位分享到所在组；机位始终归所有者，只有所有者能修改位置/参数/照片/删除，组 owner/admin 可移除本组分享
+  - 组员以只读身份查看共享机位（`SpotDTO.access='shared'`、`ownerUsername`、`sharedGroups`）；共享成员不能取原图（`403`），仅可获取压缩 web/thumb；原图仅所有者可读
+  - 每人独立拍摄状态：`PATCH /api/spots/:id/status`；所有者状态存 `spots.visit_status`，共享成员状态存 `spot_user_status`，互不影响；列表/筛选按当前用户视角返回
+  - 图片管线 web/thumb 使用 sharp `.withMetadata()` 保留 EXIF/GPS（共享压缩图仍保留元数据）；共享图仍为 WebP 压缩档
+  - 前端：账号面板「我的组」→ GroupPanel（建组/邀请码/成员管理/角色/退组/删组）；机位详情「分享」→ ShareSpotModal（勾选组分享/取消）；共享机位卡片/详情「共享 · 来自 XXX」徽标与来源组、只读模式（隐藏编辑/上传/删除/改封面/互转，保留个人状态切换）；PhotoViewer 只读模式；导出仅自己的机位
+  - **本地备份导入恢复** `POST /api/me/import`：上传 Phase 1 导出的 ZIP，校验 manifest schemaVersion 1 + ZIP 大小/条目/解压体积/路径安全；恢复为当前用户的新机位/照片（新 ID，不覆盖已有、不导入回收站/组分享）；原图原始字节落盘（保留 EXIF/GPS）、web/thumb 重生成、封面/说明/时间戳/EXIF 恢复；账号面板新增「导入备份（选择 ZIP）」
+  - 测试：新增 `backupImport.test.ts`（5 条）、`groupsSharing.test.ts`（7 条），全量 **220/220**；隔离服务 API + IAB 浏览器走查通过
+
+### Changed
+
+- `SpotDTO` 新增 `ownerId` / `ownerUsername` / `access` / `sharedGroups`；`visitStatus` 语义改为当前用户视角；`GET /api/spots` 返回自己的 + 共享可见并集（回收站仍仅自己）
+- 媒体权限升级：共享成员仅 web/thumb（original 403），所有者软删除后共享成员不可见/媒体 404
+- 导出/备份仍仅包含自己的机位；`AppConfigDTO` 无变化
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

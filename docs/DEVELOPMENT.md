@@ -3,7 +3,7 @@
 > 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
 
 - 仓库/包名：`shutter-map`（版本随 package.json；版本只在发布节点升级，见 §11.10 / ADR 0003）
-- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已实现并上线（v0.2.0，测试 208/208）：账号 / 数据隔离 / 本地备份 / 移除服务端备份与演示模式已替换线上演示站，详见 §11 与 DEPLOYMENT.md §8.4。**
+- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已上线（v0.2.0，208/208）；Phase 2 ✅ 实现完成（组/共享/每人独立状态/备份导入，220/220，分支 `feat/phase2-backup-import` + `feat/phase2-groups-sharing`，待用户审核/上线，线上仍 v0.2.0）**，详见 §11、§11.14 与 ADR 0005。
 - 文档状态：设计定稿并随代码同步维护；多用户改造以 §11 与 `docs/adr/0001–0004` 为准，旧单用户/演示描述保留作历史背景并已标注替代关系。
 
 ---
@@ -779,7 +779,7 @@ shutter-map/
 - **Phase 0 ✅ 已完成**：多用户 ADR 与开发规范；版本号规则与 `CHANGELOG.md`；版本化数据库迁移框架（`schema_migrations` + 基线迁移 version 1 + 迁移测试）。
 - **Phase 1 ✅ 已实现并上线（v0.2.0，2026-12-27）**：邮箱+密码+用户名开放注册、会话与安全基线、所有用户数据与媒体按账号隔离、本地备份导出（原图原样、不二次压缩、保留 EXIF/GPS）、回收站保留最近 20 条、移除服务端备份与演示模式。已合入 `main` 并打 tag `v0.2.0`、推送 GitHub；香港 VPS 已替换为多用户版（旧演示 cron 停用、旧演示数据清空、监控保留、验收通过，记录见 DEPLOYMENT.md §8.4）；README/README_EN 已在上线后更新。
 - **Phase 1 完成前不部署、不替换线上演示站**；完成后经用户确认再按 §11.8 切换上线（服务器暂不更换）。
-- **Phase 2（暂缓，规则已记录）**：组与共享；发布者独占位置/参数修改；每个组员独立的拍摄状态（出片情况按人保存，不能一人修改全组同步）；组内共享图片不保留原图但保留 GPS/EXIF 的压缩图；本地备份导入恢复放到 Phase 2 开始前补。
+- **Phase 2 ✅ 实现完成（2026-12-27，待用户审核/上线，未改线上 v0.2.0）**：本地备份导入恢复（`POST /api/me/import`，Phase 1 ZIP round-trip）；组与共享（三级角色 owner/admin/member、随机邀请码、每个组成员可分享自己的机位到所在组）；共享机位只读（`access='shared'`、`ownerUsername`、`sharedGroups`），原图仅所有者（共享成员 original 403），web/thumb 保留 EXIF/GPS；每人独立拍摄状态（`spot_user_status`，`PATCH /api/spots/:id/status`）；前端 GroupPanel / ShareSpotModal / 共享只读详情与个人状态 / 账号导入备份；DB 迁移 version 3；测试 220/220；详见 ADR 0005 与 §11.14。
 - **Phase 3（暂缓，方向性规划，开工前再细化拍板）**：账号与安全运营完善——邮箱 SMTP/验证/自助找回、会话管理与账号注销、可选 2FA、admin 与审计、防滥用/注册开关、安全加固、按用户隔离离线缓存（可选）、共享反馈迭代。
 - **Phase 4（暂缓，方向性规划，开工前再细化拍板）**：公开上线与规模化准备——服务器替换/迁移、存储配额/对象存储/自动压缩策略、性能与容量、CI/CD 与发布自动化、监控告警、公测/隐私条款/文档与发布演练。
 - **Phase 1 明确不做**：组/共享、邮箱验证与邮件发送/邮箱自助找回（管理员 CLI 重置）、本地备份导入（Phase 2 前补）、每用户配额、服务器升级/迁移、README 更新（Phase 1 上线后再更新）、演示站保留。
@@ -866,6 +866,8 @@ shutter-map/
 - 回收站 20 条自动清理 + 归属校验；迁移（version 1 → 2、未认领不可见、CLI、幂等/失败回滚/防降级）；
 - 演示清理（config 无 demoMode、health 无 spotCount、备份接口移除）；两账号真实浏览器走查 + 手机视口 + PWA 缓存清理。
 
+**Phase 2 实现验收记录（2026-12-27）**：`pnpm typecheck && pnpm test && pnpm build` 全绿，测试 **220/220**（新增 backupImport 5 条、groupsSharing 7 条）；隔离服务（临时数据目录 + PORT 3111）API 走查：注册 A/B → A 建组 → 邀请码 B 加入 → A 上传带 EXIF/GPS 图片 → 分享到组 → B 列表看到 `access=shared`/`ownerUsername`/`sharedGroups`、B 改自己状态 `shot` 而 A 状态 `visited` 互不影响、B 取 web 200 且保留 EXIF、B 取 original 403、A 取 original 200；IAB 浏览器走查：A 登录→账号→我的组→Phase2 小组详情（成员/角色/邀请码/删除）；B 登录→筛选→共享卡片（共享徽标/来自 PhaseA/已出片）→只读详情（无编辑/上传/删除入口、状态可改、来源组显示、样张可见）。线上 v0.2.0 未触碰。
+
 **Phase 1 实现验收记录（2026-12-27）**：`pnpm typecheck && pnpm test && pnpm build` 全绿，测试 **208/208**（新增 auth/isolation/trash/backupExport/password/rateLimit 测试并改造既有服务端契约测试为登录态）；隔离服务（临时数据目录 + PORT 3110）API 端到端验证：注册（邮箱小写归一）/登录/未登录 401/旧 `/media/*` 404/跨用户媒体 404/隔离列表/备份导出；导出 ZIP 用 Python 标准 `zipfile` 校验 `testzip() === null`，原图字节与上传字节 SHA-256 一致，manifest `schemaVersion:1`、spots.json 坐标与 geojson 坐标正确；IAB 浏览器走查登录页渲染、登录进入主界面（账号按钮在工具栏）、账号面板显示用户名/邮箱/备份/改密/退出；CLI `user:reset-password` 与 `legacy:claim` 隔离数据实测可用；线上演示站未触碰。
 
 ### 11.13 后续阶段规划（Phase 3 / Phase 4，2026-12-27 补充）
@@ -887,3 +889,20 @@ shutter-map/
 - **性能与容量**：图片处理队列/并发限制、索引与查询优化、压测；可观测性增强（多用户业务指标、磁盘/内存/5xx/登录异常告警）。
 - **公开发布准备**：README/文档更新、隐私政策/条款、用户反馈入口、移动端 E2E/可访问性与浏览器兼容回归、上线检查清单与回滚演练。
 - **按需候选（不承诺）**：分享单机位只读链接/二维码、结构化最佳时机字段、HEIC 服务端转码等 V2 未做项。
+
+### 11.14 Phase 2：组、机位共享与每人独立状态（2026-12-27 实现完成，待审核上线）
+
+> 详细决策与验收见 `docs/adr/0005-groups-and-sharing.md`。**线上仍为 v0.2.0，未部署 Phase 2**；代码在 `feat/phase2-backup-import`（已并入本地 main，未 push）与 `feat/phase2-groups-sharing` 分支。
+
+- **发布模型**：每个注册用户都可以创建/管理自己的机位；**每个组成员都可以把自己名下的机位分享到所在的组**（不是只有建组者能发布；组不拥有机位；机位只读共享给组员，仍归发布者管理）。
+- **组角色**：`owner`（群主：删组/改角色/移除 admin/member/发邀请）、`admin`（发邀请、移除 member、从本组移除分享）、`member`（查看本组共享机位、改自己状态、退组）；owner 不可退组需删组（暂不支持转让）。
+- **邀请码**：`POST /api/groups/:id/invites`（默认 7 天、可不限次数，可设 maxUses/expiresInDays）；`POST /api/invites/redeem` 加入为 member；重复加入 409、过期/用完 400。
+- **DB 迁移 version 3 `groups_and_sharing`**：`spot_groups`、`group_members`、`group_invites`、`spot_shares`、`spot_user_status` 及索引（表名用 `spot_groups` 避开 SQL 关键字）。`spots.visit_status` 仍是所有者状态（老数据零迁移）；共享成员状态在 `spot_user_status`；服务端列表/状态接口返回当前用户视角。
+- **权限**（详见 ADR 0005 矩阵）：共享成员只读（不能改参数/照片/删除/恢复/purge/分享/上传），可 `PATCH /api/spots/:id/status` 改自己的状态；所有者专属操作对共享成员返回 403，无关用户 404；组相关非成员 404。
+- **接口**：`GET/POST /api/groups`、`GET/PATCH/DELETE /api/groups/:id`、`DELETE/PATCH /api/groups/:id/members/:userId`、`POST /api/groups/:id/leave`、`POST /api/groups/:id/invites`、`POST /api/invites/redeem`、`GET/POST /api/spots/:id/shares`、`DELETE /api/spots/:id/shares/:groupId`、`PATCH /api/spots/:id/status`、`POST /api/me/import`。
+- **`SpotDTO`**：新增 `ownerId`、`ownerUsername`、`access: 'owner'|'shared'`、`sharedGroups: {id,name}[]`；`visitStatus` 为当前用户视角。`GET /api/spots` active 返回自己的 + 共享可见并集（去重，附元数据）；`?deleted=1` 仅自己的回收站。
+- **媒体/图片**：共享成员可读 web/thumb，请求 original 返回 403；所有者软删除后共享成员不可见/404；web/thumb 生成改为 sharp `.withMetadata()` 保留 EXIF/GPS（已验证 WebP metadata.exif 非空）。原图仍仅所有者可读。
+- **本地备份导入（Phase 2 前置）**：`POST /api/me/import`（multipart `file`，ZIP ≤200MB；限制条目数 5000、单条目 100MB、解压总量 500MB；拒绝路径穿越/重复条目/非法 schema）；恢复为当前账号的新机位/照片（新 ID、不覆盖已有、不导入回收站/组分享），原图原始字节落盘（保留 EXIF/GPS），web/thumb 重生成，封面/说明/时间戳/EXIF 恢复；缺失媒体给 warning。账号面板「导入备份（选择 ZIP）」。
+- **前端**：账号面板「我的组」→ `GroupPanel`（建组/邀请码加入/邀请码生成复制/成员角色与移除/退组/删组）；机位详情「分享」→ `ShareSpotModal`（只对所有者未删除机位显示，勾选/取消组分享）；共享卡片「共享」徽标 + 来自 XXX，详情只读（`access='shared'` 隐藏编辑/移动/删除/上传/改封面/互转/分享，保留状态三键与本地 FOV 焦段勾选、隐藏锥长编辑）；`PhotoViewer` 只读模式；导出仅自己的机位。
+- **明确未做（用户拍板）**：组成员补备注、成员上传图片（均留待后续阶段）。
+- **验证**：全量 **220/220** 测试通过、typecheck/build 通过；隔离服务 API 走查（两账号、组、邀请码、分享、独立状态、共享图 EXIF、原图 403）与 IAB 浏览器走查（GroupPanel、共享卡片、只读详情、来源组、个人状态）；线上 v0.2.0 未触碰。
