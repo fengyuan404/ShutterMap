@@ -29,6 +29,11 @@ export interface AppDeps {
   mailer?: Mailer;
   /** 邮件链接站点根地址（SHUTTERMAP_PUBLIC_URL）；缺省本地开发地址 */
   publicUrl?: string;
+  /**
+   * 是否强制邮箱验证（Phase 3B 开关）：true=注册需收信验证、未验证禁止登录；false=本地开发免验证（注册即登录）。
+   * 缺省 true（安全默认，测试与旧调用方不传即保持强制验证）；index.ts 按环境变量注入。
+   */
+  emailVerificationRequired?: boolean;
 }
 
 export type { UserDTO };

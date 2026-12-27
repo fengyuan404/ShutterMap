@@ -31,6 +31,8 @@ services:
       SHUTTERMAP_SMTP_PASS: ${SHUTTERMAP_SMTP_PASS:-}
       SHUTTERMAP_MAIL_FROM: ${SHUTTERMAP_MAIL_FROM:-}
       SHUTTERMAP_MAIL_TRANSPORT: ${SHUTTERMAP_MAIL_TRANSPORT:-}
+      # 邮箱验证开关（Phase 3B）：公网默认强制验证（本地 pnpm dev/start 默认关闭）
+      SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED: ${SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED:-true}
     healthcheck:
       # node:22-bookworm-slim 镜像没有 curl/wget，健康检查必须用 node 自带 fetch
       test:

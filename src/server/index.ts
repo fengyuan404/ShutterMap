@@ -12,6 +12,7 @@ import { deleteExpiredEmailTokens } from './services/emailTokens';
 import { createMailerFromEnv, describeMailerSetup } from './services/mailer';
 import { createGeocoder } from './services/geocoder';
 import { createMetrics } from './services/metrics';
+import { resolveEmailVerificationRequired } from './services/auth';
 import { DEFAULT_SESSION_DAYS, DEFAULT_TRASH_KEEP_PER_USER } from './services/session';
 
 const require = createRequire(import.meta.url);
@@ -44,6 +45,8 @@ const cookieSecure =
 // 邮件通道（Phase 3B）：SMTP（nodemailer）配置全部来自环境变量；未配置时按环境降级
 const publicUrl = process.env.SHUTTERMAP_PUBLIC_URL?.trim() || undefined;
 const mailer = createMailerFromEnv(process.env);
+// 邮箱验证开关（Phase 3B）：本地非生产默认关闭（注册即登录）；生产默认开启；可用环境变量显式覆盖
+const emailVerificationRequired = resolveEmailVerificationRequired(process.env);
 
 const metrics = createMetrics();
 const deps: AppDeps = {
@@ -58,6 +61,7 @@ const deps: AppDeps = {
   metrics,
   mailer,
   publicUrl,
+  emailVerificationRequired,
 };
 
 const app = new Hono();
@@ -79,7 +83,8 @@ const port = Number(process.env.PORT ?? 3001);
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`ShutterMap v${version} 已启动 → http://localhost:${info.port}`);
   console.log(`数据目录：${paths.dataDir}`);
-  console.log(describeMailerSetup(process.env, mailer.kind));
+  console.log(`邮箱验证：${emailVerificationRequired ? '开启（强制验证）' : '关闭（本地免验证模式）'}`);
+  if (emailVerificationRequired) console.log(describeMailerSetup(process.env, mailer.kind));
 });
 
 // 指标端点（§7.20）：独立端口 + 默认只监听本机回环。

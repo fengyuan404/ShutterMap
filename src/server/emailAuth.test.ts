@@ -10,6 +10,7 @@ import { createGeocoder } from './services/geocoder';
 import { createRateLimiter } from './services/rateLimit';
 import { createMetrics } from './services/metrics';
 import { createSession } from './services/session';
+import { resolveEmailVerificationRequired } from './services/auth';
 import { createUser, findUserByEmail, markEmailVerified } from './services/users';
 import { verifyUserEmailByAdmin } from './services/emailAuth';
 import type { MailMessage, Mailer } from './services/mailer';
@@ -556,5 +557,87 @@ describe('管理员 CLI 服务与邮件指标', () => {
   it('测试用 TestClient 类型稳定性（已登录用户 emailVerified=true）', async () => {
     const client: TestClient = await registerUser(app, db);
     expect(client.user.emailVerified).toBe(true);
+  });
+});
+
+describe('邮箱验证开关（本地免验证模式，SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED）', () => {
+  it('关闭开关：注册直接 201 + 会话 cookie、标记已验证、不发验证邮件且不依赖 SMTP', async () => {
+    const localApp = buildApp({ emailVerificationRequired: false, mailer: undefined });
+    const res = await localApp.request(
+      '/api/auth/register',
+      jsonInit({ email: 'local@example.com', password: 'password123', username: 'localuser' }),
+    );
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as UserDTO;
+    expect(body.emailVerified).toBe(true);
+    const cookie = extractSessionCookie(res);
+    expect(sentMails).toHaveLength(0);
+    const me = await localApp.request('/api/auth/me', { headers: { cookie } });
+    expect(me.status).toBe(200);
+    expect(((await me.json()) as UserDTO).emailVerified).toBe(true);
+    const tokens = db.prepare('SELECT COUNT(*) AS n FROM email_tokens').get() as { n: number };
+    expect(tokens.n).toBe(0);
+    const login = await localApp.request(
+      '/api/auth/login',
+      jsonInit({ email: 'local@example.com', password: 'password123' }),
+    );
+    expect(login.status).toBe(200);
+  });
+
+  it('关闭开关：已有未验证账号可正常登录并访问受保护接口；/api/config 下发 false', async () => {
+    const localApp = buildApp({ emailVerificationRequired: false });
+    const row = await createUser(db, {
+      email: 'legacy-local@example.com',
+      username: 'legacylocal',
+      password: 'password123',
+    });
+    const login = await localApp.request(
+      '/api/auth/login',
+      jsonInit({ email: 'legacy-local@example.com', password: 'password123' }),
+    );
+    expect(login.status).toBe(200);
+    const user = (await login.json()) as UserDTO;
+    expect(user.emailVerified).toBe(false); // 真实状态仍为未验证，前端按 config 放行
+    const cookie = extractSessionCookie(login);
+    const spots = await localApp.request('/api/spots', { headers: { cookie } });
+    expect(spots.status).toBe(200);
+    const cfg = await localApp.request('/api/config');
+    expect(((await cfg.json()) as { emailVerificationRequired: boolean }).emailVerificationRequired).toBe(
+      false,
+    );
+    expect(row.email_verified_at).toBeNull();
+  });
+
+  it('关闭开关：存量未验证会话也可访问受保护接口（中间件跳过门禁）', async () => {
+    const localApp = buildApp({ emailVerificationRequired: false });
+    const row = await createUser(db, {
+      email: 'legacy-session@example.com',
+      username: 'legacysession',
+      password: 'password123',
+    });
+    const session = createSession(db, row.id, 30);
+    const cookie = `sm_session=${session.token}`;
+    const spots = await localApp.request('/api/spots', { headers: { cookie } });
+    expect(spots.status).toBe(200);
+    const me = await localApp.request('/api/auth/me', { headers: { cookie } });
+    expect(me.status).toBe(200);
+  });
+
+  it('resolveEmailVerificationRequired：本地非生产默认关闭、生产默认开启、显式环境变量优先', () => {
+    expect(resolveEmailVerificationRequired({})).toBe(false);
+    expect(resolveEmailVerificationRequired({ NODE_ENV: 'development' })).toBe(false);
+    expect(resolveEmailVerificationRequired({ NODE_ENV: 'production' })).toBe(true);
+    expect(
+      resolveEmailVerificationRequired({
+        NODE_ENV: 'development',
+        SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED: 'true',
+      }),
+    ).toBe(true);
+    expect(
+      resolveEmailVerificationRequired({
+        NODE_ENV: 'production',
+        SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED: 'false',
+      }),
+    ).toBe(false);
   });
 });

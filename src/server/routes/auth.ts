@@ -12,7 +12,7 @@ import {
 } from '../../shared/api';
 import type { AppDeps } from '../mappers';
 import { badRequest } from '../http';
-import { getCookieSecure, getSessionDays } from '../services/auth';
+import { getCookieSecure, getEmailVerificationRequired, getSessionDays } from '../services/auth';
 import type { ApiContext, ApiEnv } from '../services/auth';
 import { hashPassword, verifyPassword } from '../services/password';
 import { createRateLimiter, getClientIp } from '../services/rateLimit';
@@ -27,6 +27,7 @@ import {
   findUserByEmail,
   findUserById,
   findUserByUsername,
+  markEmailVerified,
   normalizeEmail,
   normalizeUsername,
   toUserDTO,
@@ -135,6 +136,15 @@ export function authRoutes(deps: AppDeps) {
       throw err;
     }
 
+    // 本地开发 / 显式关闭邮箱验证开关：注册即标记已验证并建立会话（Phase 1 行为），不发验证邮件
+    if (!getEmailVerificationRequired(deps)) {
+      markEmailVerified(db, userRow.id);
+      const verifiedRow = findUserById(db, userRow.id) ?? userRow;
+      const session = createSession(db, userRow.id, getSessionDays(deps));
+      setSessionCookie(c, session.token, deps);
+      return c.json(toUserDTO(verifiedRow), 201);
+    }
+
     const { token } = issueVerificationToken(db, userRow.id);
     const url = buildActionUrl(getPublicUrl(deps), '/verify-email', token);
     try {
@@ -174,7 +184,7 @@ export function authRoutes(deps: AppDeps) {
     if (!user || !(await verifyPassword(parsed.data.password, user.password_hash))) {
       return c.json({ error: '邮箱或密码错误' }, 401);
     }
-    if (user.email_verified_at === null) {
+    if (getEmailVerificationRequired(deps) && user.email_verified_at === null) {
       return c.json(
         { error: '请先完成邮箱验证后再登录', code: EMAIL_NOT_VERIFIED_CODE },
         403,

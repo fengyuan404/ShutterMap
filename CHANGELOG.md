@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **邮箱验证本地开关（2026-12-27）**：新增环境变量 `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED` —— 未设置时默认 = `NODE_ENV === 'production'`（本地 `pnpm dev/start` 非生产默认关闭：注册即标记已验证并直接登录、不发验证邮件、无需 SMTP；生产默认开启），显式 `true/false` 覆盖；`docker-compose.yml` 默认 `false`、`docker-compose.prod.yml` 默认 `true`；`AppConfigDTO` 新增 `emailVerificationRequired`，前端 AuthGate / AuthScreen / AccountModal 按开关适配（跳过待验证拦截、注册成功直接进入应用、隐藏邮箱验证徽标并切换文案）；启动日志打印 `邮箱验证：开启/关闭（本地免验证模式）`；测试 **247/247**
+
 ## [0.4.0] - 2026-12-27
 
 ### Added

@@ -22,7 +22,7 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-const buildApp = (tiandituKey: string | null): ApiApp =>
+const buildApp = (tiandituKey: string | null, emailVerificationRequired?: boolean): ApiApp =>
   createApiApp({
     db,
     mediaDir: path.join(dataDir, 'media'),
@@ -31,6 +31,7 @@ const buildApp = (tiandituKey: string | null): ApiApp =>
       throw new Error('测试中不应发起真实地名请求');
     }),
     tiandituKey,
+    ...(emailVerificationRequired === undefined ? {} : { emailVerificationRequired }),
   });
 
 describe('GET /api/config（契约：天地图瓦片/搜索模板下发，公开端点）', () => {
@@ -44,8 +45,16 @@ describe('GET /api/config（契约：天地图瓦片/搜索模板下发，公开
       tiandituImgUrl: null,
       tiandituCiaUrl: null,
       tiandituSearchUrl: null,
+      emailVerificationRequired: true,
     });
     expect(body.demoMode).toBeUndefined();
+  });
+
+  it('邮件验证开关：缺省 true（强制验证），显式 false（本地免验证模式）随配置下发', async () => {
+    const on = await buildApp(null).request('/api/config');
+    expect(((await on.json()) as AppConfigDTO).emailVerificationRequired).toBe(true);
+    const off = await buildApp(null, false).request('/api/config');
+    expect(((await off.json()) as AppConfigDTO).emailVerificationRequired).toBe(false);
   });
 
   it('已配置 Key → 下发含 tk 的 vec_w/cva_w/img_w/cia_w 模板与搜索 base URL', async () => {

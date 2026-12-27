@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import Modal from './Modal';
 import { api } from '../lib/api';
+import { useAppConfig } from '../hooks/useConfig';
 import { useAuth } from '../hooks/useAuth';
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -24,6 +25,8 @@ export default function AccountModal({
   onOpenGroups: () => void;
 }) {
   const { user, logout, changePassword } = useAuth();
+  const { data: appConfig } = useAppConfig();
+  const verificationRequired = appConfig?.emailVerificationRequired ?? true;
   const qc = useQueryClient();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -136,13 +139,15 @@ export default function AccountModal({
         <div className="rounded-lg border border-line bg-white/[0.02] px-3 py-2.5">
           <div className="flex items-center gap-2">
             <p className="text-sm text-chalk">{user.username}</p>
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10px] ${
-                user.emailVerified ? 'bg-gold/15 text-gold' : 'bg-red-400/15 text-red-300'
-              }`}
-            >
-              {user.emailVerified ? '邮箱已验证' : '邮箱未验证'}
-            </span>
+            {verificationRequired && (
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] ${
+                  user.emailVerified ? 'bg-gold/15 text-gold' : 'bg-red-400/15 text-red-300'
+                }`}
+              >
+                {user.emailVerified ? '邮箱已验证' : '邮箱未验证'}
+              </span>
+            )}
           </div>
           <p className="mt-0.5 font-mono text-[11px] text-fog">{user.email}</p>
         </div>
