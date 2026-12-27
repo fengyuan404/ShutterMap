@@ -3,6 +3,7 @@ import type { PhotoDTO, SpotDTO, UserDTO } from '../shared/api';
 import { SPOT_KINDS, VISIT_STATUSES } from '../shared/types';
 import type { PhotoExif, SpotAccess, SpotKind, VisitStatus } from '../shared/types';
 import type { Geocoder } from './services/geocoder';
+import type { Mailer } from './services/mailer';
 import type { Metrics } from './services/metrics';
 import type { RateLimiter } from './services/rateLimit';
 
@@ -24,6 +25,10 @@ export interface AppDeps {
   trashKeepPerUser?: number;
   /** 限流器（可注入固定时钟实现供测试）；缺省各路由自建内存实现 */
   rateLimiter?: RateLimiter;
+  /** 邮件通道（Phase 3B）；缺省 disabled（依赖邮件的接口返回 503），index.ts 按环境注入 SMTP/console */
+  mailer?: Mailer;
+  /** 邮件链接站点根地址（SHUTTERMAP_PUBLIC_URL）；缺省本地开发地址 */
+  publicUrl?: string;
 }
 
 export type { UserDTO };

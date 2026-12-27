@@ -78,8 +78,8 @@ beforeAll(async () => {
     }),
     tiandituKey: null,
   });
-  alice = await registerUser(app, { email: 'alice-import@example.com', username: 'aliceimp' });
-  bob = await registerUser(app, { email: 'bob-import@example.com', username: 'bobimp' });
+  alice = await registerUser(app, db, { email: 'alice-import@example.com', username: 'aliceimp' });
+  bob = await registerUser(app, db, { email: 'bob-import@example.com', username: 'bobimp' });
 });
 
 afterAll(() => {

@@ -8,6 +8,8 @@ import type { AppDeps } from './mappers';
 import { createApiApp } from './app';
 import { openDatabase, resolvePaths } from './db';
 import { metricsRoutes } from './routes/metrics';
+import { deleteExpiredEmailTokens } from './services/emailTokens';
+import { createMailerFromEnv, describeMailerSetup } from './services/mailer';
 import { createGeocoder } from './services/geocoder';
 import { createMetrics } from './services/metrics';
 import { DEFAULT_SESSION_DAYS, DEFAULT_TRASH_KEEP_PER_USER } from './services/session';
@@ -17,6 +19,7 @@ const { version } = require('../../package.json') as { version: string };
 
 const paths = resolvePaths();
 const db = openDatabase();
+deleteExpiredEmailTokens(db); // Phase 3B：启动时清掉过期/已用邮箱令牌（无需定时任务）
 
 // 天地图 Key 只存服务端（§7.1），瓦片模板经 GET /api/config 下发；空串视为未配置
 const tiandituKey = process.env.SHUTTERMAP_TIANDITU_KEY?.trim() || null;
@@ -38,6 +41,10 @@ const cookieSecure =
     ? ['1', 'true', 'yes'].includes(cookieSecureRaw)
     : process.env.NODE_ENV === 'production';
 
+// 邮件通道（Phase 3B）：SMTP（nodemailer）配置全部来自环境变量；未配置时按环境降级
+const publicUrl = process.env.SHUTTERMAP_PUBLIC_URL?.trim() || undefined;
+const mailer = createMailerFromEnv(process.env);
+
 const metrics = createMetrics();
 const deps: AppDeps = {
   db,
@@ -49,6 +56,8 @@ const deps: AppDeps = {
   cookieSecure,
   trashKeepPerUser,
   metrics,
+  mailer,
+  publicUrl,
 };
 
 const app = new Hono();
@@ -70,6 +79,7 @@ const port = Number(process.env.PORT ?? 3001);
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`ShutterMap v${version} 已启动 → http://localhost:${info.port}`);
   console.log(`数据目录：${paths.dataDir}`);
+  console.log(describeMailerSetup(process.env, mailer.kind));
 });
 
 // 指标端点（§7.20）：独立端口 + 默认只监听本机回环。

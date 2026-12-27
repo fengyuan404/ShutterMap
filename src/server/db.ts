@@ -213,6 +213,27 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'email_tokens',
+    up(db) {
+      // Phase 3B：邮箱验证 / 自助找回密码 / 修改邮箱的一次性令牌（只存 SHA-256，不存原文）
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS email_tokens (
+          token_hash TEXT PRIMARY KEY,
+          user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          purpose    TEXT NOT NULL,
+          payload    TEXT,
+          expires_at TEXT NOT NULL,
+          used_at    TEXT,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_email_tokens_user_purpose ON email_tokens(user_id, purpose);
+        CREATE INDEX IF NOT EXISTS idx_email_tokens_expires ON email_tokens(expires_at);
+      `);
+    },
+  },
 ];
 
 /** 当前程序支持的最新 schema 版本（= 最后一次迁移的 version） */

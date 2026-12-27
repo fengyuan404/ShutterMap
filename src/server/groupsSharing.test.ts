@@ -92,10 +92,10 @@ beforeEach(async () => {
     }),
     tiandituKey: null,
   });
-  owner = await registerUser(app, { email: 'owner@example.com', username: 'owner' });
-  member = await registerUser(app, { email: 'member@example.com', username: 'member' });
-  member2 = await registerUser(app, { email: 'member2@example.com', username: 'member2' });
-  outsider = await registerUser(app, { email: 'outsider@example.com', username: 'outsider' });
+  owner = await registerUser(app, db, { email: 'owner@example.com', username: 'owner' });
+  member = await registerUser(app, db, { email: 'member@example.com', username: 'member' });
+  member2 = await registerUser(app, db, { email: 'member2@example.com', username: 'member2' });
+  outsider = await registerUser(app, db, { email: 'outsider@example.com', username: 'outsider' });
 });
 
 afterEach(() => {
