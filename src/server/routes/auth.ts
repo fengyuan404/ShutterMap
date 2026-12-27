@@ -193,7 +193,9 @@ export function authRoutes(deps: AppDeps) {
 
     const session = createSession(db, user.id, getSessionDays(deps));
     setSessionCookie(c, session.token, deps);
-    return c.json(toUserDTO(user));
+    const dto = toUserDTO(user);
+    if (!getEmailVerificationRequired(deps)) dto.emailVerified = true;
+    return c.json(dto);
   });
 
   // POST /api/auth/logout —— 删除当前会话并清 cookie（公开：未验证/失效会话也可幂等退出）

@@ -597,7 +597,7 @@ describe('邮箱验证开关（本地免验证模式，SHUTTERMAP_EMAIL_VERIFICA
     );
     expect(login.status).toBe(200);
     const user = (await login.json()) as UserDTO;
-    expect(user.emailVerified).toBe(false); // 真实状态仍为未验证，前端按 config 放行
+    expect(user.emailVerified).toBe(true); // 免验证模式下对外统一视为已验证（DB 仍 NULL）
     const cookie = extractSessionCookie(login);
     const spots = await localApp.request('/api/spots', { headers: { cookie } });
     expect(spots.status).toBe(200);
@@ -621,6 +621,7 @@ describe('邮箱验证开关（本地免验证模式，SHUTTERMAP_EMAIL_VERIFICA
     expect(spots.status).toBe(200);
     const me = await localApp.request('/api/auth/me', { headers: { cookie } });
     expect(me.status).toBe(200);
+    expect(((await me.json()) as UserDTO).emailVerified).toBe(true);
   });
 
   it('resolveEmailVerificationRequired：本地非生产默认关闭、生产默认开启、显式环境变量优先', () => {
