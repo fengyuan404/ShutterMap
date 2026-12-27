@@ -20,7 +20,7 @@ import {
   findVisibleSpot,
   sharedGroupsForSpots,
 } from '../services/access';
-import { enforceTrashLimit, purgeSpotById } from '../services/spotCleanup';
+import { enforceTrashLimit, nextDeletedAt, purgeSpotById } from '../services/spotCleanup';
 
 /** 标签上限（与契约 tags max(20) 一致）：转正自动标签满额时跳过，不挤掉用户标签 */
 const MAX_TAGS = 20;
@@ -368,7 +368,7 @@ export function spotRoutes(deps: AppDeps) {
   app.delete('/spots/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    const now = new Date().toISOString();
+    const now = nextDeletedAt(db, user.id);
     const info = db
       .prepare(
         'UPDATE spots SET deleted_at = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL',

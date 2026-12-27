@@ -812,7 +812,7 @@ shutter-map/
   - `manifest.json`（`format: shuttermap-backup`、`schemaVersion: 1`、导出时间、`appVersion`、数量、`photos` 元数据、缺失文件 `warnings`）、`spots.json`（全部机位元数据含经纬度/GPS 坐标）、`spots.geojson`；
   - 图片：**上传什么样的图片就备份什么样的图片——不二次压缩、不去除 EXIF/GPS**；Phase 1 含 `originals` 原始字节与 `web` 档（已用上传字节与 ZIP 内原图逐字节比对验证一致）；
   - 导出当前用户未删除机位；**导入恢复放到 Phase 2 开始前补**。
-- 回收站：软删除/恢复/purge 语义不变；每用户保留最近 **20** 个已删除机位（`TRASH_KEEP_PER_USER=20` 可配置），超出按删除时间自动彻底删除（含三档图片文件）；Service 层 `services/spotCleanup.ts` 统一文件清理路径（originals/web/thumbs）。
+- 回收站：软删除/恢复/purge 语义不变；每用户保留最近 **20** 个已删除机位（`TRASH_KEEP_PER_USER=20` 可配置），超出按删除时间自动彻底删除（含三档图片文件）；Service 层 `services/spotCleanup.ts` 统一文件清理路径（originals/web/thumbs）。同一用户软删除时间戳经 `nextDeletedAt` 保证严格递增（同毫秒连续删除顺延 1ms），避免 `deleted_at` 相同导致清理顺序不确定；同毫秒连续删除回归测试覆盖。
 
 ### 11.6 安全基线（所有阶段持续）
 

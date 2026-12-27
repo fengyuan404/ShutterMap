@@ -32,6 +32,29 @@ export async function removePhotoFiles(
   await Promise.all(removals);
 }
 
+/**
+ * 计算本次软删除的 deleted_at：同一用户严格递增。
+ * 连续删除可能落在同一毫秒，若时间戳相同，回收站按 deleted_at 排序时先后不确定，
+ * 会导致「超出上限自动清理最旧条目」可能清错对象；这里在时间戳相同时顺延 1ms。
+ */
+export function nextDeletedAt(
+  db: Database,
+  ownerId: string,
+  nowMs: number = Date.now(),
+): string {
+  const row = db
+    .prepare(
+      'SELECT MAX(deleted_at) AS max FROM spots WHERE owner_id = ? AND deleted_at IS NOT NULL',
+    )
+    .get(ownerId) as { max: string | null } | undefined;
+  let ms = nowMs;
+  if (row?.max) {
+    const prev = Date.parse(row.max);
+    if (Number.isFinite(prev) && prev >= ms) ms = prev + 1;
+  }
+  return new Date(ms).toISOString();
+}
+
 /** 彻底删除一个机位（调用方必须先完成归属校验）：级联删照片记录 + 清三档文件 */
 export async function purgeSpotById(
   db: Database,

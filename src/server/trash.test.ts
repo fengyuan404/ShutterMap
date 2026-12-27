@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -73,6 +73,31 @@ describe('回收站保留上限（Phase 1，ADR 0002）', () => {
     const other = await registerUser(app);
     const otherTrash = (await (await other.request('/api/spots?deleted=1')).json()) as SpotDTO[];
     expect(otherTrash).toHaveLength(0);
+  });
+
+  it('同一毫秒连续删除时，仍按实际删除顺序清理最旧条目', async () => {
+    const user = await registerUser(app);
+    vi.useFakeTimers({ now: new Date() });
+    try {
+      const created: SpotDTO[] = [];
+      for (let i = 0; i < 21; i++) {
+        const res = await user.json('/api/spots', { name: `同毫秒条目 ${i}`, lat: 20 + i * 0.01, lng: 100 });
+        expect(res.status).toBe(201);
+        created.push((await res.json()) as SpotDTO);
+      }
+      // 冻结时间：21 次 DELETE 的 Date.now() 完全相同
+      for (const s of created) {
+        const del = await user.request(`/api/spots/${s.id}`, { method: 'DELETE' });
+        expect(del.status).toBe(204);
+      }
+      const trash = (await (await user.request('/api/spots?deleted=1')).json()) as SpotDTO[];
+      expect(trash).toHaveLength(20);
+      expect(trash.map((s) => s.id)).not.toContain(created[0].id);
+      expect(trash.map((s) => s.id)).toContain(created[1].id);
+      expect(trash.map((s) => s.id)).toContain(created[20].id);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
