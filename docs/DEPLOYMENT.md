@@ -1,8 +1,12 @@
 # ShutterMap 部署指南
 
-> 目标形态：单进程 Node 服务（托管 SPA + API + 图片），数据全部落在 `data/` 目录；**个人实例**外网访问走 Tailscale，真实数据绝不裸暴露公网（DEVELOPMENT.md §7.7）；**作品集场景**可另起「公开演示实例」（无登录 + 种子数据 + 每日重置，§7）。
+> 目标形态：单进程 Node 服务（托管 SPA + API + 图片），数据全部落在 `data/` 目录。
+>
+> **多用户改造（2026-12-27）**：Phase 1 完成后，当前线上演示站将由「公开注册、账号隔离」的多用户正式版直接替换（仍使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置下线；服务器不保存备份数据，改为用户本地导出；回收站保留最近 20 条）。切换步骤见 §8 与 DEVELOPMENT.md §11；旧个人实例 Tailscale/演示实例说明保留作历史参考。
 
 ## 1. 构建
+
+> **Phase 1 变更预告（待实施，见 DEVELOPMENT.md §11 / ADR 0004）**：新增账号认证环境变量（会话有效期、cookie Secure、回收站保留数等，具体名以实现时 `.env.example` 为准）；移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP` 与备份 cron。当前版本仍可按下文运行。
 
 ```bash
 pnpm install
@@ -180,6 +184,8 @@ docker compose up -d --build
 
 ## 5. 备份与恢复
 
+> **已被 Phase 1 决策替代（2026-12-27）**：多用户改造后**服务器不保存备份数据**；移除网页备份、`/api/backups`、`backups/` 目录与备份 cron；用户通过账号内「备份我的数据」下载本地 ZIP（原图原样、不二次压缩、保留 EXIF/GPS），回收站保留最近 20 个已删除机位。见 DEVELOPMENT.md §11.4 / ADR 0002。以下为历史实现记录，Phase 1 实施后删除/改写。
+
 - **网页备份**：右上角备份图标 → 「立即备份」。自上次备份以来无数据变化时会提示，不重复备份。
 - **命令备份**：项目根目录 `pnpm backup`，效果相同（适合挂定时任务，见下）。**Docker 容器内没有 `pnpm` 可执行文件**（运行镜像只有 node + `node_modules/.bin`），容器内请用 `docker compose exec -T shuttermap ./node_modules/.bin/tsx src/server/services/backup.ts`；网页「立即备份」按钮不受影响（走 API，不经 shell）。
 - **产物**：`backups/shuttermap-<时间戳>/` = `shuttermap.db`（SQLite 在线备份，服务运行中执行也安全）+ `media/` 图片（NTFS 硬链接，与 `data/` 共享磁盘块，不占双倍空间）。默认保留最近 20 份（环境变量 `BACKUP_KEEP` 可调），超出自动清理最旧。
@@ -192,8 +198,9 @@ docker compose up -d --build
 
 - [ ] 3001 端口不向公网映射（局域网形态由路由器/内网负责；公网形态用 `docker-compose.prod.yml`，应用仅 compose 内网）；**Docker 发布端口会绕过 UFW，勿把防火墙当唯一防线**。
 - [ ] 上传限制已内置：类型白名单（jpg/png/webp/heic/heif）、单文件 ≤50MB。
-- [ ] `data/` 目录纳入备份但不入 git（已 .gitignore）。
+- [ ] `data/` 目录不入 git（已 .gitignore）；Phase 1 起服务器不保存备份归档，部署/迁移前运维侧先做临时快照。
 - [ ] 指标端口 9101 不对公网映射：裸机默认只监听 127.0.0.1；两份 compose 里只有 `expose`（仅 compose 内网，供监控栈抓取），不要改成 `ports`。
+- [ ] **Phase 1 多用户安全（实施时逐项核对）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权；cookie `HttpOnly + Secure + SameSite=Lax`；非 GET 请求 Origin 校验；登录/注册限流；`/media/*` 公开静态路由已移除；PWA 不缓存私有接口/图片；生产 `.env` 权限 600、日志不输出密码/token。
 
 ### 6.1 SSH 密钥登录与关闭密码（推荐；本项目 HK 实例已启用）
 
@@ -220,6 +227,8 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 本项目本机已在 `~/.ssh/config` 配好别名，日常登录：`ssh shuttermap-hk`。
 
 ## 7. 公开演示实例（作品集场景，可选）
+
+> **已弃用（2026-12-27 决定）**：Phase 1 多用户正式版完成后将直接替换当前演示站，演示模式（`SHUTTERMAP_DEMO`、每日重置 cron、种子数据）不再保留。以下为历史操作记录，切换步骤见 §8。
 
 目标：面试官打开链接即可操作，无需登录/账号；演示数据与个人真实数据**物理分离**（同代码、不同实例/数据目录）。
 
@@ -251,3 +260,31 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
   （非 Docker 部署把 `docker compose stop/start` 换成对应进程管理命令。）
 - **注意**：① 先策展并冻结快照，再启用重置 cron，否则编辑中的内容会被冲掉；② 种子点位用公开景点，勿用私人常去机位的精确坐标；③ 演示站数据每日清零、流量小，上传沿用既有 50MB/张上限即可；④ **演示实例不需要备份 cron**（快照即备份，重置会清空 `data/` 含 `data/backups`），不要把个人实例的备份任务指到演示目录。
 - **更新种子**：重新导入/策展后 → 停服务 → `tar -czf demo-seed.tar.gz --exclude='data/backups' data` → 启动；替换快照文件即可，下次重置生效。
+
+---
+
+## 8. Phase 1 多用户上线切换（待实施，完成后执行）
+
+> 设计见 DEVELOPMENT.md §11 与 `docs/adr/0001–0004`。**Phase 1 完成前不要执行**；服务器保持现有香港 VPS 与 Caddy/HTTPS 不变。
+
+### 8.1 上线前准备
+
+- 代码在 `feat/phase1-multi-user` 完成、本地 `pnpm typecheck && pnpm test && pnpm build` 全绿、走查通过并经用户确认；发布版本打 tag `v0.2.0`。
+- 确认旧演示数据无需保留（演示种子不迁移）；部署前对 `data/` 做一次性临时备份到服务器家目录（运维兜底，不属于产品内备份功能）。
+- 准备正式环境的 `.env`：保留 `SHUTTERMAP_DOMAIN`、`SHUTTERMAP_TIANDITU_KEY`；移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP`；确认 `SHUTTERMAP_KEEP_ORIGINALS` 开启（Phase 1 保留原图）；按实现补充认证相关环境变量。
+
+### 8.2 切换步骤
+
+1. **停演示重置 cron**：`crontab -l` 找到每日 4:00 的 demo 重置任务并移除（保留云厂商预置任务），防止切换后 `rm -rf data` 误删正式数据。
+2. 停应用容器 → 清空演示数据（`data/` 下数据库与 media 重置为全新状态；可先保留一次性备份）。
+3. 更新代码到发布 tag（`git archive` 上传解包，注意目录属主为 `ubuntu`；不要 chmod `data/`）→ `docker compose -f docker-compose.prod.yml up -d --build`。
+4. 应用启动自动执行数据库迁移（`schema_migrations` 到 version 2）；检查日志与 `/api/health` 返回 `{ ok: true, version: "0.2.0" }`。
+5. 验证页面注册（邮箱 + 密码 + 用户名）、登录、退出、两个账号数据隔离（互不可见/不可访问媒体 URL）、上传样张、受保护媒体显示、回收站保留 20 条、备份我的数据 ZIP 下载解压检查元数据与原图、PWA 更新与退出清缓存、监控（Prometheus 三个目标、Grafana 仪表盘）正常。
+6. 创建用户个人账号（如需把本地旧数据迁入：在对应环境先用 CLI 认领 `owner_id IS NULL` 的机位，见 ADR 0004）。
+7. 上线完成后再更新 `README.md`、`README_EN.md` 等对外说明。
+
+### 8.3 回滚要点
+
+- 保留切换前的应用镜像标签与一次性 `data/` 临时备份；若上线出现阻断问题，停新容器 → 恢复旧镜像与旧 `data/` → 恢复旧 cron 配置。
+- 注意：Phase 1 的 schema version 2 迁移是向前迁移；回滚到旧版本程序时需一并恢复旧数据库备份（旧程序无法识别高版本 schema 会拒绝启动，见 `db.ts` 版本保护）。
+- 演示重置 cron 已停用，回滚演示站时如需继续演示再恢复。

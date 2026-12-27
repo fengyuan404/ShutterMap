@@ -20,6 +20,164 @@ export function resolvePaths(dataDir?: string): DataPaths {
   };
 }
 
+/** 一条数据库迁移：version 必须为正整数、严格递增且只追加不修改（见 docs/adr/0004） */
+export interface Migration {
+  version: number;
+  name: string;
+  up(db: Database.Database): void;
+}
+
+/** 给已存在的表补列（老库升级专用；新库由 CREATE TABLE 直接建全） */
+function ensureColumn(
+  db: Database.Database,
+  table: 'spots' | 'photos',
+  column: string,
+  definition: string,
+): void {
+  const cols = db.pragma(`table_info(${table})`) as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+  }
+}
+
+/**
+ * 版本化数据库迁移表（2026-12-27，多用户改造 Phase 0）。
+ *
+ * 规则：
+ * - 迁移条目只追加，不修改已发布版本的迁移内容；
+ * - 每条迁移在事务内执行并写入 schema_migrations；失败整体回滚；
+ * - 应用启动时自动把旧库升级到最新版本；发现数据库版本高于当前程序版本则拒绝启动（防止降级破坏数据）；
+ * - 新增迁移追加到 MIGRATIONS 末尾，version 递增（1 = 初始基线，2 = Phase 1 多用户账号与隔离，……）。
+ */
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'baseline',
+    up(db) {
+      // 基线 = 2026-12-27 之前的当前 schema（含历史 PRAGMA+ALTER 升级的全部列）。
+      // 新库直接建完整列；老库表已存在时 CREATE IF NOT EXISTS 跳过，由 ensureColumn 逐列补齐。
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS spots (
+          id            TEXT PRIMARY KEY,
+          name          TEXT NOT NULL,
+          lat           REAL NOT NULL,
+          lng           REAL NOT NULL,
+          direction_deg INTEGER,
+          focal_min     INTEGER,
+          focal_max     INTEGER,
+          tags          TEXT NOT NULL DEFAULT '[]',
+          notes         TEXT NOT NULL DEFAULT '',
+          cover_photo_id TEXT,
+          created_at    TEXT NOT NULL,
+          updated_at    TEXT NOT NULL,
+          deleted_at    TEXT,
+          directions_deg TEXT NOT NULL DEFAULT '[]',
+          fov_length_m  INTEGER,
+          visit_status  TEXT NOT NULL DEFAULT 'unvisited',
+          kind          TEXT NOT NULL DEFAULT 'spot',
+          is_explore    INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS photos (
+          id            TEXT PRIMARY KEY,
+          spot_id       TEXT NOT NULL REFERENCES spots(id) ON DELETE CASCADE,
+          caption       TEXT NOT NULL DEFAULT '',
+          file_original TEXT,
+          file_web      TEXT NOT NULL,
+          file_thumb    TEXT NOT NULL,
+          width         INTEGER,
+          height        INTEGER,
+          taken_at      TEXT,
+          exif          TEXT NOT NULL DEFAULT '{}',
+          created_at    TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_photos_spot ON photos(spot_id);
+      `);
+
+      // 老库升级（V2-2 回收站）：spots 加软删除列
+      ensureColumn(db, 'spots', 'deleted_at', 'deleted_at TEXT');
+
+      // 老库升级（队列① 多方位）：朝向单值 → JSON 数组列。
+      // direction_deg 列保留为遗留不再读写（无破坏性迁移）；老单值迁移为「数组的唯一元素」。
+      ensureColumn(db, 'spots', 'directions_deg', "directions_deg TEXT NOT NULL DEFAULT '[]'");
+      // 幂等回填：只补「有老单值但数组还空」的行（JSON1 由 better-sqlite3 内置提供）
+      db.exec(`
+        UPDATE spots SET directions_deg = json_array(direction_deg)
+        WHERE direction_deg IS NOT NULL AND directions_deg = '[]'
+      `);
+
+      // 老库升级（队列② FOV 锥长）：机位属性列（米，NULL=默认 DEFAULT_FOV_LENGTH_M）；无回填（NULL 即默认）
+      ensureColumn(db, 'spots', 'fov_length_m', 'fov_length_m INTEGER');
+
+      // 老库升级（队列③ 拍摄状态）：三态列，默认 unvisited（ALTER 带默认值自动覆盖存量行，零回填）
+      ensureColumn(db, 'spots', 'visit_status', "visit_status TEXT NOT NULL DEFAULT 'unvisited'");
+
+      // 老库升级（区域标记 §7.16）：标记类型列，默认 'spot'（ALTER 带默认值存量行全部保持机位语义，零回填）
+      ensureColumn(db, 'spots', 'kind', "kind TEXT NOT NULL DEFAULT 'spot'");
+
+      // 老库升级（探索机位 §7.17）：待确认点位布尔列，默认 0（存量行全部为正式机位，零回填）
+      ensureColumn(db, 'spots', 'is_explore', 'is_explore INTEGER NOT NULL DEFAULT 0');
+    },
+  },
+];
+
+/** 当前程序支持的最新 schema 版本（= 最后一次迁移的 version） */
+export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+
+/** 按版本号顺序执行未应用的迁移；可注入自定义迁移列表用于测试迁移框架本身 */
+export function runMigrations(
+  db: Database.Database,
+  migrations: readonly Migration[] = MIGRATIONS,
+): number {
+  const sorted = [...migrations].sort((a, b) => a.version - b.version);
+  for (let i = 0; i < sorted.length; i++) {
+    const m = sorted[i];
+    if (!Number.isInteger(m.version) || m.version <= 0) {
+      throw new Error(`无效的迁移版本号：${String(m.version)}（${m.name}）`);
+    }
+    if (i > 0 && m.version === sorted[i - 1].version) {
+      throw new Error(`重复的迁移版本号：${m.version}`);
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version    INTEGER PRIMARY KEY,
+      name       TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+  const applied = new Set(
+    (db.prepare('SELECT version FROM schema_migrations').all() as Array<{ version: number }>).map(
+      (r) => r.version,
+    ),
+  );
+  const highestAvailable = sorted[sorted.length - 1]?.version ?? 0;
+  const highestApplied = applied.size > 0 ? Math.max(...applied) : 0;
+  if (highestApplied > highestAvailable) {
+    throw new Error(
+      `数据库 schema 版本（${highestApplied}）高于当前程序支持的版本（${highestAvailable}），拒绝启动以免破坏数据`,
+    );
+  }
+
+  for (const migration of sorted) {
+    if (applied.has(migration.version)) continue;
+    // 每条迁移独立事务：迁移失败时回滚自身变更，也不会写入 schema_migrations
+    const tx = db.transaction(() => {
+      migration.up(db);
+      db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+        migration.version,
+        migration.name,
+        new Date().toISOString(),
+      );
+    });
+    tx();
+    applied.add(migration.version);
+  }
+
+  return applied.size > 0 ? Math.max(...applied) : 0;
+}
+
 export function openDatabase(dataDir?: string): Database.Database {
   const paths = resolvePaths(dataDir);
   // 三档图片目录（§7.4）
@@ -27,79 +185,13 @@ export function openDatabase(dataDir?: string): Database.Database {
     mkdirSync(path.join(paths.mediaDir, tier), { recursive: true });
   }
   const db = new Database(paths.dbFile);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  migrate(db);
+  try {
+    db.pragma('journal_mode = WAL');
+    db.pragma('foreign_keys = ON');
+    runMigrations(db);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
   return db;
-}
-
-function migrate(db: Database.Database): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS spots (
-      id            TEXT PRIMARY KEY,
-      name          TEXT NOT NULL,
-      lat           REAL NOT NULL,
-      lng           REAL NOT NULL,
-      direction_deg INTEGER,
-      focal_min     INTEGER,
-      focal_max     INTEGER,
-      tags          TEXT NOT NULL DEFAULT '[]',
-      notes         TEXT NOT NULL DEFAULT '',
-      cover_photo_id TEXT,
-      created_at    TEXT NOT NULL,
-      updated_at    TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS photos (
-      id            TEXT PRIMARY KEY,
-      spot_id       TEXT NOT NULL REFERENCES spots(id) ON DELETE CASCADE,
-      caption       TEXT NOT NULL DEFAULT '',
-      file_original TEXT,
-      file_web      TEXT NOT NULL,
-      file_thumb    TEXT NOT NULL,
-      width         INTEGER,
-      height        INTEGER,
-      taken_at      TEXT,
-      exif          TEXT NOT NULL DEFAULT '{}',
-      created_at    TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_photos_spot ON photos(spot_id);
-  `);
-
-  // 老库升级（V2-2 回收站）：spots 加软删除列
-  const spotCols = db.pragma('table_info(spots)') as Array<{ name: string }>;
-  if (!spotCols.some((c) => c.name === 'deleted_at')) {
-    db.exec('ALTER TABLE spots ADD COLUMN deleted_at TEXT');
-  }
-
-  // 老库升级（队列① 多方位）：朝向单值 → JSON 数组列。
-  // direction_deg 列保留为遗留不再读写（无破坏性迁移）；老单值迁移为「数组的唯一元素」。
-  if (!spotCols.some((c) => c.name === 'directions_deg')) {
-    db.exec("ALTER TABLE spots ADD COLUMN directions_deg TEXT NOT NULL DEFAULT '[]'");
-  }
-  // 幂等回填：只补「有老单值但数组还空」的行（JSON1 由 better-sqlite3 内置提供）
-  db.exec(`
-    UPDATE spots SET directions_deg = json_array(direction_deg)
-    WHERE direction_deg IS NOT NULL AND directions_deg = '[]'
-  `);
-
-  // 老库升级（队列② FOV 锥长）：机位属性列（米，NULL=默认 DEFAULT_FOV_LENGTH_M）；无回填（NULL 即默认）
-  if (!spotCols.some((c) => c.name === 'fov_length_m')) {
-    db.exec('ALTER TABLE spots ADD COLUMN fov_length_m INTEGER');
-  }
-
-  // 老库升级（队列③ 拍摄状态）：三态列，默认 unvisited（ALTER 带默认值自动覆盖存量行，零回填）
-  if (!spotCols.some((c) => c.name === 'visit_status')) {
-    db.exec("ALTER TABLE spots ADD COLUMN visit_status TEXT NOT NULL DEFAULT 'unvisited'");
-  }
-
-  // 老库升级（区域标记 §7.16）：标记类型列，默认 'spot'（ALTER 带默认值存量行全部保持机位语义，零回填）
-  if (!spotCols.some((c) => c.name === 'kind')) {
-    db.exec("ALTER TABLE spots ADD COLUMN kind TEXT NOT NULL DEFAULT 'spot'");
-  }
-
-  // 老库升级（探索机位 §7.17）：待确认点位布尔列，默认 0（存量行全部为正式机位，零回填）
-  if (!spotCols.some((c) => c.name === 'is_explore')) {
-    db.exec('ALTER TABLE spots ADD COLUMN is_explore INTEGER NOT NULL DEFAULT 0');
-  }
 }
