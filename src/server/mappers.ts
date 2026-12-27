@@ -34,6 +34,11 @@ export interface AppDeps {
    * 缺省 true（安全默认，测试与旧调用方不传即保持强制验证）；index.ts 按环境变量注入。
    */
   emailVerificationRequired?: boolean;
+  /**
+   * 是否显示标准底图（OSM，开关）：true=底图选项含「标准」；false=隐藏标准底图（生产默认）。
+   * 缺省 true（测试与旧调用方保持原行为）；index.ts 按环境变量注入。
+   */
+  standardBasemapEnabled?: boolean;
 }
 
 export type { UserDTO };

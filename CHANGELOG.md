@@ -6,6 +6,7 @@
 
 ### Added
 
+- **标准底图本地开关（2026-12-27）**：新增环境变量 `SHUTTERMAP_STANDARD_BASEMAP_ENABLED` —— 未设置时默认 = `NODE_ENV !== 'production'`（本地 `pnpm dev/start` 显示 OSM「标准」底图；生产默认隐藏，仅保留天地图/卫星），显式 `true/false` 覆盖；`docker-compose.yml` 默认 `true`、`docker-compose.prod.yml` 默认 `false`；`AppConfigDTO` 新增 `standardBasemapEnabled`，前端底图选项按开关过滤（桌面 segmented / 手机循环按钮同步，无 Key 回落顺序 天地图 → 标准（若开启）→ 卫星）；启动日志打印 `标准底图：显示/隐藏（仅天地图/卫星）`；测试 249/249
 - **邮箱验证本地开关（2026-12-27）**：新增环境变量 `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED` —— 未设置时默认 = `NODE_ENV === 'production'`（本地 `pnpm dev/start` 非生产默认关闭：注册即标记已验证并直接登录、不发验证邮件、无需 SMTP；生产默认开启），显式 `true/false` 覆盖；`docker-compose.yml` 默认 `false`、`docker-compose.prod.yml` 默认 `true`；`AppConfigDTO` 新增 `emailVerificationRequired`，前端 AuthGate / AuthScreen / AccountModal 按开关适配（跳过待验证拦截、注册成功直接进入应用、隐藏邮箱验证徽标并切换文案）；启动日志打印 `邮箱验证：开启/关闭（本地免验证模式）`；测试 **247/247**
 
 ## [0.4.0] - 2026-12-27

@@ -13,6 +13,7 @@ import { createMailerFromEnv, describeMailerSetup } from './services/mailer';
 import { createGeocoder } from './services/geocoder';
 import { createMetrics } from './services/metrics';
 import { resolveEmailVerificationRequired } from './services/auth';
+import { resolveStandardBasemapEnabled } from './services/config';
 import { DEFAULT_SESSION_DAYS, DEFAULT_TRASH_KEEP_PER_USER } from './services/session';
 
 const require = createRequire(import.meta.url);
@@ -47,6 +48,8 @@ const publicUrl = process.env.SHUTTERMAP_PUBLIC_URL?.trim() || undefined;
 const mailer = createMailerFromEnv(process.env);
 // 邮箱验证开关（Phase 3B）：本地非生产默认关闭（注册即登录）；生产默认开启；可用环境变量显式覆盖
 const emailVerificationRequired = resolveEmailVerificationRequired(process.env);
+// 标准底图（OSM）开关：本地非生产默认显示；生产默认隐藏（仅天地图/卫星）；可用环境变量显式覆盖
+const standardBasemapEnabled = resolveStandardBasemapEnabled(process.env);
 
 const metrics = createMetrics();
 const deps: AppDeps = {
@@ -62,6 +65,7 @@ const deps: AppDeps = {
   mailer,
   publicUrl,
   emailVerificationRequired,
+  standardBasemapEnabled,
 };
 
 const app = new Hono();
@@ -84,6 +88,7 @@ serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`ShutterMap v${version} 已启动 → http://localhost:${info.port}`);
   console.log(`数据目录：${paths.dataDir}`);
   console.log(`邮箱验证：${emailVerificationRequired ? '开启（强制验证）' : '关闭（本地免验证模式）'}`);
+  console.log(`标准底图：${standardBasemapEnabled ? '显示' : '隐藏（仅天地图/卫星）'}`);
   if (emailVerificationRequired) console.log(describeMailerSetup(process.env, mailer.kind));
 });
 
