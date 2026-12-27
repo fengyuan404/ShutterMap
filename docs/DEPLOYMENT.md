@@ -2,9 +2,9 @@
 
 > 目标形态：单进程 Node 服务（托管 SPA + API + 图片），数据全部落在 `data/` 目录。
 >
-> **多用户改造进展（2026-12-27）**：Phase 1（账号 + 数据隔离 + 本地备份导出，`v0.2.0`）、Phase 2（组与共享 + 本地备份导入恢复 + 每人独立拍摄状态 + 来源筛选，`v0.3.0`）与 Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认，`v0.4.0`）均已上线，当前线上为 `v0.4.0`。继续使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置已下线；服务器不保存备份数据（用户本地导出/导入）；回收站每用户保留最近 20 条；共享成员仅可读 web/thumb（原图 403，web/thumb 保留 EXIF/GPS）。Phase 1 切换记录见 §8.4，Phase 2 上线记录见 §8.5，Phase 3B 上线记录见 §8.7。
+> **多用户改造进展（2026-12-27/28）**：Phase 1（账号 + 数据隔离 + 本地备份导出，`v0.2.0`）、Phase 2（组与共享 + 本地备份导入恢复 + 每人独立拍摄状态 + 来源筛选，`v0.3.0`）与 Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认，`v0.4.0`）均已上线，当前线上为 `v0.4.1`（2026-12-28：本地邮箱免验证开关 + 生产隐藏「标准」底图；见 §8.8）。继续使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置已下线；服务器不保存备份数据（用户本地导出/导入）；回收站每用户保留最近 20 条；共享成员仅可读 web/thumb（原图 403，web/thumb 保留 EXIF/GPS）。Phase 1 切换记录见 §8.4，Phase 2 上线记录见 §8.5，Phase 3B 上线记录见 §8.7。
 >
-> **Phase 3B（邮箱能力，2026-12-27 已上线 `v0.4.0`）**：强制邮箱验证（不可关闭）、自助找回密码、修改邮箱确认链接，接入通用 SMTP（nodemailer，线上使用 Resend `smtp.resend.com:465`，发信域名 `shuttermap.formyshot.icu`）；新增 `SHUTTERMAP_PUBLIC_URL` 与 `SHUTTERMAP_SMTP_*`/`SHUTTERMAP_MAIL_FROM` 环境变量（见 `.env.example`）；新增 `pnpm user:verify-email <email>`。**公网部署必须配齐 SMTP 与 `SHUTTERMAP_PUBLIC_URL`**，否则注册/找回密码/修改邮箱将返回 503。上线准备清单见 §8.6，执行记录见 §8.7。
+> **Phase 3B（邮箱能力，2026-12-27 已上线 `v0.4.0`，2026-12-28 `v0.4.1` 追加本地开关）**：强制邮箱验证（生产默认开启，本地开发默认关闭，开关 `SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED`）、自助找回密码、修改邮箱确认链接，接入通用 SMTP（nodemailer，线上使用 Resend `smtp.resend.com:465`，发信域名 `shuttermap.formyshot.icu`）；新增 `SHUTTERMAP_PUBLIC_URL` 与 `SHUTTERMAP_SMTP_*`/`SHUTTERMAP_MAIL_FROM` 环境变量（见 `.env.example`）；新增 `pnpm user:verify-email <email>`。**公网部署必须配齐 SMTP 与 `SHUTTERMAP_PUBLIC_URL`**，否则注册/找回密码/修改邮箱将返回 503。上线准备清单见 §8.6，执行记录见 §8.7；`v0.4.1` 本地开关与标准底图隐藏见 §8.8。
 
 ## 1. 构建
 
@@ -317,3 +317,12 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - **启动与验收**：应用 Healthy；启动日志显示 `ShutterMap v0.4.0 已启动`、`邮件通道：SMTP（smtp.resend.com:465）`；HTTPS `/api/health` → `{ok:true,version:"0.4.0"}`；数据库自动迁移 version 4 `email_tokens`（`schema_migrations` 为 `[1,2,3,4]`）；未登录 `/api/auth/me`、`/api/spots`、`/api/media/...` → 401，旧公开 `/media/web/x.webp` → 404；SPA 深链 `/verify-email`、`/reset-password`、`/confirm-email` 均返回 200 `index.html`；`/sw.js` 仅保留 `map-tiles` 规则；Prometheus 三个 target 均 `up`。
 - **真实发信验收**：对线上现有未验证账号（1 个，`email_verified_at IS NULL`）调用 `POST /api/auth/verify-email/resend` → 204；容器日志无 `[mail]` 失败记录；容器内抓取 `/metrics` 出现 `shuttermap_mail_sent_total{type="verify",result="sent"} 1`，数据库 `email_tokens` 新增 1 条 `verify_email` 令牌。该账号上线后需先完成邮箱验证（登录页会提示并可重发验证邮件；管理员也可用 `pnpm user:verify-email <email>` 标记）。
 - **回滚要点**：保留旧镜像 `shuttermap-shuttermap:pre-phase3b` 与 `pre-phase3b-data-*.tgz`；回退旧程序时必须同时恢复旧数据库快照（旧程序无法启动 schema version 4 的库）；`.env` 中新增邮件变量可保留（旧程序不读取）。
+
+### 8.8 v0.4.1 上线记录（2026-12-28：本地邮箱免验证开关与生产隐藏「标准」底图）
+
+- **发布**：合并 `feat/email-verification-switch`（`f027e3e`）与 `feat/standard-basemap-switch`（`9ef5b9c`），发布提交 `3449dc8`（`package.json` `0.4.1` + `CHANGELOG.md` + README/README_EN 在线版本说明），annotated tag `v0.4.1` 已推送 GitHub（`main` + tag 同步）。
+- **变更**：`SHUTTERMAP_EMAIL_VERIFICATION_REQUIRED`（未设置默认 = `NODE_ENV === 'production'`：本地关闭免验证、生产开启强制验证）与 `SHUTTERMAP_STANDARD_BASEMAP_ENABLED`（未设置默认 = `NODE_ENV !== 'production'`：本地显示 OSM「标准」底图、生产隐藏仅保留天地图/卫星）；`/api/config` 新增 `emailVerificationRequired`、`standardBasemapEnabled` 字段；本地 compose 默认 邮箱验证 false / 标准底图 true，prod compose 默认 true / false。
+- **备份/回滚点（`~/shuttermap-backups/`）**：`pre-v041-src-20261227-235900.tgz`、`pre-v041-data-20261227-235900.tgz`（约 213MB）、`env-pre-v041-20261227-235900.bak`（600）；旧应用镜像标签 `shuttermap-shuttermap:pre-v041`。
+- **部署**：上传 `git archive v0.4.1`（`/home/ubuntu/shuttermap-v0.4.1.tar.gz`，sha256 `bbad8cd44bac02901eda26858876f390f5776f765c5553d9ceead7245c93bbaf` 两端一致）；清理旧文件并保留 `.env` 与 `data/`，解包新版本；`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d --build` 重建应用，Caddy / Prometheus / Grafana / node-exporter 保持运行（`.env` 无需新增变量，prod compose 默认值生效）。
+- **验收**：应用 Healthy；启动日志 `ShutterMap v0.4.1 已启动`、`邮箱验证：开启（强制验证）`、`标准底图：隐藏（仅天地图/卫星）`、`邮件通道：SMTP（smtp.resend.com:465）`；HTTPS `/api/health` → `{ok:true,version:"0.4.1"}`；`/api/config` → `emailVerificationRequired:true`、`standardBasemapEnabled:false`（天地图模板正常下发）；`schema_migrations` 保持 `[1,2,3,4]`；用户 1（已验证）、未删除机位 72 原样保留；Prometheus 三个 target 均 `up`；本地生产模式浏览器复核：登录后底图切换器仅「天地图」「卫星」两项、无「标准」。
+- **回滚要点**：保留旧镜像 `shuttermap-shuttermap:pre-v041` 与 `pre-v041-data-*.tgz`；数据库 schema 仍为 version 4，回退 `v0.4.0` 程序无需回滚数据；`.env` 未改动。
