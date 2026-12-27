@@ -3,7 +3,7 @@
 > 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
 
 - 仓库/包名：`shutter-map`（版本随 package.json；版本只在发布节点升级，见 §11.10 / ADR 0003）
-- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 起进入多用户改造：Phase 0 地基已完成（版本化迁移框架 + ADR + 开发规范），Phase 1（账号 / 数据隔离 / 本地备份）待实施；当前代码主体仍为单用户形态，详见 §11。**
+- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 起进入多用户改造：Phase 0 地基 ✅；Phase 1（账号 / 数据隔离 / 本地备份 / 移除服务端备份与演示模式）已在分支 `feat/phase1-multi-user` 实现完成（测试 208/208），待用户审核与上线切换；当前线上仍为旧演示站未动，详见 §11。**
 - 文档状态：设计定稿并随代码同步维护；多用户改造以 §11 与 `docs/adr/0001–0004` 为准，旧单用户/演示描述保留作历史背景并已标注替代关系。
 
 ---
@@ -127,7 +127,7 @@
 
 ## 4. 系统架构
 
-> **多用户改造（Phase 1，见 §11）**：在现有单进程架构上增加认证中间件/会话、统一授权策略、受保护媒体端点；移除公开 `/media/*`、服务端备份与演示模式。下图保留当前单人/演示部署形态作基线。
+> **多用户改造（Phase 1 已实施，见 §11）**：在现有单进程架构上增加认证中间件/会话（`services/auth.ts`）、集中授权（owner_id 过滤）、受保护媒体端点（`routes/media.ts`）与本地备份导出（`routes/me.ts`）；移除公开 `/media/*`、服务端备份与演示模式。下图保留多用户改造前的单人/演示部署形态作基线。
 
 ```
 ┌────────────────────────────── 单进程 Node 服务 (Hono) ─────────────────────────────┐
@@ -165,7 +165,7 @@
 
 ## 5. 数据模型
 
-> **Phase 1 计划（见 §11 / ADR 0004）**：新增 `users` / `sessions` 表，`spots` 增加 `owner_id TEXT REFERENCES users(id)` 与索引；数据库迁移版本记录在 `schema_migrations`（version 1 = 基线，Phase 1 追加 version 2）。以下为当前基线 schema（单人形态，尚未实施多用户改动）。
+> **Phase 1 已实施（2026-12-27，见 §11 / ADR 0004）**：迁移 version 2 已新增 `users` / `sessions` 表，`spots` 增加 `owner_id TEXT REFERENCES users(id)` 与 `(owner_id, deleted_at)` 索引；版本记录在 `schema_migrations`。以下 SQL 为多用户改造前的基线 schema（单人形态），实际库在启动时自动迁移到 version 2。
 
 ```sql
 -- 机位
@@ -243,7 +243,7 @@ interface FilterQuery {
 
 ### 6.1 端点总览
 
-> **Phase 1 计划（见 §11 / ADR 0004）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需要登录并限定当前用户；新增 `/api/auth/*`、`GET /api/me/export`、受保护媒体 `GET /api/media/:photoId/:variant`；移除 `GET/POST /api/backups`；`AppConfigDTO` 移除 `demoMode`；`HealthResponse` 移除全局 `spotCount`。下表为当前基线端点。
+> **Phase 1 已实施（2026-12-27，见 §11 / ADR 0004）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需要登录并限定当前用户；已新增 `/api/auth/register|login|logout|me|password`、`GET /api/me/export`、受保护媒体 `GET /api/media/:photoId/:variant`；已移除 `GET/POST /api/backups`；`AppConfigDTO` 移除 `demoMode`；`HealthResponse` 移除全局 `spotCount`（仅 `{ ok, version }`）。下表为多用户改造前基线端点，最新实现以 §11.9 与代码为准。
 
 | Method | Path | 请求 | 响应 |
 | --- | --- | --- | --- |
@@ -746,7 +746,7 @@ shutter-map/
 | M4 移动端与交付 | 响应式 + 底部抽屉、PWA、Geolocation 一键建点、Tailscale 接入文档 | 1 天 |
 | M5+ 迭代 | 太阳方位/黄金时刻 ✅、FOV 锥 ✅（§7.10/§7.11）、区域标记 ✅（§7.16）、探索机位 ✅（§7.17）、可观测性 ✅（§7.20）；分享链接等按需（见 §2.2） | 按需 |
 | **Phase 0 多用户地基（2026-12-27）** | 多用户改造 ADR 与开发规范、版本号规则、版本化数据库迁移框架（`schema_migrations` + 基线迁移 + 迁移测试） | ✅ 已完成 |
-| **Phase 1 多用户账号与数据隔离** | 邮箱+密码+用户名开放注册、会话与安全基线、全接口/媒体按用户隔离、本地备份导出（不二次压缩、保留 EXIF/GPS）、回收站保留最近 20 条、移除服务端备份/演示模式；见 §11 | ⬜ 待实施（分支 `feat/phase1-multi-user`） |
+| **Phase 1 多用户账号与数据隔离** | 邮箱+密码+用户名开放注册、会话与安全基线、全接口/媒体按用户隔离、本地备份导出（不二次压缩、保留 EXIF/GPS）、回收站保留最近 20 条、移除服务端备份/演示模式；见 §11 | ✅ 实现完成（分支 `feat/phase1-multi-user`，208/208；待用户审核/上线切换） |
 
 每个里程碑的验收里都包含：`pnpm typecheck` 通过 + 接口冒烟测试通过（§6.4），保证前后端始终联通。
 
@@ -777,7 +777,7 @@ shutter-map/
 ### 11.1 阶段拆分与当前状态
 
 - **Phase 0 ✅ 已完成**：多用户 ADR 与开发规范；版本号规则与 `CHANGELOG.md`；版本化数据库迁移框架（`schema_migrations` + 基线迁移 version 1 + 迁移测试）。
-- **Phase 1 ⬜ 待实施**（分支 `feat/phase1-multi-user`）：邮箱+密码+用户名开放注册、会话与安全基线、所有用户数据与媒体按账号隔离、本地备份导出（原图原样、不二次压缩、保留 EXIF/GPS）、回收站保留最近 20 条、移除服务端备份与演示模式。
+- **Phase 1 ✅ 实现完成，待用户审核与上线切换**（分支 `feat/phase1-multi-user`，测试 208/208）：邮箱+密码+用户名开放注册、会话与安全基线、所有用户数据与媒体按账号隔离、本地备份导出（原图原样、不二次压缩、保留 EXIF/GPS）、回收站保留最近 20 条、移除服务端备份与演示模式。代码已实现并完成隔离服务 API + 浏览器登录/账号面板 + 标准 `zipfile` 校验走查；**上线切换按 §11.8 / DEPLOYMENT.md §8 等用户审核后执行，README 上线后再更新**。
 - **Phase 1 完成前不部署、不替换线上演示站**；完成后经用户确认再按 §11.8 切换上线（服务器暂不更换）。
 - **Phase 2（暂缓，规则已记录）**：组与共享；发布者独占位置/参数修改；每个组员独立的拍摄状态（出片情况按人保存，不能一人修改全组同步）；组内共享图片不保留原图但保留 GPS/EXIF 的压缩图；本地备份导入恢复放到 Phase 2 开始前补。
 - **Phase 3（暂缓，方向性规划，开工前再细化拍板）**：账号与安全运营完善——邮箱 SMTP/验证/自助找回、会话管理与账号注销、可选 2FA、admin 与审计、防滥用/注册开关、安全加固、按用户隔离离线缓存（可选）、共享反馈迭代。
@@ -807,11 +807,11 @@ shutter-map/
 
 - 服务器保留样张（Phase 1 **保留原图**，不设每用户配额；保留现有上传限制与磁盘监控）。
 - **服务器不保存备份数据**：移除网页备份面板、`/api/backups`、`backups/` 目录、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP` 与备份 cron。
-- 新增「备份我的数据」→ `GET /api/me/export` 流式 ZIP 下载到本地（服务端不长期落地；临时文件下载后清理）：
-  - `manifest.json`（`schemaVersion: 1`、导出时间、版本、数量）、`spots.json`（全部机位元数据含经纬度/GPS 坐标）、可选 `spots.geojson`；
-  - 图片：**上传什么样的图片就备份什么样的图片——不二次压缩、不去除 EXIF/GPS**；Phase 1 含 `originals` 原始字节与 `web` 档；
+- 新增「备份我的数据」→ `GET /api/me/export` 流式 ZIP 下载到本地（服务端不保存归档；`zipStream` 使用 stored + data descriptor 逐块写出，避免整包进内存，已用 Python 标准 `zipfile` `testzip()` 校验通过）：
+  - `manifest.json`（`format: shuttermap-backup`、`schemaVersion: 1`、导出时间、`appVersion`、数量、`photos` 元数据、缺失文件 `warnings`）、`spots.json`（全部机位元数据含经纬度/GPS 坐标）、`spots.geojson`；
+  - 图片：**上传什么样的图片就备份什么样的图片——不二次压缩、不去除 EXIF/GPS**；Phase 1 含 `originals` 原始字节与 `web` 档（已用上传字节与 ZIP 内原图逐字节比对验证一致）；
   - 导出当前用户未删除机位；**导入恢复放到 Phase 2 开始前补**。
-- 回收站：软删除/恢复/purge 语义不变；每用户保留最近 **20** 个已删除机位（`TRASH_KEEP_PER_USER=20` 可配置），超出按删除时间自动彻底删除（含三档图片文件）。
+- 回收站：软删除/恢复/purge 语义不变；每用户保留最近 **20** 个已删除机位（`TRASH_KEEP_PER_USER=20` 可配置），超出按删除时间自动彻底删除（含三档图片文件）；Service 层 `services/spotCleanup.ts` 统一文件清理路径（originals/web/thumbs）。
 
 ### 11.6 安全基线（所有阶段持续）
 
@@ -837,11 +837,13 @@ shutter-map/
 
 ### 11.9 Phase 1 契约与迁移（详见 ADR 0004）
 
-- 迁移：version 2 新增 `users`/`sessions`/`spots.owner_id` + 索引；迁移条目只追加不改基线。
-- 新增认证端点：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`PATCH /api/auth/password`；新增 `GET /api/me/export`、`GET /api/media/:photoId/:variant`。
-- 移除：`GET/POST /api/backups`；`AppConfigDTO.demoMode`；`HealthResponse.spotCount`（改为 `{ ok, version }`）。
-- 错误语义：400 校验、401 未登录/凭证错误、403 禁止、404 不存在/无权限、409 注册冲突、413 过大、429 限流、500。
-- 新增 CLI：`user:reset-password <email>`、`legacy:claim <email>`（仅本地/服务器终端，不暴露 HTTP）。
+- 迁移：version 2 新增 `users`/`sessions`/`spots.owner_id` + 索引（`idx_users_email COLLATE NOCASE`、`idx_users_username COLLATE NOCASE`、`idx_sessions_user/expires`、`idx_spots_owner_deleted`）；迁移条目只追加不改基线。
+- 新增认证端点（已实现）：`POST /api/auth/register`（201 即登录并 Set-Cookie）、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`、`PATCH /api/auth/password`；新增 `GET /api/me/export`、`GET /api/media/:photoId/:variant`（`private, no-store`）。
+- 公开端点仅 `GET /api/config`、`GET /api/health`、`POST /api/auth/register`、`POST /api/auth/login`；其余 `/api/*` 需登录；无权限/不存在统一 404。
+- 移除：`GET/POST /api/backups`；`AppConfigDTO.demoMode`；`HealthResponse.spotCount`（改为 `{ ok, version }`）；公开 `/media/*`（显式返回 404）。
+- 错误语义：400 校验、401 未登录/凭证错误、403 禁止/来源校验失败、404 不存在/无权限、409 注册冲突、413 过大、429 限流、500。
+- 新增 CLI：`pnpm user:reset-password <email>`、`pnpm legacy:claim <email>`（仅本地/服务器终端，不暴露 HTTP）；已实测可用。
+- 环境变量：`SHUTTERMAP_SESSION_DAYS`（默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（默认 20）、`SHUTTERMAP_COOKIE_SECURE`（生产默认 true，本地/局域网 HTTP 可 false）；移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP`。
 
 ### 11.10 版本号与开发流程（详见 ADR 0003）
 
@@ -863,6 +865,8 @@ shutter-map/
 - 导出（ZIP 结构/manifest/原图字节与 EXIF/GPS 保留/服务端无备份残留）；
 - 回收站 20 条自动清理 + 归属校验；迁移（version 1 → 2、未认领不可见、CLI、幂等/失败回滚/防降级）；
 - 演示清理（config 无 demoMode、health 无 spotCount、备份接口移除）；两账号真实浏览器走查 + 手机视口 + PWA 缓存清理。
+
+**Phase 1 实现验收记录（2026-12-27）**：`pnpm typecheck && pnpm test && pnpm build` 全绿，测试 **208/208**（新增 auth/isolation/trash/backupExport/password/rateLimit 测试并改造既有服务端契约测试为登录态）；隔离服务（临时数据目录 + PORT 3110）API 端到端验证：注册（邮箱小写归一）/登录/未登录 401/旧 `/media/*` 404/跨用户媒体 404/隔离列表/备份导出；导出 ZIP 用 Python 标准 `zipfile` 校验 `testzip() === null`，原图字节与上传字节 SHA-256 一致，manifest `schemaVersion:1`、spots.json 坐标与 geojson 坐标正确；IAB 浏览器走查登录页渲染、登录进入主界面（账号按钮在工具栏）、账号面板显示用户名/邮箱/备份/改密/退出；CLI `user:reset-password` 与 `legacy:claim` 隔离数据实测可用；线上演示站未触碰。
 
 ### 11.13 后续阶段规划（Phase 3 / Phase 4，2026-12-27 补充）
 

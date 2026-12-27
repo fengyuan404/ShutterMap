@@ -2,11 +2,11 @@
 
 > 目标形态：单进程 Node 服务（托管 SPA + API + 图片），数据全部落在 `data/` 目录。
 >
-> **多用户改造（2026-12-27）**：Phase 1 完成后，当前线上演示站将由「公开注册、账号隔离」的多用户正式版直接替换（仍使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置下线；服务器不保存备份数据，改为用户本地导出；回收站保留最近 20 条）。切换步骤见 §8 与 DEVELOPMENT.md §11；旧个人实例 Tailscale/演示实例说明保留作历史参考。
+> **多用户改造（2026-12-27）**：Phase 1 已在分支 `feat/phase1-multi-user` 实现完成（账号 + 数据隔离 + 本地备份导出；测试 208/208），待用户审核后按 §8 执行上线切换——用「公开注册、账号隔离」的多用户正式版替换当前线上演示站（仍使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置下线；服务器不保存备份数据，改为用户本地导出；回收站保留最近 20 条）。切换前线上现状保持不变。
 
 ## 1. 构建
 
-> **Phase 1 变更预告（待实施，见 DEVELOPMENT.md §11 / ADR 0004）**：新增账号认证环境变量（会话有效期、cookie Secure、回收站保留数等，具体名以实现时 `.env.example` 为准）；移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP` 与备份 cron。当前版本仍可按下文运行。
+> **Phase 1 变更（已实现，待上线切换）**：账号认证环境变量见 `.env.example`（`SHUTTERMAP_SESSION_DAYS`、`SHUTTERMAP_TRASH_KEEP_PER_USER`、`SHUTTERMAP_COOKIE_SECURE`）；已移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP` 与备份脚本/接口。上线前请用隔离数据目录与临时端口验证（`SHUTTERMAP_DATA_DIR=... PORT=... pnpm start`），不要直接触碰线上 `data/`。
 
 ```bash
 pnpm install
@@ -17,11 +17,13 @@ pnpm start          # 生产模式：http://0.0.0.0:3001
 - 端口：`PORT=3001`（可用环境变量覆盖）。
 - 数据目录：默认 `<项目>/data`，可用 `SHUTTERMAP_DATA_DIR` 指到别处（如 D 盘数据盘）。
 - 环境变量文件：Docker 部署由 Compose 自动读取同目录 `.env`（模板 `.env.example`，`cp .env.example .env` 后填写；Key/域名只写 `.env`，已 .gitignore）；裸机 `pnpm start` **不会**自动读 `.env`，需用 shell 环境变量（上例）。
-- 原图保留：默认开；`SHUTTERMAP_KEEP_ORIGINALS=false` 只存 web/thumb 两档。
+- 原图保留：默认开；`SHUTTERMAP_KEEP_ORIGINALS=false` 只存 web/thumb 两档（Phase 1 默认保留原图）。
+- 账号与会话（Phase 1）：`SHUTTERMAP_SESSION_DAYS`（默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（每用户回收站保留数，默认 20）、`SHUTTERMAP_COOKIE_SECURE`（生产 HTTPS 默认 true；局域网 HTTP 部署设 false；裸机 `pnpm start` 在 `NODE_ENV=production` 下默认 true，本地 http 调试需显式 false）。
+- 管理 CLI：`pnpm user:reset-password <email>`（重置密码并吊销该用户全部会话）、`pnpm legacy:claim <email>`（把 `owner_id IS NULL` 的老机位认领给指定账号）；均只在本机/服务器终端执行，数据目录遵循 `SHUTTERMAP_DATA_DIR`。
 - 指标端点（DEVELOPMENT.md §7.20）：服务启动时另起一个端口提供 Prometheus 文本格式的 `/metrics`，默认只监听本机 `127.0.0.1:9101`（`SHUTTERMAP_METRICS_PORT` / `SHUTTERMAP_METRICS_HOST` 可改）。本机查看：`curl http://127.0.0.1:9101/metrics`。该端口起不来不影响主服务（只打印 `[metrics]` 告警）。
 - 天地图底图与搜索（可选）：`SHUTTERMAP_TIANDITU_KEY=<你的 Key>`。配置后底图切换出现「天地图」档（矢量图 + 中文注记，小区名等显示更全），**搜索也会切到天地图视野内搜索**（中文 POI/小区覆盖远好于默认的 OSM 系）。Key 在[天地图控制台](https://console.tianditu.gov.cn/api/key)申请，**必须为「浏览器端」类型**（服务端类型 Key 无法用于浏览器直连的搜索接口），并把实际访问源（`localhost`、Tailscale IP/MagicDNS 名）加入白名单——白名单不含访问源时瓦片 403（表现为该图层空白）。不配置则该档隐藏、搜索走默认服务端代理，OSM/Esri 不受影响；Key 只存服务端，瓦片模板与搜索 base URL 经 `GET /api/config` 下发，不入前端构建产物，SW 也不持久缓存其瓦片与搜索请求（DEVELOPMENT.md §7.1/§7.8）。
-- 演示实例（可选，作品集场景）：`SHUTTERMAP_DEMO=1` —— `/api/config` 下发 `demoMode=true`，前端显示「倡导文明拍摄，保护机位」横幅（2026-12-08 起；演示数据仍由每日快照重置保证，见 §7；DEVELOPMENT.md §7.18）；个人部署不设该变量，界面与本地零差异。完整做法见 §7。
-- 验证：浏览器打开 `http://<主机>:3001`，`GET /api/health` 返回 `{ok:true,...}`。
+- 演示实例（`SHUTTERMAP_DEMO`）：**Phase 1 已移除**（见 §7）；不再有 `demoMode` 字段与演示横幅。
+- 验证：浏览器打开 `http://<主机>:3001`，`GET /api/health` 返回 `{ ok: true, version }`；页面首先显示登录/注册页。
 
 ## 2. Windows 开机自启（任务计划程序）
 
@@ -182,17 +184,18 @@ docker compose up -d --build
 7. **已知行为**：演示站每日 04:00 重置会重启应用容器，面板上每天有一处约半分钟的抓取空档，属预期。
 8. **回滚**：`docker compose … down`（不加 `-v` 则保留数据卷）；应用与 Caddy 不受影响。
 
-## 5. 备份与恢复
+## 5. 本地备份与恢复（Phase 1）
 
-> **已被 Phase 1 决策替代（2026-12-27）**：多用户改造后**服务器不保存备份数据**；移除网页备份、`/api/backups`、`backups/` 目录与备份 cron；用户通过账号内「备份我的数据」下载本地 ZIP（原图原样、不二次压缩、保留 EXIF/GPS），回收站保留最近 20 个已删除机位。见 DEVELOPMENT.md §11.4 / ADR 0002。以下为历史实现记录，Phase 1 实施后删除/改写。
+> **服务器不保存备份数据**（ADR 0002）：原有网页备份、`/api/backups`、`services/backup.ts`、`pnpm backup`、`backups/` 目录与 `SHUTTERMAP_BACKUP_DIR` / `BACKUP_KEEP` 环境变量均已移除。
 
-- **网页备份**：右上角备份图标 → 「立即备份」。自上次备份以来无数据变化时会提示，不重复备份。
-- **命令备份**：项目根目录 `pnpm backup`，效果相同（适合挂定时任务，见下）。**Docker 容器内没有 `pnpm` 可执行文件**（运行镜像只有 node + `node_modules/.bin`），容器内请用 `docker compose exec -T shuttermap ./node_modules/.bin/tsx src/server/services/backup.ts`；网页「立即备份」按钮不受影响（走 API，不经 shell）。
-- **产物**：`backups/shuttermap-<时间戳>/` = `shuttermap.db`（SQLite 在线备份，服务运行中执行也安全）+ `media/` 图片（NTFS 硬链接，与 `data/` 共享磁盘块，不占双倍空间）。默认保留最近 20 份（环境变量 `BACKUP_KEEP` 可调），超出自动清理最旧。
-- **跨盘备份**：设 `SHUTTERMAP_BACKUP_DIR` 指到另一块盘时，图片自动回退为完整拷贝（不再共享块），建议把 `BACKUP_KEEP` 调小（如 5）。
-- **恢复**：停止服务 → 用备份目录里的 `shuttermap.db` 覆盖 `data/shuttermap.db`、`media/` 覆盖 `data/media/` → 启动。注意这是整时点回滚，会丢掉备份之后的新增数据。
-- **定时（可选）**：Windows 任务计划每天执行 `pnpm backup`（起始于项目目录）；NAS 用 cron 同理。
-- 误删单个机位请用「回收站」恢复，不要依赖备份（滚动清理会淘汰旧备份）。
+- **用户备份**：登录后打开右上角「账号」→「备份我的数据（下载到本地）」。服务器实时流式生成 ZIP（不落盘保存），浏览器保存到本机：
+  - `manifest.json`（`format: shuttermap-backup`、`schemaVersion: 1`、导出时间、应用版本、数量、照片文件映射、缺失文件 warnings）
+  - `spots.json`（全部未删除机位/区域元数据，含经纬度坐标）与 `spots.geojson`
+  - `media/originals/...`：**原图原始字节，不二次压缩、不移除 EXIF/GPS**
+  - `media/web/...`：网页压缩图
+- **范围**：当前用户的未删除机位；回收站条目为临时恢复区，不进入备份。**导入恢复**将在 Phase 2 开始前补齐（ZIP 已带 `schemaVersion` 预留）。
+- **回收站**：每用户保留最近 20 个已删除机位（`SHUTTERMAP_TRASH_KEEP_PER_USER` 可调），超出按删除时间自动彻底删除最旧条目（含三档图片文件）。
+- **运维边界**：产品内无服务端备份/恢复功能；部署或数据库迁移前，运维仍应在服务器上自行做一次性临时快照（不属于产品功能，也不应长期存放）。
 
 ## 6. 安全清单
 
@@ -200,7 +203,7 @@ docker compose up -d --build
 - [ ] 上传限制已内置：类型白名单（jpg/png/webp/heic/heif）、单文件 ≤50MB。
 - [ ] `data/` 目录不入 git（已 .gitignore）；Phase 1 起服务器不保存备份归档，部署/迁移前运维侧先做临时快照。
 - [ ] 指标端口 9101 不对公网映射：裸机默认只监听 127.0.0.1；两份 compose 里只有 `expose`（仅 compose 内网，供监控栈抓取），不要改成 `ports`。
-- [ ] **Phase 1 多用户安全（实施时逐项核对）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权；cookie `HttpOnly + Secure + SameSite=Lax`；非 GET 请求 Origin 校验；登录/注册限流；`/media/*` 公开静态路由已移除；PWA 不缓存私有接口/图片；生产 `.env` 权限 600、日志不输出密码/token。
+- [ ] **Phase 1 多用户安全（已实现，上线时逐项核对）**：除 `GET /api/config`、`GET /api/health`、`POST /api/auth/register|login` 外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权（`private, no-store`）；cookie `sm_session`（`HttpOnly + SameSite=Lax + Path=/`，HTTPS 生产 `Secure`）；非 GET 请求 Origin/Sec-Fetch-Site 校验；登录/注册限流；`/media/*` 公开静态路由已移除（404）；PWA 不缓存私有接口/图片并在启动/退出/401 清旧 cache；生产 `.env` 权限 600、日志不输出密码/token；安全响应头已加（`X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy`，HTTPS 下加 HSTS）。
 
 ### 6.1 SSH 密钥登录与关闭密码（推荐；本项目 HK 实例已启用）
 
@@ -226,52 +229,21 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 
 本项目本机已在 `~/.ssh/config` 配好别名，日常登录：`ssh shuttermap-hk`。
 
-## 7. 公开演示实例（作品集场景，可选）
+## 7. 公开演示实例（已移除）
 
-> **已弃用（2026-12-27 决定）**：Phase 1 多用户正式版完成后将直接替换当前演示站，演示模式（`SHUTTERMAP_DEMO`、每日重置 cron、种子数据）不再保留。以下为历史操作记录，切换步骤见 §8。
-
-目标：面试官打开链接即可操作，无需登录/账号；演示数据与个人真实数据**物理分离**（同代码、不同实例/数据目录）。
-
-- **启动方式**：**独立部署目录 + 独立 `.env`**（不要和个人实例共用 `data/`）。Docker 部署在 `.env` 里设 `SHUTTERMAP_DEMO=1`、`SHUTTERMAP_KEEP_ORIGINALS=false`、`SHUTTERMAP_DOMAIN=你的演示域名`，用 `docker-compose.prod.yml` 启动即可；裸机调试：
-
-  ```bash
-  SHUTTERMAP_DEMO=1 SHUTTERMAP_DATA_DIR=/srv/shuttermap-demo/data \
-  SHUTTERMAP_KEEP_ORIGINALS=false PORT=3002 pnpm start
-  ```
-
-  同一台 VPS 若还要跑个人实例：一个 Caddy 只能占 80/443，需在同一个 Caddyfile 里配两个 site 块分别反代两个应用服务（或干脆两台服务器）。
-
-- **专用天地图 Key**：为演示站单独申请一个浏览器端 Key，白名单只填演示域名；个人 Key 与演示 Key 互不影响，异常时只轮换演示 Key（DEVELOPMENT.md §7.18）。
-- **种子数据（黄金快照）**：部署后先用真实 UI 策展机位/区域/样张 → 停服务 → 打包 `data/` 为 `demo-seed.tar.gz` 存档；以后每日重置 = 停服务 → 清空 `data/` → 解包快照 → 启动（快照库启动时自动迁移 schema）。
-- **从本地挑选机位导入（推荐策展方式）**：本地给机位/区域打标签（如 `demo`），先预览再推送：
-
-  ```bash
-  node scripts/push-demo.mjs --target https://shuttermap.formyshot.icu --tag demo --dry-run
-  node scripts/push-demo.mjs --target https://shuttermap.formyshot.icu --tag demo
-  ```
-
-  脚本从 `data/shuttermap.db` 读未删除且带标签的条目，经公开 API 逐个创建并上传该机位全部样张（优先原图、服务端重新压缩，恢复封面与说明），导入时去掉筛选标签；目标 `/api/config` 必须 `demoMode=true`（防误推真实实例，`--force` 可覆盖）。重复运行会重复创建——一次性导入，在冻结快照前执行；时间戳为导入时刻。
-- **每日自动重置（宿主机 cron 示例，Docker 部署）**：
-
-  ```bash
-  0 4 * * * cd /srv/shuttermap-demo && docker compose -f docker-compose.prod.yml stop shuttermap && rm -rf data && mkdir data && tar xzf demo-seed.tar.gz -C data && docker compose -f docker-compose.prod.yml start shuttermap
-  ```
-
-  （非 Docker 部署把 `docker compose stop/start` 换成对应进程管理命令。）
-- **注意**：① 先策展并冻结快照，再启用重置 cron，否则编辑中的内容会被冲掉；② 种子点位用公开景点，勿用私人常去机位的精确坐标；③ 演示站数据每日清零、流量小，上传沿用既有 50MB/张上限即可；④ **演示实例不需要备份 cron**（快照即备份，重置会清空 `data/` 含 `data/backups`），不要把个人实例的备份任务指到演示目录。
-- **更新种子**：重新导入/策展后 → 停服务 → `tar -czf demo-seed.tar.gz --exclude='data/backups' data` → 启动；替换快照文件即可，下次重置生效。
+> **已移除（Phase 1，2026-12-27）**：演示模式（`SHUTTERMAP_DEMO` / `demoMode` / `DemoBanner`）、`scripts/push-demo.mjs`、每日重置 cron 与演示种子数据方案不再存在。上线切换后将由多用户正式版直接提供服务（见 §8）；原演示数据不迁移。旧文档中关于演示实例的操作全部作废。
 
 ---
 
-## 8. Phase 1 多用户上线切换（待实施，完成后执行）
+## 8. Phase 1 多用户上线切换（实现已完成，待用户审核后执行）
 
-> 设计见 DEVELOPMENT.md §11 与 `docs/adr/0001–0004`。**Phase 1 完成前不要执行**；服务器保持现有香港 VPS 与 Caddy/HTTPS 不变。
+> 设计见 DEVELOPMENT.md §11 与 `docs/adr/0001–0004`。**未经用户明确批准不要执行线上切换**；服务器保持现有香港 VPS 与 Caddy/HTTPS 不变。Phase 1 代码已在分支 `feat/phase1-multi-user` 实现并通过本地闸门与隔离走查。
 
 ### 8.1 上线前准备
 
-- 代码在 `feat/phase1-multi-user` 完成、本地 `pnpm typecheck && pnpm test && pnpm build` 全绿、走查通过并经用户确认；发布版本打 tag `v0.2.0`。
+- 代码在 `feat/phase1-multi-user` 完成、本地 `pnpm typecheck && pnpm test && pnpm build` 全绿、走查通过并经用户审核确认；发布版本打 tag `v0.2.0`。
 - 确认旧演示数据无需保留（演示种子不迁移）；部署前对 `data/` 做一次性临时备份到服务器家目录（运维兜底，不属于产品内备份功能）。
-- 准备正式环境的 `.env`：保留 `SHUTTERMAP_DOMAIN`、`SHUTTERMAP_TIANDITU_KEY`；移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP`；确认 `SHUTTERMAP_KEEP_ORIGINALS` 开启（Phase 1 保留原图）；按实现补充认证相关环境变量。
+- 准备正式环境的 `.env`：保留 `SHUTTERMAP_DOMAIN`、`SHUTTERMAP_TIANDITU_KEY`；移除 `SHUTTERMAP_DEMO`、`SHUTTERMAP_BACKUP_DIR`、`BACKUP_KEEP`；确认 `SHUTTERMAP_KEEP_ORIGINALS=true`；可配置 `SHUTTERMAP_SESSION_DAYS`（默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（默认 20）、`SHUTTERMAP_COOKIE_SECURE`（公网 HTTPS 默认 true）。
 
 ### 8.2 切换步骤
 
@@ -280,8 +252,8 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 3. 更新代码到发布 tag（`git archive` 上传解包，注意目录属主为 `ubuntu`；不要 chmod `data/`）→ `docker compose -f docker-compose.prod.yml up -d --build`。
 4. 应用启动自动执行数据库迁移（`schema_migrations` 到 version 2）；检查日志与 `/api/health` 返回 `{ ok: true, version: "0.2.0" }`。
 5. 验证页面注册（邮箱 + 密码 + 用户名）、登录、退出、两个账号数据隔离（互不可见/不可访问媒体 URL）、上传样张、受保护媒体显示、回收站保留 20 条、备份我的数据 ZIP 下载解压检查元数据与原图、PWA 更新与退出清缓存、监控（Prometheus 三个目标、Grafana 仪表盘）正常。
-6. 创建用户个人账号（如需把本地旧数据迁入：在对应环境先用 CLI 认领 `owner_id IS NULL` 的机位，见 ADR 0004）。
-7. 上线完成后再更新 `README.md`、`README_EN.md` 等对外说明。
+6. 创建用户个人账号（如需把本地旧数据迁入：在对应环境先用 `pnpm legacy:claim <email>` 认领 `owner_id IS NULL` 的机位，见 ADR 0004）。
+7. 上线完成后再更新 `README.md`、`README_EN.md` 等对外说明；密码重置用 `pnpm user:reset-password <email>`（容器内用 `./node_modules/.bin/tsx scripts/reset-password.ts <email>`）。
 
 ### 8.3 回滚要点
 

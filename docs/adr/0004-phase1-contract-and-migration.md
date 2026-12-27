@@ -1,6 +1,6 @@
 # ADR 0004：Phase 1 接口契约、数据库迁移与测试清单
 
-- 状态：设计定稿（2026-12-27，Phase 0 产出）；Phase 1 实施时按本文件先改 `src/shared/api.ts` 再落 server/client
+- 状态：已实施完成（Phase 1，2026-12-27，分支 `feat/phase1-multi-user`，测试 208/208；待用户审核与上线切换）；实现细节与偏差以 `docs/DEVELOPMENT.md §11` 与代码为准
 - 关联：ADR 0001（账号与隔离）、ADR 0002（本地备份与回收站）、ADR 0003（工作流与版本）
 
 ## 1. 数据库迁移
