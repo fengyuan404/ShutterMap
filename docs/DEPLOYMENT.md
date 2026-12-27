@@ -2,9 +2,9 @@
 
 > 目标形态：单进程 Node 服务（托管 SPA + API + 图片），数据全部落在 `data/` 目录。
 >
-> **多用户改造进展（2026-12-27）**：Phase 1（账号 + 数据隔离 + 本地备份导出，`v0.2.0`）与 Phase 2（组与共享 + 本地备份导入恢复 + 每人独立拍摄状态 + 来源筛选，`v0.3.0`）均已上线，当前线上为 `v0.3.0`。继续使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置已下线；服务器不保存备份数据（用户本地导出/导入）；回收站每用户保留最近 20 条；共享成员仅可读 web/thumb（原图 403，web/thumb 保留 EXIF/GPS）。Phase 1 切换记录见 §8.4，Phase 2 上线记录见 §8.5。
+> **多用户改造进展（2026-12-27）**：Phase 1（账号 + 数据隔离 + 本地备份导出，`v0.2.0`）、Phase 2（组与共享 + 本地备份导入恢复 + 每人独立拍摄状态 + 来源筛选，`v0.3.0`）与 Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认，`v0.4.0`）均已上线，当前线上为 `v0.4.0`。继续使用现有香港服务器与 Caddy/HTTPS；演示模式与每日重置已下线；服务器不保存备份数据（用户本地导出/导入）；回收站每用户保留最近 20 条；共享成员仅可读 web/thumb（原图 403，web/thumb 保留 EXIF/GPS）。Phase 1 切换记录见 §8.4，Phase 2 上线记录见 §8.5，Phase 3B 上线记录见 §8.7。
 >
-> **Phase 3B（邮箱能力）已实现于功能分支 `feat/phase3b-email`，尚未发布/部署**：强制邮箱验证（不可关闭）、自助找回密码、修改邮箱确认链接，接入通用 SMTP（nodemailer）；新增 `SHUTTERMAP_PUBLIC_URL` 与 `SHUTTERMAP_SMTP_*`/`SHUTTERMAP_MAIL_FROM` 环境变量（见 `.env.example`）；新增 `pnpm user:verify-email <email>`。**公网部署上线前必须配齐 SMTP 与 `SHUTTERMAP_PUBLIC_URL`**，否则注册/找回密码/修改邮箱将返回 503。上线准备清单见 §8.6。
+> **Phase 3B（邮箱能力，2026-12-27 已上线 `v0.4.0`）**：强制邮箱验证（不可关闭）、自助找回密码、修改邮箱确认链接，接入通用 SMTP（nodemailer，线上使用 Resend `smtp.resend.com:465`，发信域名 `shuttermap.formyshot.icu`）；新增 `SHUTTERMAP_PUBLIC_URL` 与 `SHUTTERMAP_SMTP_*`/`SHUTTERMAP_MAIL_FROM` 环境变量（见 `.env.example`）；新增 `pnpm user:verify-email <email>`。**公网部署必须配齐 SMTP 与 `SHUTTERMAP_PUBLIC_URL`**，否则注册/找回密码/修改邮箱将返回 503。上线准备清单见 §8.6，执行记录见 §8.7。
 
 ## 1. 构建
 
@@ -210,7 +210,7 @@ docker compose up -d --build
 - [ ] 指标端口 9101 不对公网映射：裸机默认只监听 127.0.0.1；两份 compose 里只有 `expose`（仅 compose 内网，供监控栈抓取），不要改成 `ports`。
 - [ ] **多用户安全（Phase 1/2 已上线）**：除 `GET /api/config`、`GET /api/health` 与公开认证端点（`POST /api/auth/register|login|logout|verify-email|verify-email/resend|forgot-password|reset-password|email-change/confirm`，Phase 3B 后）外全部接口需登录；媒体经 `/api/media/:photoId/:variant` 鉴权（`private, no-store`）；cookie `sm_session`（`HttpOnly + SameSite=Lax + Path=/`，HTTPS 生产 `Secure`）；非 GET 请求 Origin/Sec-Fetch-Site 校验；登录/注册限流；`/media/*` 公开静态路由已移除（404）；PWA 不缓存私有接口/图片并在启动/退出/401 清旧 cache；生产 `.env` 权限 600、日志不输出密码/token；安全响应头已加（`X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy`，HTTPS 下加 HSTS）。
 - [ ] **Phase 2 组/共享权限**：组、成员、邀请码、分享、状态接口均在服务端校验角色与归属（非成员/无关用户 404、越权 403）；共享成员只读且仅可读 web/thumb（original 403）；共享压缩图保留 EXIF/GPS；组成员与分享记录随删组级联清理；跨用户越权反例测试保持全绿。
-- [ ] **Phase 3B 邮箱认证（上线时）**：生产 `.env` 已配齐 `SHUTTERMAP_PUBLIC_URL` 与 SMTP 凭据（`docker compose … logs` 启动日志显示 `邮件通道：SMTP（…）`，不是 `disabled`/`console`）；真实邮箱可完成注册 → 验证链接 → 登录；邮件令牌只存 SHA-256、一次性、带过期；忘记密码/重发验证统一 204（防枚举）；未验证账号不能登录（403）；限流生效；日志不打印令牌/密码；`SHUTTERMAP_MAIL_TRANSPORT=console` 未在线上启用。
+- [x] **Phase 3B 邮箱认证（2026-12-27 已上线 `v0.4.0`，记录见 §8.7）**：生产 `.env` 已配齐 `SHUTTERMAP_PUBLIC_URL` 与 SMTP 凭据（`docker compose … logs` 启动日志显示 `邮件通道：SMTP（…）`，不是 `disabled`/`console`）；真实邮箱可完成注册 → 验证链接 → 登录；邮件令牌只存 SHA-256、一次性、带过期；忘记密码/重发验证统一 204（防枚举）；未验证账号不能登录（403）；限流生效；日志不打印令牌/密码；`SHUTTERMAP_MAIL_TRANSPORT=console` 未在线上启用。
 
 ### 6.1 SSH 密钥登录与关闭密码（推荐；本项目 HK 实例已启用）
 
@@ -242,7 +242,7 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 
 ---
 
-## 8. 多用户上线切换（Phase 1 `v0.2.0` / Phase 2 `v0.3.0`，2026-12-27）
+## 8. 多用户上线切换（Phase 1 `v0.2.0` / Phase 2 `v0.3.0` / Phase 3B `v0.4.0`，2026-12-27）
 
 > 设计见 DEVELOPMENT.md §11、§11.14 与 `docs/adr/0001–0005`。**Phase 1 已于 2026-12-27 经用户授权执行并完成**：现有香港 VPS 与 Caddy/HTTPS 保持不变，版本 `v0.2.0`；旧演示重置 cron 已停用、旧演示数据已清空（演示种子不迁移）。**Phase 2 已随后上线**：发布 `v0.3.0`、推送 GitHub、保留线上 `.env` 与 `data` 并自动迁移 version 3，执行记录见 §8.5。下方 §8.1–§8.3 保留为流程与回滚参考。
 
@@ -286,7 +286,7 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - **数据保留**：未清空 `data/`，Phase 1 数据原样保留；监控命名卷、仪表盘与数据源未触碰。
 - **回滚要点**：如阻断，保留数据目录快照前提下回退旧镜像 `shuttermap-shuttermap:pre-phase2` 并恢复 `pre-phase2-data-*.tgz`（旧程序无法启动高版本 schema）；`v0.3.0` 无新增环境变量，`.env` 无需回退。
 
-### 8.6 Phase 3B 上线准备清单（待发布，2026-12-27 实现完成于 `feat/phase3b-email`）
+### 8.6 Phase 3B 上线准备清单（2026-12-27 已执行，执行记录见 §8.7）
 
 > 设计见 DEVELOPMENT.md §11.15 与 `docs/adr/0006-email-verification-and-password-reset.md`。**尚未执行**；发布版本号建议 `0.4.0`（发布节点由用户确认），部署前需用户授权。
 
@@ -306,3 +306,13 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
   - [ ] 指标 `shuttermap_mail_sent_total` 在 `/metrics` 中可见（type/result 标签）；Grafana/Prometheus 目标保持 UP。
   - [ ] 存量用户（若有）完成重新验证或被 CLI 标记；监控/数据原样保留。
 - **回滚要点**：保留 `pre-phase3b` 旧镜像与 `data/` 快照；回退旧版本程序时必须同时恢复旧数据库快照（旧程序无法启动 schema version 4 的库，见 db.ts 版本保护）；`.env` 中新增邮件变量可保留（旧程序不读取，无害）。
+
+### 8.7 Phase 3B 执行记录（2026-12-27 上线 `v0.4.0`）
+
+- **发布**：`feat/phase3b-email` 合并 `main`（`5e78eb9`），发布提交 `ddc1e51`（`package.json` `0.4.0` + `CHANGELOG.md` + README/README_EN 在线版本说明），annotated tag `v0.4.0` 已推送 GitHub（`main` + tag 同步）。
+- **邮件通道**：Resend（发信域名 `shuttermap.formyshot.icu` 已验证，地区东京 ap-northeast-1）；服务器 `/opt/shuttermap/.env` 新增 `SHUTTERMAP_PUBLIC_URL=https://shuttermap.formyshot.icu`、`SHUTTERMAP_SMTP_HOST=smtp.resend.com`、`SHUTTERMAP_SMTP_PORT=465`、`SHUTTERMAP_SMTP_SECURE=true`、`SHUTTERMAP_SMTP_USER=resend`、`SHUTTERMAP_SMTP_PASS`（Sending access API Key，不记录内容）、`SHUTTERMAP_MAIL_FROM="ShutterMap <no-reply@shuttermap.formyshot.icu>"`，权限保持 600。部署前从服务器实测：`smtp.resend.com:465` TLS 握手正常；Resend API 以该 key 向测试地址 `delivered@resend.dev` 发送返回 200。
+- **备份/回滚点（`~/shuttermap-backups/`）**：`pre-phase3b-src-20261227-234203.tgz`、`pre-phase3b-data-20261227-234203.tgz`、`env-pre-phase3b-20261227-234203.bak`（600）；旧应用镜像标签 `shuttermap-shuttermap:pre-phase3b`。
+- **代码与配置**：上传 `git archive v0.4.0`（`/home/ubuntu/shuttermap-v0.4.0.tar.gz`，sha256 `045fa8cc63b72f4de8e83b6007f6658b8e235e471386b44890bbd87cbc479ec8` 两端一致）；清理 `/opt/shuttermap` 旧文件并**保留 `.env` 与 `data/`**，解包新版本（属主 ubuntu）；`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d --build` 重建应用，Caddy / Prometheus / Grafana / node-exporter 保持运行。
+- **启动与验收**：应用 Healthy；启动日志显示 `ShutterMap v0.4.0 已启动`、`邮件通道：SMTP（smtp.resend.com:465）`；HTTPS `/api/health` → `{ok:true,version:"0.4.0"}`；数据库自动迁移 version 4 `email_tokens`（`schema_migrations` 为 `[1,2,3,4]`）；未登录 `/api/auth/me`、`/api/spots`、`/api/media/...` → 401，旧公开 `/media/web/x.webp` → 404；SPA 深链 `/verify-email`、`/reset-password`、`/confirm-email` 均返回 200 `index.html`；`/sw.js` 仅保留 `map-tiles` 规则；Prometheus 三个 target 均 `up`。
+- **真实发信验收**：对线上现有未验证账号（1 个，`email_verified_at IS NULL`）调用 `POST /api/auth/verify-email/resend` → 204；容器日志无 `[mail]` 失败记录；容器内抓取 `/metrics` 出现 `shuttermap_mail_sent_total{type="verify",result="sent"} 1`，数据库 `email_tokens` 新增 1 条 `verify_email` 令牌。该账号上线后需先完成邮箱验证（登录页会提示并可重发验证邮件；管理员也可用 `pnpm user:verify-email <email>` 标记）。
+- **回滚要点**：保留旧镜像 `shuttermap-shuttermap:pre-phase3b` 与 `pre-phase3b-data-*.tgz`；回退旧程序时必须同时恢复旧数据库快照（旧程序无法启动 schema version 4 的库）；`.env` 中新增邮件变量可保留（旧程序不读取）。

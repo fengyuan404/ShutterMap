@@ -3,7 +3,7 @@
 > 摄影机位工作台 —— 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，并可按条件随时检索。
 
 - 仓库/包名：`shutter-map`（版本随 package.json；版本只在发布节点升级，见 §11.10 / ADR 0003）
-- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已上线（v0.2.0）；Phase 2 ✅ 已上线（v0.3.0：组/共享/每人独立状态/备份导入/来源筛选）；Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认）✅ 已实现于功能分支 `feat/phase3b-email`（测试 242/242，待审核发布上线）**，当前线上版本 `v0.3.0`，详见 §11、§11.14、§11.15 与 ADR 0005/0006。
+- 状态：MVP M0–M4 ✅、V2-1 网页备份 ✅、V2-2 回收站 ✅，及天地图底图/搜索、缩放聚合、太阳方位、FOV 锥、区域标记、探索机位、焦段范围筛选、可观测性（Prometheus 指标 + Grafana 监控栈，§7.20）等迭代均已交付；**2026-12-27 多用户改造 Phase 1 ✅ 已上线（v0.2.0）；Phase 2 ✅ 已上线（v0.3.0：组/共享/每人独立状态/备份导入/来源筛选）；Phase 3B（SMTP 邮箱验证、自助找回密码、修改邮箱确认）✅ 已上线（v0.4.0，Resend SMTP，测试 242/242）**，当前线上版本 `v0.4.0`，详见 §11、§11.14、§11.15 与 ADR 0005/0006。
 - 文档状态：设计定稿并随代码同步维护；多用户改造以 §11 与 `docs/adr/0001–0006` 为准，旧单用户/演示描述保留作历史背景并已标注替代关系。
 
 ---
@@ -14,7 +14,7 @@
 
 一个以地图为核心的摄影机位管理系统：管理和检索机位库（城市风光 + 户外风光），支持录入样张、朝向、焦段、标签与备注，桌面与手机浏览器均可访问。
 
-> **2026-12-27 方向调整**：项目已从「单人自部署工具」转为「公开注册的多用户 Web 工具」；Phase 1（账号/隔离/本地备份，`v0.2.0`）与 Phase 2（组/共享/备份导入，`v0.3.0`）均已上线，当前线上为 `v0.3.0`。目标架构与阶段计划见 §11。
+> **2026-12-27 方向调整**：项目已从「单人自部署工具」转为「公开注册的多用户 Web 工具」；Phase 1（账号/隔离/本地备份，`v0.2.0`）、Phase 2（组/共享/备份导入，`v0.3.0`）与 Phase 3B（邮箱验证/找回密码/修改邮箱，`v0.4.0`）均已上线，当前线上为 `v0.4.0`。目标架构与阶段计划见 §11。
 
 ### 1.2 目标用户与使用场景
 
@@ -793,7 +793,7 @@ shutter-map/
 
 ## 11. 多用户改造（Phase 0 设计定稿，2026-12-27）
 
-> 本节是多用户改造的执行基准，详细决策与完整契约见 `docs/adr/0001`–`0005`。Phase 1（`v0.2.0`）与 Phase 2（`v0.3.0`）均已实现并上线，当前线上版本 `v0.3.0`。
+> 本节是多用户改造的执行基准，详细决策与完整契约见 `docs/adr/0001`–`0006`。Phase 1（`v0.2.0`）、Phase 2（`v0.3.0`）与 Phase 3B（`v0.4.0`）均已实现并上线，当前线上版本 `v0.4.0`。
 
 ### 11.1 阶段拆分与当前状态
 
@@ -801,7 +801,7 @@ shutter-map/
 - **Phase 1 ✅ 已实现并上线（v0.2.0，2026-12-27）**：邮箱+密码+用户名开放注册、会话与安全基线、所有用户数据与媒体按账号隔离、本地备份导出（原图原样、不二次压缩、保留 EXIF/GPS）、回收站保留最近 20 条、移除服务端备份与演示模式。已合入 `main` 并打 tag `v0.2.0`、推送 GitHub；香港 VPS 已替换为多用户版（旧演示 cron 停用、旧演示数据清空、监控保留、验收通过，记录见 DEPLOYMENT.md §8.4）；README/README_EN 已在上线后更新。
 - **Phase 1 完成前不部署、不替换线上演示站**；完成后经用户确认再按 §11.8 切换上线（服务器暂不更换）。
 - **Phase 2 ✅ 已实现并上线（v0.3.0，2026-12-27）**：本地备份导入恢复（`POST /api/me/import`，Phase 1 ZIP round-trip，不设整体 ZIP 上限）；组与共享（三级角色 owner/admin/member、随机邀请码、每个组成员可分享自己的机位到所在组）；共享机位只读（`access='shared'`、`ownerUsername`、`sharedGroups`），原图仅所有者（共享成员 original 403），web/thumb 保留 EXIF/GPS；每人独立拍摄状态（`spot_user_status`，`PATCH /api/spots/:id/status`）；前端 GroupPanel / ShareSpotModal / 共享只读详情与个人状态 / 账号导入备份 / 来源筛选；DB 迁移 version 3；测试 220/220。已合入 `main`、打 tag `v0.3.0` 并推送 GitHub；香港 VPS 已部署切换（保留 `.env`/`data`、启动自动迁移 version 3、监控栈保持、验收通过，执行记录见 DEPLOYMENT.md §8.5）；README/README_EN 已更新。详见 ADR 0005 与 §11.14。
-- **Phase 3B ✅ 已实现（2026-12-27，分支 `feat/phase3b-email`，测试 242/242，待审核发布上线）**：SMTP 邮箱验证（强制且不可关闭）、自助找回密码、修改邮箱确认链接、邮件发送限流/失败处理/指标、新增管理员 CLI `pnpm user:verify-email <email>`；DB 迁移 version 4 `email_tokens`。详见 ADR 0006 与 §11.15。
+- **Phase 3B ✅ 已实现并上线（v0.4.0，2026-12-27）**：SMTP 邮箱验证（强制且不可关闭）、自助找回密码、修改邮箱确认链接、邮件发送限流/失败处理/指标、新增管理员 CLI `pnpm user:verify-email <email>`；DB 迁移 version 4 `email_tokens`；测试 242/242。已合并 `main`、发布 tag `v0.4.0` 并推送 GitHub；香港 VPS 已部署切换（Resend SMTP，`smtp.resend.com:465`，启动自动迁移 version 4，监控栈保持，真实发信验收通过，执行记录见 DEPLOYMENT.md §8.7）；README/README_EN 已更新。详见 ADR 0006 与 §11.15。
 - **Phase 3A（暂缓，方向性规划，开工前再细化拍板）**：账号与安全运营完善其余项——会话管理与登出其他设备、账号注销、可选 2FA、admin 与审计、防滥用/注册开关、安全加固（CSP 等）、按用户隔离离线缓存（可选）、Phase 2 共享反馈迭代。
 - **Phase 4（暂缓，方向性规划，开工前再细化拍板）**：公开上线与规模化准备——服务器替换/迁移、存储配额/对象存储/自动压缩策略、性能与容量、CI/CD 与发布自动化、监控告警、公测/隐私条款/文档与发布演练。
 - **Phase 1 明确不做**：组/共享、邮箱验证与邮件发送/邮箱自助找回（管理员 CLI 重置）、本地备份导入（Phase 2 前补）、每用户配额、服务器升级/迁移、README 更新（Phase 1 上线后再更新）、演示站保留。
@@ -898,7 +898,7 @@ shutter-map/
 
 #### Phase 3：账号与安全运营完善（朋友小范围使用 → 公开前）
 
-> **2026-12-27 用户拍板先做 Phase 3B（邮箱能力），已完成实现（见 §11.15 / ADR 0006）；其余项（3A）暂缓。** 下方为原始方向性列表。
+> **2026-12-27 用户拍板先做 Phase 3B（邮箱能力），已实现并上线 `v0.4.0`（见 §11.15 / ADR 0006 / DEPLOYMENT.md §8.7）；其余项（3A）暂缓。** 下方为原始方向性列表。
 
 - **邮箱能力**：接入 SMTP/邮件服务；启用 `email_verified_at` 与邮箱验证流程；自助找回密码、修改邮箱验证；注册是否强制邮箱验证可配置（Phase 1 的管理员 CLI 重置保留作兜底）；邮件发送限流与失败处理。
 - **账号与隐私**：修改用户名/邮箱；登录会话列表与登出其他设备；账号注销（确认、提醒先导出备份、清理个人媒体/分享/回收站）；可选 2FA（TOTP/恢复码）；登录失败/敏感操作审计与告警。
@@ -931,9 +931,9 @@ shutter-map/
 - **明确未做（用户拍板）**：组成员补备注、成员上传图片（均留待后续阶段）。
 - **验证**：全量 **220/220** 测试通过、typecheck/build 通过；隔离服务 API 走查（两账号、组、邀请码、分享、独立状态、共享图 EXIF、原图 403）与 IAB 浏览器走查（GroupPanel、共享卡片、只读详情、来源组、个人状态）；随后按用户授权发布 `v0.3.0` 并上线（见 DEPLOYMENT.md §8.5）。
 
-### 11.15 Phase 3B：SMTP 邮箱验证、自助找回密码与修改邮箱（2026-12-27 已实现，待发布上线）
+### 11.15 Phase 3B：SMTP 邮箱验证、自助找回密码与修改邮箱（2026-12-27 已上线 `v0.4.0`）
 
-> 详细决策、契约、安全与验收见 `docs/adr/0006-email-verification-and-password-reset.md`。实现位于分支 `feat/phase3b-email`；`main` / 线上 `v0.3.0` 尚未合并部署；发布节点建议 `0.4.0`（待用户确认）。
+> 详细决策、契约、安全与验收见 `docs/adr/0006-email-verification-and-password-reset.md`。2026-12-27 已发布 `v0.4.0` 并上线香港 VPS（Resend SMTP，发信域名 `shuttermap.formyshot.icu`），上线记录见 DEPLOYMENT.md §8.7。
 
 - **用户拍板**：通用 SMTP（nodemailer）；邮箱验证**强制且不可关闭**；修改邮箱采用新邮箱确认链接；`docs/ShutterMap-作品展示.docx` 取消暂存本地保留。
 - **DB 迁移 version 4 `email_tokens`**：`token_hash PK`（SHA-256）、`user_id`（FK ON DELETE CASCADE）、`purpose`（verify_email/reset_password/change_email）、`payload`（仅 change_email 存新邮箱）、`expires_at`、`used_at`、`created_at` + 索引；TTL 验证 24h / 重置 30min / 改邮箱 24h；一次性、同用途签发作废旧令牌、过期/已用令牌签发与启动时清理。
@@ -946,4 +946,4 @@ shutter-map/
 - **前端**：`EmailActionScreens.tsx`（`/verify-email`、`/reset-password`、`/confirm-email` 深链页面；成功/失败/重发/重试；`history.replaceState` 清除 URL token；StrictMode ref 防重复消费）、`AuthGate` 深链优先 + 未验证存量会话待验证页、`AuthScreen` 注册待验证提示/未验证登录重发入口/忘记密码模式、`AccountModal` 邮箱已验证徽标 + 修改邮箱折叠区、`lib/api.ts` 错误 `code` 与新方法 + `AUTH_EXEMPT_PATHS`。
 - **CLI**：新增 `pnpm user:verify-email <email>`（标记已验证 + 清理验证令牌）；既有 `user:reset-password` 保留。
 - **验证**：`pnpm typecheck && pnpm test && pnpm build` 全绿，测试 **242/242**（新增 `emailAuth.test.ts` 15 条、`services/mailer.test.ts` 6 条；`testHelpers.registerUser` 改为创建已验证用户 + 登录，11 个测试文件调用跟随）；隔离走查（临时数据目录 + PORT 3125 + console 邮件通道）：注册待验证 → 未验证登录 403 提示 + 重发 → 旧验证链接 400 页面 → 新链接验证成功 → 登录 → 账号面板邮箱已验证 → 修改邮箱 + 确认链接 → 新邮箱登录 → 忘记密码 → 重置密码 → 旧密码 401 / 新密码登录成功；指标 verify=2 / change_email=1 / reset=1；`schema_migrations` `[1,2,3,4]`；`user:verify-email` CLI 实测。
-- **待办（上线前）**：配置真实 SMTP 凭据与 `SHUTTERMAP_PUBLIC_URL` 做一次真实收信验证；按发布流程决定版本号（建议 `0.4.0`）、更新 `CHANGELOG.md` 与 README、合并 `main`、部署香港 VPS（注意部署前备份与存量未验证账号处理）。
+- **上线（2026-12-27 已完成）**：合并 `feat/phase3b-email` → `main`（`5e78eb9`），发布提交 `ddc1e51`（`package.json` `0.4.0` + `CHANGELOG.md` + README/README_EN 在线版本说明），annotated tag `v0.4.0` 已推送 GitHub；服务器备份 `pre-phase3b-src/data/env` 与旧镜像 `shuttermap-shuttermap:pre-phase3b`；上传 `git archive v0.4.0`（sha256 `045fa8cc...` 两端一致，保留 `.env` 与 `data/`）重建应用；启动日志 `邮件通道：SMTP（smtp.resend.com:465）`，`/api/health` 返回 `{ok:true,version:"0.4.0"}`，`schema_migrations` `[1,2,3,4]`，Prometheus 三个 target `up`；真实发信验收：对现有未验证账号调用 `verify-email/resend` → 204，指标 `shuttermap_mail_sent_total{type="verify",result="sent"} 1`，`email_tokens` 新增 1 条验证令牌，容器日志无 `[mail]` 报错。存量 1 个未验证账号需重新完成邮箱验证（重发入口或 `pnpm user:verify-email <email>`）。详见 DEPLOYMENT.md §8.7。
