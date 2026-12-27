@@ -7,14 +7,14 @@
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 175 passing](https://img.shields.io/badge/tests-175%20passing-2E7D32?style=flat-square)
-![Self-hosted](https://img.shields.io/badge/self--hosted-single%20process-0C0A09?style=flat-square)
+![Tests 208 passing](https://img.shields.io/badge/tests-208%20passing-2E7D32?style=flat-square)
+![Multi-user](https://img.shields.io/badge/multi--user-account%20isolation-0C0A09?style=flat-square)
 
 > 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，按朝向 / 焦段 / 标签 / 关键词随时检索。
 
-**自部署的摄影机位管理系统**——全栈 TypeScript 单仓单进程（React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr），数据完全自持，桌面与手机浏览器（PWA）均可访问。
+**多用户摄影机位管理工作台**——全栈 TypeScript 单仓单进程（React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr），支持账号注册与数据隔离，桌面与手机浏览器（PWA）均可访问。
 
-> **在线演示**：[shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) —— 公开沙盒，数据每日重置（暂不含样张）。这个演示环境用于收集真实使用反馈、持续打磨产品；正式版后续上线，欢迎试玩并提出建议。
+> **在线站点**：[shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) —— 已切换为正式多用户版本（v0.2.0）：开放注册、每人机位数据独立隔离；登录后可管理自己的机位库，并在「账号」面板下载本地备份。
 
 ![ShutterMap 总览：天地图底图上的机位聚合与区域标记](docs/images/overview.webp)
 
@@ -23,6 +23,12 @@
 当你积累了大量摄影机位，或者推测机位时，在做计划时很难选择，而项目就是将所有机位标注在地图上，一目了然，可以添加拍摄所需的焦段，朝向，备注等，方便再出门前做拍摄计划，同时也支持预测机位，同机位多角度标记等。
 
 ## 功能
+
+**账号与数据隔离**
+
+- 邮箱 + 密码 + 用户名开放注册（密码 `scrypt` 哈希、`HttpOnly` 会话 cookie、Origin 校验与限流），每人机位 / 照片 / 导出互不可见
+- 受保护媒体读取：图片经归属校验的 `/api/media/*` 返回，不再公开静态托管；公开 `/media/*` 不可访问
+- 旧本地数据可由管理员 CLI（`pnpm legacy:claim <邮箱>`）认领到个人账号；忘记密码可用 `pnpm user:reset-password <邮箱>`
 
 **地图与底图**
 
@@ -57,8 +63,9 @@
 **出行与数据安全**
 
 - 高德「地图标记」批量导出：官方模板填数 xlsx（自研 zip 读写），输出端做 WGS-84 → GCJ-02 转换，上传高德后手机端离线查看与导航
-- 备份：网页一键 / CLI，SQLite 在线备份 + 图片硬链接镜像（跨卷自动回退拷贝），滚动保留 20 份
-- PWA：添加到主屏幕、离线瓦片与图片缓存、prompt 式更新提示
+- 本地备份：账号面板一键下载 ZIP（`manifest.json` + `spots.json` + `spots.geojson` + 上传原图原始字节（不二次压缩、保留 EXIF/GPS）+ web 图）；流式生成不占内存，服务器不保存备份文件
+- 回收站：软删除后可恢复或彻底删除；每用户保留最近 20 个已删除机位，超出自动清理（含图片文件）
+- PWA：添加到主屏幕、应用外壳与公共地图瓦片缓存、prompt 式更新提示；私有接口与受保护图片不进入离线缓存，退出登录/401 自动清理旧缓存
 
 ## 技术栈
 
@@ -66,7 +73,7 @@
 | --- | --- |
 | 前端 | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
 | 后端 | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| 质量 | TypeScript 严格模式 · Vitest（175 条：纯逻辑单测 + 接口契约冒烟）· typecheck / test 双闸门 · GitHub Actions 远程复核（typecheck / test / build） |
+| 质量 | TypeScript 严格模式 · Vitest（208 条：纯逻辑单测 + 接口契约冒烟 + 认证/跨用户越权/迁移测试）· typecheck / test 双闸门 · GitHub Actions 远程复核（typecheck / test / build） |
 | 交付 | PWA（Workbox）· Docker 多阶段构建（含 ARM 编译）· Windows 任务计划 / nssm |
 
 ## 工程设计
@@ -74,9 +81,10 @@
 - **契约先行**：全部接口的 zod schema 与类型集中在 `src/shared/api.ts`，server 与 client 的唯一依赖源——两端任何不跟随的改动当场编译报错
 - **坐标体系**：存储全链路 WGS-84；高德导出仅在输出端做 GCJ-02 偏移转换，存储铁律不破
 - **克制依赖**：网格聚合、zip 读写（Node 内置 zlib + CRC32）、高德 xlsx 模板填数均为自研，全项目零新增重量级依赖
-- **缓存策略**：SW 接口缓存一律 NetworkFirst——曾用 StaleWhileRevalidate 导致旧缓存吞掉变更结果，定位修复后沉淀为项目铁律
+- **安全与隔离**：密码 `scrypt` 哈希（随机盐 + 恒定时间比较）、不透明会话 token 仅存 SHA-256、`sm_session` cookie（HttpOnly / SameSite=Lax / HTTPS Secure）、Origin/Sec-Fetch-Site 校验、登录注册限流；全部机位/照片/导出查询按 `owner_id` 过滤，无权限统一 404；受保护媒体 `Cache-Control: private, no-store`
+- **缓存策略**：多用户版不缓存 `/api/*` 与受保护媒体（避免跨账号离线泄漏），仅缓存应用外壳与公共地图瓦片；曾用 StaleWhileRevalidate 导致旧缓存吞掉变更结果的教训已沉淀为项目铁律
 - **密钥边界**：天地图 Key 只存服务端环境变量，瓦片 / 搜索模板经 `GET /api/config` 运行时下发，不入前端构建产物
-- **数据自持**：SQLite 单文件 + `data/` 目录整目录拷贝即全量备份；服务端测试全部走临时目录隔离
+- **数据自持**：SQLite 单文件 + `data/` 媒体目录；用户可随时导出 ZIP 备份到本地，服务器不保存备份归档；服务端测试全部走临时目录隔离
 
 ## 快速开始
 
@@ -85,9 +93,11 @@ pnpm install
 pnpm dev                     # 开发：API :3001 + 前端 :5173
 pnpm build && pnpm start     # 生产单进程：http://localhost:3001
 pnpm typecheck && pnpm test  # 提交闸门
+pnpm user:reset-password <邮箱>  # 管理员重置密码（吊销该用户全部会话）
+pnpm legacy:claim <邮箱>         # 将旧库未认领机位归属到指定账号
 ```
 
-可选环境变量：`SHUTTERMAP_TIANDITU_KEY`（天地图底图与搜索）、`SHUTTERMAP_DATA_DIR`（数据目录）、`BACKUP_KEEP`（备份保留份数）
+可选环境变量：`SHUTTERMAP_TIANDITU_KEY`（天地图底图与搜索）、`SHUTTERMAP_DATA_DIR`（数据目录）、`SHUTTERMAP_SESSION_DAYS`（会话有效期天数，默认 30）、`SHUTTERMAP_TRASH_KEEP_PER_USER`（每用户回收站保留数，默认 20）、`SHUTTERMAP_COOKIE_SECURE`（HTTPS 生产默认 true，本地 HTTP 调试可设 false）
 
 ## 文档与部署
 

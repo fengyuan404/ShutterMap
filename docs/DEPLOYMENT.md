@@ -235,9 +235,9 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 
 ---
 
-## 8. Phase 1 多用户上线切换（实现已完成，待用户审核后执行）
+## 8. Phase 1 多用户上线切换（已于 2026-12-27 上线）
 
-> 设计见 DEVELOPMENT.md §11 与 `docs/adr/0001–0004`。**未经用户明确批准不要执行线上切换**；服务器保持现有香港 VPS 与 Caddy/HTTPS 不变。Phase 1 代码已在分支 `feat/phase1-multi-user` 实现并通过本地闸门与隔离走查。
+> 设计见 DEVELOPMENT.md §11 与 `docs/adr/0001–0004`。**已于 2026-12-27 经用户授权执行并完成**：现有香港 VPS 与 Caddy/HTTPS 保持不变，版本 `v0.2.0`；旧演示重置 cron 已停用、旧演示数据已清空（演示种子不迁移）。下方 §8.1–§8.3 保留为流程与回滚参考，执行记录见 §8.4。
 
 ### 8.1 上线前准备
 
@@ -260,3 +260,12 @@ sudo sshd -T | grep -i passwordauthentication   # 期望输出 no
 - 保留切换前的应用镜像标签与一次性 `data/` 临时备份；若上线出现阻断问题，停新容器 → 恢复旧镜像与旧 `data/` → 恢复旧 cron 配置。
 - 注意：Phase 1 的 schema version 2 迁移是向前迁移；回滚到旧版本程序时需一并恢复旧数据库备份（旧程序无法识别高版本 schema 会拒绝启动，见 `db.ts` 版本保护）。
 - 演示重置 cron 已停用，回滚演示站时如需继续演示再恢复。
+
+### 8.4 执行记录（2026-12-27 上线）
+
+- **备份/回滚点（`~/shuttermap-backups/`）**：`pre-phase1-src-20261227-192157.tgz`、`pre-phase1-data-20261227-192157.tgz`、`env-pre-phase1-20261227-192157.bak`（600）、`root-crontab-pre-phase1-20261227-192157.txt`、`demo-seed-pre-phase1-20261227-192157.tar.gz`；旧应用镜像已打标签 `shuttermap-shuttermap:pre-phase1`。
+- **停用重置 cron**：root crontab 移除 `shuttermap-demo-reset` 行，仅保留腾讯云 `stargate` 预置任务；ubuntu crontab 为空。
+- **数据切换**：停旧应用容器 → 清空 `/opt/shuttermap/data`（重建空目录）→ 旧演示种子移至备份目录；新库启动自动迁移到 `schema_migrations` version 1 + 2。
+- **代码与配置**：上传 `git archive v0.2.0`（sha256 `e045d975...`）解包到 `/opt/shuttermap`（属主 ubuntu）；保留 `.env` 中 `SHUTTERMAP_DOMAIN`/`SHUTTERMAP_TIANDITU_KEY`/`GRAFANA_ADMIN_PASSWORD`，移除 `SHUTTERMAP_DEMO`/`SHUTTERMAP_KEEP_ORIGINALS`/`BACKUP_KEEP`，写入 `SHUTTERMAP_KEEP_ORIGINALS=true`、`SHUTTERMAP_SESSION_DAYS=30`、`SHUTTERMAP_TRASH_KEEP_PER_USER=20`、`SHUTTERMAP_COOKIE_SECURE=true`；`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d --build` 重建应用，Caddy/Prometheus/Grafana/node-exporter 保持运行未重建。
+- **验收**：应用 healthy；HTTPS `/api/health` → `{ok:true,version:"0.2.0"}`；`/api/config` 无 `demoMode`；未登录 `/api/spots`、`/api/me/export`、`/api/geocode` → 401；旧 `/media/web/...` → 404；非法注册 → 400；真实 HTTPS 冒烟注册/me 成功（Set-Cookie 含 `HttpOnly; Secure; SameSite=Lax`）并清理了临时账号（users/sessions/spots 回 0）；`schema_migrations` 为 `[1,2]`；`dist/sw.js` 无 api/media 缓存规则且保留 `map-tiles`；Prometheus 三个 target 均 up；root cron 无 demo reset。
+- **说明**：本次上线未改 README 构建产物（README 为仓库文档，上线后追加提交）；监控命名卷与 Grafana 仪表盘/数据源原样保留。

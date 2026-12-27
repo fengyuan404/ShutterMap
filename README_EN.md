@@ -7,14 +7,14 @@ English | [简体中文](README.md)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 175 passing](https://img.shields.io/badge/tests-175%20passing-2E7D32?style=flat-square)
-![Self-hosted](https://img.shields.io/badge/self--hosted-single%20process-0C0A09?style=flat-square)
+![Tests 208 passing](https://img.shields.io/badge/tests-208%20passing-2E7D32?style=flat-square)
+![Multi-user](https://img.shields.io/badge/multi--user-account%20isolation-0C0A09?style=flat-square)
 
 > Every camera spot you've scouted, pinned on a map: location, facing, focal length, sample shots and notes — searchable anytime by facing / focal length / tags / keywords.
 
-**Self-hosted photography spot management** — full-stack TypeScript, single repo, single process (React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr). Your data stays entirely in your own hands, accessible from desktop and mobile browsers (PWA).
+**Multi-user photography spot management** — full-stack TypeScript, single repo, single process (React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr), with account registration and per-user data isolation, accessible from desktop and mobile browsers (PWA).
 
-> **Live demo**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — a public sandbox with daily data resets (no sample photos yet). This demo exists to collect real-world feedback and keep polishing the product; a production release is coming. Feel free to try it and share suggestions.
+> **Live site**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — now the production multi-user release (v0.2.0): open registration, each user's spots are isolated; sign in to manage your own library and download a local backup from the Account panel.
 
 ![ShutterMap overview: spot clustering and area markers on the Tianditu basemap](docs/images/overview.webp)
 
@@ -23,6 +23,12 @@ English | [简体中文](README.md)
 Once you've accumulated a large number of photography spots — or you're scouting speculative ones — picking where to shoot gets hard when you plan a session. This project pins every spot onto a map so the whole picture is visible at a glance: attach the focal length, facing and notes you'll need on site, and planning a shoot before heading out becomes easy. It also supports speculative spots and multiple facings per spot.
 
 ## Features
+
+**Accounts & data isolation**
+
+- Open registration with email + password + username (password hashed with `scrypt`, `HttpOnly` session cookie, Origin checks and rate limits); every user's spots / photos / exports are isolated
+- Protected media: images are served through an ownership-checked `/api/media/*` endpoint; the public `/media/*` path is no longer exposed
+- Admin CLIs: `pnpm legacy:claim <email>` assigns unclaimed legacy spots to an account; `pnpm user:reset-password <email>` resets a password and revokes all sessions
 
 **Map & basemaps**
 
@@ -57,8 +63,9 @@ Once you've accumulated a large number of photography spots — or you're scouti
 **Trips & data safety**
 
 - Amap "Map Marks" bulk export: fills the official Excel template (self-built zip reader/writer), converting WGS-84 → GCJ-02 at the output boundary; upload to Amap and view & navigate offline from your phone
-- Backups: one click on the web page or via CLI; SQLite online backup + hard-linked image mirror (automatic fallback to copying across volumes), rolling retention of 20 copies
-- PWA: add to home screen, offline tile & image caching, prompt-style update notice
+- Local backup: one-click ZIP download from the Account panel (`manifest.json` + `spots.json` + `spots.geojson` + original uploaded bytes untouched — no recompression, EXIF/GPS preserved — + web images); streamed with low memory, never stored on the server
+- Recycle bin: soft-delete, restore or purge; each user keeps the 20 most recently deleted spots, older ones are auto-purged (including image files)
+- PWA: add to home screen, app-shell and public map-tile caching, prompt-style update notice; private APIs and protected images are not cached offline, and stale `api`/`media` caches are cleared on sign-out/401
 
 ## Tech stack
 
@@ -66,7 +73,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 | --- | --- |
 | Frontend | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
 | Backend | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| Quality | TypeScript strict mode · Vitest (175 tests: pure-logic unit tests + API contract smoke tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
+| Quality | TypeScript strict mode · Vitest (208 tests: pure-logic unit tests + API contract smoke tests + auth/cross-user/authorization/migration tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
 | Delivery | PWA (Workbox) · Docker multi-stage build (incl. ARM compilation) · Windows Task Scheduler / nssm |
 
 ## Engineering design
@@ -74,9 +81,10 @@ Once you've accumulated a large number of photography spots — or you're scouti
 - **Contract first**: zod schemas and types for every API live in `src/shared/api.ts`, the single dependency source for both server and client — any change one side doesn't follow fails compilation on the spot
 - **Coordinate system**: WGS-84 across the entire storage pipeline; Amap export applies the GCJ-02 offset conversion only at the output boundary, so the storage iron rule is never broken
 - **Restrained dependencies**: grid clustering, zip reading/writing (Node's built-in zlib + CRC32) and Amap xlsx template filling are all self-built — the project adds zero heavyweight dependencies
-- **Caching policy**: Service Worker API caching is always NetworkFirst — StaleWhileRevalidate once let a stale cache swallow mutation results; after root-cause fixing it became a project iron rule
+- **Security & isolation**: `scrypt` password hashing (random salt + timing-safe compare), opaque session tokens stored only as SHA-256, `sm_session` cookie (HttpOnly / SameSite=Lax / Secure on HTTPS), Origin/Sec-Fetch-Site validation, login/register rate limits; every spot/photo/export query is scoped by `owner_id` with uniform 404s; protected media uses `Cache-Control: private, no-store`
+- **Caching policy**: the multi-user release does not cache `/api/*` or protected media (avoiding cross-account offline leaks) — only the app shell and public map tiles are cached; the earlier StaleWhileRevalidate lesson remains a project iron rule
 - **Key boundary**: the Tianditu key is stored only in a server-side environment variable; tile / search URL templates are delivered at runtime via `GET /api/config`, never baked into the frontend build
-- **Self-owned data**: a single SQLite file + copying the whole `data/` directory is a full backup; all server tests run against isolated temp directories
+- **Data ownership**: a single SQLite file + `data/` media directory; users can export a ZIP backup to their own device at any time, and the server keeps no backup archives; all server tests run against isolated temp directories
 
 ## Quick start
 
@@ -85,9 +93,11 @@ pnpm install
 pnpm dev                     # Dev: API :3001 + frontend :5173
 pnpm build && pnpm start     # Production single process: http://localhost:3001
 pnpm typecheck && pnpm test  # Commit gates
+pnpm user:reset-password <email>  # Admin: reset password and revoke all sessions
+pnpm legacy:claim <email>         # Admin: assign unclaimed legacy spots to an account
 ```
 
-Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `BACKUP_KEEP` (number of backups to keep)
+Optional environment variables: `SHUTTERMAP_TIANDITU_KEY` (Tianditu basemap & search), `SHUTTERMAP_DATA_DIR` (data directory), `SHUTTERMAP_SESSION_DAYS` (session lifetime in days, default 30), `SHUTTERMAP_TRASH_KEEP_PER_USER` (recycle-bin retention per user, default 20), `SHUTTERMAP_COOKIE_SECURE` (default true in production HTTPS; set false for local HTTP debugging)
 
 ## Docs & deployment
 
