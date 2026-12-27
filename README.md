@@ -7,14 +7,14 @@
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 208 passing](https://img.shields.io/badge/tests-208%20passing-2E7D32?style=flat-square)
+![Tests 220 passing](https://img.shields.io/badge/tests-220%20passing-2E7D32?style=flat-square)
 ![Multi-user](https://img.shields.io/badge/multi--user-account%20isolation-0C0A09?style=flat-square)
 
 > 在地图上沉淀你的每一个机位：位置、朝向、焦段、样张与备注，按朝向 / 焦段 / 标签 / 关键词随时检索。
 
 **多用户摄影机位管理工作台**——全栈 TypeScript 单仓单进程（React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr），支持账号注册与数据隔离，桌面与手机浏览器（PWA）均可访问。
 
-> **在线站点**：[shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) —— 已切换为正式多用户版本（v0.2.0）：开放注册、每人机位数据独立隔离；登录后可管理自己的机位库，并在「账号」面板下载本地备份。
+> **在线站点**：[shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) —— 正式多用户版本（v0.3.0）：开放注册、每人机位数据独立隔离；支持建组、邀请码加入、把机位分享给组（组员只读 + 各自独立拍摄状态）；登录后可管理自己的机位库，并在「账号」面板下载/导入本地备份。
 
 ![ShutterMap 总览：天地图底图上的机位聚合与区域标记](docs/images/overview.webp)
 
@@ -28,6 +28,7 @@
 
 - 邮箱 + 密码 + 用户名开放注册（密码 `scrypt` 哈希、`HttpOnly` 会话 cookie、Origin 校验与限流），每人机位 / 照片 / 导出互不可见
 - 受保护媒体读取：图片经归属校验的 `/api/media/*` 返回，不再公开静态托管；公开 `/media/*` 不可访问
+- **组与机位共享（v0.3.0）**：三级角色（群主 / 管理员 / 成员）、邀请码加入；**每个组成员都能把自己的机位分享到所在组**；机位始终归发布者管理，组员只读查看（不提供原图，仅压缩 web/thumb），可维护**各自独立的拍摄状态**；筛选面板支持「全部 / 我的 / 共享」来源筛选
 - 旧本地数据可由管理员 CLI（`pnpm legacy:claim <邮箱>`）认领到个人账号；忘记密码可用 `pnpm user:reset-password <邮箱>`
 
 **地图与底图**
@@ -63,7 +64,7 @@
 **出行与数据安全**
 
 - 高德「地图标记」批量导出：官方模板填数 xlsx（自研 zip 读写），输出端做 WGS-84 → GCJ-02 转换，上传高德后手机端离线查看与导航
-- 本地备份：账号面板一键下载 ZIP（`manifest.json` + `spots.json` + `spots.geojson` + 上传原图原始字节（不二次压缩、保留 EXIF/GPS）+ web 图）；流式生成不占内存，服务器不保存备份文件
+- 本地备份：账号面板一键下载/导入 ZIP（`manifest.json` + `spots.json` + `spots.geojson` + 上传原图原始字节（不二次压缩、保留 EXIF/GPS）+ web 图）；导出流式生成不占内存，导入流式落临时文件并按需逐条解析（不设整个 ZIP 大小上限、导入结束即删），服务器不保存备份文件
 - 回收站：软删除后可恢复或彻底删除；每用户保留最近 20 个已删除机位，超出自动清理（含图片文件）
 - PWA：添加到主屏幕、应用外壳与公共地图瓦片缓存、prompt 式更新提示；私有接口与受保护图片不进入离线缓存，退出登录/401 自动清理旧缓存
 
@@ -73,7 +74,7 @@
 | --- | --- |
 | 前端 | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
 | 后端 | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| 质量 | TypeScript 严格模式 · Vitest（208 条：纯逻辑单测 + 接口契约冒烟 + 认证/跨用户越权/迁移测试）· typecheck / test 双闸门 · GitHub Actions 远程复核（typecheck / test / build） |
+| 质量 | TypeScript 严格模式 · Vitest（220 条：纯逻辑单测 + 接口契约冒烟 + 认证/跨用户越权/组共享权限/迁移/备份导入测试）· typecheck / test 双闸门 · GitHub Actions 远程复核（typecheck / test / build） |
 | 交付 | PWA（Workbox）· Docker 多阶段构建（含 ARM 编译）· Windows 任务计划 / nssm |
 
 ## 工程设计

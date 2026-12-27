@@ -7,14 +7,14 @@ English | [简体中文](README.md)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![PWA Workbox](https://img.shields.io/badge/PWA-Workbox-5A0FC8?style=flat-square)
-![Tests 208 passing](https://img.shields.io/badge/tests-208%20passing-2E7D32?style=flat-square)
+![Tests 220 passing](https://img.shields.io/badge/tests-220%20passing-2E7D32?style=flat-square)
 ![Multi-user](https://img.shields.io/badge/multi--user-account%20isolation-0C0A09?style=flat-square)
 
 > Every camera spot you've scouted, pinned on a map: location, facing, focal length, sample shots and notes — searchable anytime by facing / focal length / tags / keywords.
 
 **Multi-user photography spot management** — full-stack TypeScript, single repo, single process (React 18 + Vite + Tailwind CSS v4 ｜ Hono + better-sqlite3 + sharp + exifr), with account registration and per-user data isolation, accessible from desktop and mobile browsers (PWA).
 
-> **Live site**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — now the production multi-user release (v0.2.0): open registration, each user's spots are isolated; sign in to manage your own library and download a local backup from the Account panel.
+> **Live site**: [shuttermap.formyshot.icu](https://shuttermap.formyshot.icu) — production multi-user release (v0.3.0): open registration and per-user isolation; create groups, join by invite code, share your own spots to a group (members read-only with their own independent shooting status); sign in to manage your library and export/import local backups from the Account panel.
 
 ![ShutterMap overview: spot clustering and area markers on the Tianditu basemap](docs/images/overview.webp)
 
@@ -28,6 +28,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 
 - Open registration with email + password + username (password hashed with `scrypt`, `HttpOnly` session cookie, Origin checks and rate limits); every user's spots / photos / exports are isolated
 - Protected media: images are served through an ownership-checked `/api/media/*` endpoint; the public `/media/*` path is no longer exposed
+- **Groups & sharing (v0.3.0)**: three roles (owner / admin / member), invite-code joining; **every group member can share their own spots to the group**; spots always stay owned and editable by their publisher, while members see a read-only view (compressed web/thumb only, no originals) and keep **independent per-user shooting status**; the filter panel includes a source filter (All / Mine / Shared)
 - Admin CLIs: `pnpm legacy:claim <email>` assigns unclaimed legacy spots to an account; `pnpm user:reset-password <email>` resets a password and revokes all sessions
 
 **Map & basemaps**
@@ -63,7 +64,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 **Trips & data safety**
 
 - Amap "Map Marks" bulk export: fills the official Excel template (self-built zip reader/writer), converting WGS-84 → GCJ-02 at the output boundary; upload to Amap and view & navigate offline from your phone
-- Local backup: one-click ZIP download from the Account panel (`manifest.json` + `spots.json` + `spots.geojson` + original uploaded bytes untouched — no recompression, EXIF/GPS preserved — + web images); streamed with low memory, never stored on the server
+- Local backup: one-click ZIP download/import from the Account panel (`manifest.json` + `spots.json` + `spots.geojson` + original uploaded bytes untouched — no recompression, EXIF/GPS preserved — + web images); export is streamed with low memory, import streams to a temp file and reads entries on demand (no overall ZIP size limit, temp file deleted afterwards), never stored on the server
 - Recycle bin: soft-delete, restore or purge; each user keeps the 20 most recently deleted spots, older ones are auto-purged (including image files)
 - PWA: add to home screen, app-shell and public map-tile caching, prompt-style update notice; private APIs and protected images are not cached offline, and stale `api`/`media` caches are cleared on sign-out/401
 
@@ -73,7 +74,7 @@ Once you've accumulated a large number of photography spots — or you're scouti
 | --- | --- |
 | Frontend | React 18 · Vite · Tailwind CSS v4 · Leaflet · TanStack Query |
 | Backend | Node.js · Hono · better-sqlite3 · sharp · exifr |
-| Quality | TypeScript strict mode · Vitest (208 tests: pure-logic unit tests + API contract smoke tests + auth/cross-user/authorization/migration tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
+| Quality | TypeScript strict mode · Vitest (220 tests: pure-logic unit tests + API contract smoke tests + auth/cross-user/group-sharing/migration/backup-import tests) · typecheck / test local gates · GitHub Actions remote re-check (typecheck / test / build) |
 | Delivery | PWA (Workbox) · Docker multi-stage build (incl. ARM compilation) · Windows Task Scheduler / nssm |
 
 ## Engineering design
