@@ -146,6 +146,7 @@ docker compose up -d --build
 | 手机装不了 PWA / 定位不可用 | 非 HTTPS（secure context） | 走本节 Caddy HTTPS；Tailscale 场景用 `tailscale serve`（§3） |
 | Docker 拉镜像 / 构建极慢 | Docker Hub 网络 | 配置 registry mirror 或换网络；构建层已尽量少 |
 | 监控栈起不来，报 `GRAFANA_ADMIN_PASSWORD` 相关错误 | `.env` 未设置或为空（刻意设计：不带默认密码启动） | 按 §4.4 在 `.env` 追加密码后重新 `up -d` |
+| Grafana 登录报 `Invalid username or password`，但 `.env` 里的密码看着没错 | 两种原因叠加：① `GF_SECURITY_ADMIN_PASSWORD` 只在数据库首次初始化时生效，之后改 `.env` 不会改库里的密码；② 反复失败后触发暴力破解保护，正确密码也会被拒（日志里是 `too many consecutive incorrect login attempts`） | 按 §4.4 第 5 步用 CLI 重置密码为 `.env` 的值，并清空 `login_attempt` 表；之后只试一次 |
 | SSH 隧道打不开 Grafana（`127.0.0.1:13000` 拒绝连接） | 隧道窗口没开 / 监控栈没起 / 本地 13000 被占用 | 确认 `ssh -N -L …` 窗口在运行；`docker compose -f … ps` 看 grafana 是否 Up；或换一个本地端口 |
 | 面板显示 No data | 抓取失败、服务刚启动还没攒够数据，或时间范围内确实没有流量 | 经隧道看 Prometheus `/targets` 是否全部 UP；刚部署先等 5 分钟（`rate(…[5m])` 需要窗口内至少两个采样点）；完全没有流量时无数据属正常（「5xx 错误比例」在没有 5xx 时显示 0） |
 | 上传解包更新代码后，顶层文件换了、`src/` 等子目录里的没换（或报 `Permission denied` / `Cannot open: File exists`） | 部署目录各层属主不一致：首次部署用 `sudo` 解包，子目录及文件属主是 root，普通用户改不动 | 一次性修正：`sudo chown -R ubuntu:ubuntu src docs public scripts .github monitoring`（**不含 `data`**）；此后以普通用户解包即可。解包脚本用 `set -e` 出错即停，避免半更新后继续部署 |
@@ -165,6 +166,8 @@ docker compose up -d --build
    ```
 
    未设置或为空时 compose 直接报错，不会带着默认密码启动。查看密码：`grep GRAFANA_ADMIN_PASSWORD .env`。
+
+   > **重要：`GRAFANA_ADMIN_PASSWORD` 只在 Grafana 数据库首次初始化时生效。** 之后改 `.env` 里的值、甚至重建容器，都不会改变已有密码——库里仍是第一次初始化时的那个。改了要让它生效，必须用 CLI 显式重置（见第 5 步的"忘记密码"）。
 2. **启动**（公网形态）：
 
    ```bash
@@ -185,6 +188,21 @@ docker compose up -d --build
    - 改仪表盘 JSON → 约 30 秒内自动生效，不需要重启；
    - 更新带监控栈的应用 → `docker compose … up -d --build`；
    - 只停监控栈 → `docker compose … stop`；**不要加 `-v`**（会删掉监控数据卷）。
+   - **忘记密码 / 密码对不上**（`.env` 改过但登录仍失败）：`.env` 里的密码只在首次初始化时写入库，之后必须用 CLI 重置，并清掉失败记录（否则会被暴力破解保护拦住，即使密码正确也报 `Invalid username or password`）：
+
+     ```bash
+     cd /opt/shuttermap
+     PW=$(grep '^GRAFANA_ADMIN_PASSWORD=' .env | cut -d= -f2- | tr -d '\r')
+     docker exec shuttermap-grafana grafana cli --homepath /usr/share/grafana admin reset-admin-password "$PW"
+     # 清空失败次数（login_attempt 只是一张计数表，清掉无副作用）
+     docker run --rm -v shuttermap_grafana_data:/data python:3-slim python -c "
+     import sqlite3; con=sqlite3.connect('/data/grafana.db', timeout=15)
+     con.execute('delete from login_attempt'); con.commit()"
+     # 只试一次，别连续试（连续失败会立刻再次锁定）
+     printf 'user = "admin:%s"\n' "$PW" | curl -s -o /dev/null -w '%{http_code}\n' -K - http://127.0.0.1:3000/api/user
+     ```
+
+     **注意**：`admin reset-admin-password --password-from-stdin` 在 13.4 实测会弹交互提示而不读管道，用位置参数形式。
 6. **数据**：命名卷 `shuttermap_prometheus_data`（时序数据，保留 7 天）与 `shuttermap_grafana_data`（用户与偏好）。两者都**不在 `./data` 下**，应用容器重建或数据清理不会影响它们；两者都无需备份（配置与仪表盘在仓库文件里，可随时重建）。
 7. **已知行为**：Phase 1 起演示模式与每日 04:00 重置已移除；应用容器重建/重启时监控抓取会短暂中断约几秒，属预期。
 8. **回滚**：`docker compose … down`（不加 `-v` 则保留数据卷）；应用与 Caddy 不受影响。
